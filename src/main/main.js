@@ -399,7 +399,34 @@ function startCortexPeriodicLoop() {
 
 // ─── IPC Handlers ─────────────────────────────────────────────────────────────
 
+// BUG-S6: while the app is locked, the main process refuses every invoke
+// channel except the few the lock screen needs. Secure by default: a new
+// handler is locked unless it is added here. Before a PIN exists (first
+// launch / onboarding) there is nothing to lock.
+const LOCK_EXEMPT_CHANNELS = new Set([
+  'auth:is-first-launch', 'auth:setup-pin', 'auth:verify-pin', 'auth:session', 'auth:reset-session-timer',
+  'settings:get', 'ai:get-active-model', 'ai:check-ollama',
+]);
+
+function isLocked() {
+  if (!auth || auth.isSessionActive()) return false;
+  try { return !!dbHandle && !auth.isFirstLaunch(dbHandle); } catch (_) { return true; }
+}
+
+function guardIpcWhileLocked() {
+  if (ipcMain.__lockGuarded) return;
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
+    if (!LOCK_EXEMPT_CHANNELS.has(channel) && isLocked()) {
+      return { ok: false, locked: true, error: 'FacultyMind is locked. Enter your PIN to continue.' };
+    }
+    return fn(event, ...args);
+  });
+  ipcMain.__lockGuarded = true;
+}
+
 function setupIpcHandlers() {
+  guardIpcWhileLocked();
 
   // Window controls (custom titlebar)
   ipcMain.on('window:minimize', () => mainWindow?.minimize());
@@ -424,8 +451,11 @@ function setupIpcHandlers() {
   ipcMain.handle('auth:setup-pin', async (_, pin) => {
     if (!dbHandle) return { ok: false, error: 'Database not available' };
     try {
+      const first = auth.isFirstLaunch(dbHandle);
       auth.setupPin(dbHandle, pin);
       appLog('[AUTH] PIN setup successful');
+      // The person creating the first PIN is the owner: onboarding continues unlocked
+      if (first) auth.startSession(dbHandle);
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
   });

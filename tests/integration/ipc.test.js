@@ -138,13 +138,21 @@ describe('IPC: bugs', () => {
     assert.equal(h.keyStore.get(slot), before, 'master key unchanged');
   });
 
-  test('BUG-S6: locked app still serves vault and student data', { todo: 'BUG-S6 no session check in main' }, async () => {
+  test('BUG-S6: locked app refuses vault, student, AI, key and export requests', async () => {
     h.src('modules/security/auth').endSession(); // same state as the 15-min auto-lock
     assert.deepEqual(await h.invoke('auth:session'), { active: false });
-    const vault = await h.invoke('vault:get');
-    const students = await h.invoke('diu:students', ice301Id);
-    assert.equal(vault.ok, false, 'vault:get answered while locked');
-    assert.equal(students.ok, false, 'diu:students answered while locked');
+    for (const [ch, arg] of [['vault:get'], ['vault:decrypt', 'x'], ['diu:students', ice301Id], ['shadsync:data', 'ICE301'],
+                             ['ai:send', { message: 'hi', context: {} }], ['keys:save', { service: 'claude', key: 'x' }],
+                             ['db:export', {}], ['student-key:save-recovery', { passphrase: 'aaaaaaaa' }]]) {
+      const r = await h.invoke(ch, arg);
+      assert.equal(r?.ok, false, `${ch} answered while locked`);
+      assert.equal(r.locked, true, ch);
+    }
+    // The lock screen still works
+    assert.equal(await h.invoke('auth:is-first-launch'), false);
+    assert.equal((await h.invoke('auth:verify-pin', '2468')).ok, true);
+    assert.equal((await h.invoke('vault:get')).ok, true, 'unlocked again');
+    h.src('modules/security/auth').endSession();   // leave it locked for the next test
   });
 
   test('BUG-A3: PIN can be replaced without knowing the old PIN', { todo: 'BUG-A3 setup-pin always allowed' }, async () => {
