@@ -76,25 +76,31 @@ describe('encryption: anonymise / reAssociate', () => {
     assert.equal(out, 'Bashir Uddin (221-15-0002, EN-2) beat Alice Akter.');
   });
 
-  test('BUG-R1: names containing "$" corrupt the restored text', { todo: 'BUG-R1 String.replace special patterns' }, () => {
+  test('BUG-R1: names containing "$" are restored literally', () => {
     const { mapping } = enc.anonymise([{ id: 1, name: "Mr. $& Rahman", student_id: 'X1', enrollment_no: 'E' }]);
     assert.equal(enc.reAssociate('Student_S001 passed', mapping), 'Mr. $& Rahman passed');
   });
 
-  test('BUG-S2: anonymise() has no callers in src/', { todo: 'BUG-S2 anonymisation never wired in' }, () => {
-    const { execFileSync } = require('child_process');
-    const path = require('path');
+  test('BUG-S2: every cloud sender in model-router is only called through the redacting sendCloud()', () => {
     const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(path.join(h.ROOT, 'src/modules/ai/model-router.js'), 'utf8');
+    for (const fn of ['sendClaude', 'sendGPT4o', 'sendGemini', 'sendOpenRouter']) {
+      const direct = [...src.matchAll(new RegExp(`(?<!function |sendCloud\\()\\b${fn}\\(`, 'g'))];
+      assert.equal(direct.length, 0, `${fn}( is called directly, bypassing sendCloud`);
+      assert.ok(src.includes(`sendCloud(${fn},`), `${fn} is never routed through sendCloud`);
+    }
+    // No other file talks to a cloud AI endpoint directly (WhisperFlow audio is the known Labs exception)
     const hits = [];
     (function walk(dir) {
       for (const f of fs.readdirSync(dir)) {
         const p = path.join(dir, f);
-        if (fs.statSync(p).isDirectory()) walk(p);
-        else if (p.endsWith('.js') && !p.endsWith('encryption.js') && !p.endsWith('anonymise.js')
-                 && /\banonymise\(/.test(fs.readFileSync(p, 'utf8'))) hits.push(p);
+        if (fs.statSync(p).isDirectory()) { if (!/renderer/.test(p)) walk(p); continue; }
+        if (!p.endsWith('.js') || p.endsWith('model-router.js') || p.endsWith('whisperflow.js')) continue;
+        if (/api\.anthropic\.com|api\.openai\.com|generativelanguage|openrouter\.ai\/api|@anthropic-ai\/sdk|require\('openai'\)|@google\/generative-ai/.test(fs.readFileSync(p, 'utf8'))) hits.push(p);
       }
     })(path.join(h.ROOT, 'src'));
-    assert.ok(hits.length > 0, 'expected at least one module to call anonymise() before an AI call');
+    assert.deepEqual(hits, []);
   });
 });
 

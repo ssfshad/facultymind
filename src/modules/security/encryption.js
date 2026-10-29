@@ -98,10 +98,11 @@ function reAssociate(aiResponseText, mapping) {
   for (const [token, real] of mapping.entries()) {
     // Replace token references: S001, Student_S001, E001
     const eToken = `E${token.slice(1)}`; // S001 → E001
+    // Function replacers: a name like "Mr. $& Rahman" is inserted literally (BUG-R1)
     result = result
-      .replace(new RegExp(`Student_${token}`, 'g'), real.name)
-      .replace(new RegExp(`\\b${token}\\b`, 'g'), real.student_id)
-      .replace(new RegExp(`\\b${eToken}\\b`, 'g'), real.enrollment_no);
+      .replace(new RegExp(`Student_${token}`, 'g'), () => real.name)
+      .replace(new RegExp(`\\b${token}\\b`, 'g'), () => real.student_id)
+      .replace(new RegExp(`\\b${eToken}\\b`, 'g'), () => real.enrollment_no);
   }
   return result;
 }

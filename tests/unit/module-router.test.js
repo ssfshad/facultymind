@@ -65,11 +65,14 @@ describe('module-router: routing', () => {
 });
 
 describe('module-router: bugs', () => {
-  test('BUG-S2: adding a student sends the real name to the AI provider', { todo: 'BUG-S2 raw PII in prompt' }, async () => {
+  test('BUG-S2: the data-add prompt, as a cloud provider would receive it, has no student name', async () => {
+    // Redaction happens at the cloud boundary (model-router sendCloud); the full
+    // provider-level check is tests/integration/pii-leak.test.js.
     const { db } = h.freshDb();
     const ai = h.fakeAiRouter({ reply: JSON.stringify({ target: 'student', summary: 'add', fields: { name: 'Karim Hossain', course_code: 'ICE301' } }) });
     await router.route({ intent: 'DATA_ADD', raw_query: 'add student Karim Hossain to ICE301' }, deps(db, ai));
-    assert.ok(!ai.calls[0].message.includes('Karim Hossain'), 'prompt contains the student name');
+    const outgoing = h.src('modules/security/pii-guard').createRedactor({ db }).redact(ai.calls[0].message);
+    assert.ok(!outgoing.includes('Karim') && !outgoing.includes('Hossain'), outgoing);
   });
 
   test('BUG-S1: chat-added student is stored with the real name in plaintext', async () => {

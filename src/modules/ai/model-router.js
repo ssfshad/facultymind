@@ -111,7 +111,7 @@ async function send(userMessage, context = {}, options = {}) {
   if (options.preferOpenRouter && model !== 'openrouter' && options.openrouterApiKey) {
     console.log('[ai-router] Auto-routing to OpenRouter (preferred for structured task)');
     try {
-      return await sendOpenRouter(userMessage, context, {
+      return await sendCloud(sendOpenRouter, userMessage, context, {
         ...options,
         apiKey: options.openrouterApiKey,
         model: 'openrouter',
@@ -143,12 +143,31 @@ async function send(userMessage, context = {}, options = {}) {
   if (!apiKey) throw new Error(`No API key provided for model: ${model}`);
 
   switch (model) {
-    case 'claude': return sendClaude(userMessage, context, options);
-    case 'gpt4o': return sendGPT4o(userMessage, context, options);
-    case 'gemini': return sendGemini(userMessage, context, options);
-    case 'openrouter': return sendOpenRouter(userMessage, context, options);
+    case 'claude': return sendCloud(sendClaude, userMessage, context, options);
+    case 'gpt4o': return sendCloud(sendGPT4o, userMessage, context, options);
+    case 'gemini': return sendCloud(sendGemini, userMessage, context, options);
+    case 'openrouter': return sendCloud(sendOpenRouter, userMessage, context, options);
     default: throw new Error(`Unknown model: ${model}`);
   }
+}
+
+/**
+ * BUG-S2: every cloud-bound call goes through here. Student names, IDs and
+ * enrollment numbers are replaced with placeholders in everything the request
+ * carries (system prompt, history, message), and put back in the reply
+ * locally. Ollama calls never come here — the choice is per call, made above
+ * from the provider actually used.
+ */
+async function sendCloud(sender, userMessage, context, options) {
+  const guard = piiGuard.createRedactor();
+  const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
+  const history = (options.history || []).map(e => ({ ...e, content: guard.redact(e.content) }));
+  const resp = await sender(guard.redact(userMessage), context, {
+    ...options,
+    systemPrompt: guard.redact(systemPrompt),
+    history,
+  });
+  return { ...resp, text: guard.restore(resp.text), redacted: guard.size };
 }
 
 // ─── History → model message format helpers ────────────────────────────────────
@@ -530,6 +549,7 @@ async function classifyIntent(userMessage, options = {}) {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const { buildContext } = require('../memory/memory-manager');
+const piiGuard = require('../security/pii-guard');
 const db = require('../../database/db');
 
 async function buildSystemPrompt(context) {

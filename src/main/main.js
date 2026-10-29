@@ -265,6 +265,8 @@ function createWindow() {
 // ever written in plaintext.
 async function initStudentCrypto() {
   if (!dbHandle || !keychain) return;
+  // BUG-S2: the cloud-call redactor reads student identifiers from the live DB
+  require('../modules/security/pii-guard').setDbSource(() => dbHandle);
   const res = await studentCrypto.loadKey(dbHandle, keychain);
   if (!res.ok) { appLog(`[student-crypto] ${res.error}`); return; }
   const { students, vault } = studentCrypto.migrateData(dbHandle);
