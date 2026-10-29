@@ -257,7 +257,9 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 
 ## 10. Open questions for Shad
 
-> Questions 2–8 below were answered on 2026-10-29; see §0.1. **Still open:**
+> **Update 2026-10-29 (evening):** A answered — Dec 26 2026, International AI Builders Congress at DIU. C answered — DevTools off in packaged builds, on in dev; S5/S6/A3 still get fixed. B: don't touch `emailbridge-main/` this sprint. Plan now lives in [ROADMAP.md](ROADMAP.md), done-criteria in [QUALITY.md](QUALITY.md).
+>
+> Questions 2–8 below were answered on 2026-10-29; see §0.1. Previously open:
 > - **A. The new deadline date.** Your answer was cut off at "new deadline on".
 > - **B. emailbridge-main hosting:** is its Supabase project live (does it hold real user/email data)? That decides how urgent its audit is.
 > - **C. DevTools in production:** should the installed app allow Ctrl+Shift+I? Several §11 bugs (S5, S6, A3) are reachable by anyone at the keyboard while DevTools is available.

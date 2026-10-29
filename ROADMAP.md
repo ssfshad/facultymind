@@ -1,0 +1,66 @@
+# FacultyMind — Roadmap
+
+Deadline: **International AI Builders Congress, Dec 26 2026 (DIU).** Direction and
+working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
+[QUALITY.md](QUALITY.md) · Bug IDs: [STATUS.md](STATUS.md) §5, §6, §11.
+
+## NEXT UP (updated end of every session)
+
+1. **S1 checkpoint:** Shad reviews the migration evidence on the DB copy → OK → apply to the real DB, then wire encryption into every student read/write path.
+2. **S3:** per-install vault key in the keychain, re-encrypt vault rows (copy first, same checkpoint).
+3. **S2:** anonymise before any cloud-bound call (intent classifier + data-add prompt).
+
+---
+
+## 7-day sprint (Oct 29 → Nov 5, 2026)
+
+### Day 0 — Oct 29 (tonight)
+- [x] Product direction + working rules in CLAUDE.md
+- [x] QUALITY.md, ROADMAP.md
+- [x] Docs drift: BUGLOG, SPRINTS (short updates)
+- [ ] S1: design the encryption + migration, run it on a DB copy, show the evidence → **waiting for Shad's OK**
+
+### Day 1 — Oct 30: student data protection
+- [ ] S1 real field encryption + migration (existing `X_enc` rows, `name_anon` form-path bug)
+- [ ] S3 per-install vault key
+- [ ] S2 anonymise before any cloud-bound call
+
+### Day 2 — Oct 31: app security + data loss
+- [ ] S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards
+- [ ] A3 PIN replace without old PIN, V1 password in vault title
+- [ ] DevTools off in packaged builds
+- [ ] B5 WAL-unsafe export, D1 attendance wipe, D3 failed import closes DB
+
+### Day 3 — Nov 1: hero flow works for any course, on Ollama
+- [ ] `getApiKey` helper (B2, B3, B8)
+- [ ] X1 pdf-parse v2 fallback
+- [ ] Multi-course ShadSync (B4, SH1, SH2), SC1
+
+### Day 4 — Nov 2: eval suite (`npm run eval`)
+- [ ] Deterministic parts first: ShadSync math, marks import, extraction, intent router
+- [ ] Bloom's/CLO harness (confidence, dev/test split, ambiguity)
+- [ ] Fix failing mapper tests (ice2345, clo-mapper-fast Q3a); all test scripts exit non-zero on failure
+
+### Day 5 — Nov 3: speed + explanations
+- [ ] pdf-parse/mammoth first, MarkItDown fallback; Syllabus Mapper < 60 s
+- [ ] AI gap explanations with automatic fact-check
+
+### Day 6 — Nov 4: product shell + packaging
+- [ ] Labs flag (Email, Vault, WhisperFlow, Cortex, DIU Portal hidden in competition build)
+- [ ] First-run onboarding with demo course, progress bars, friendly errors
+- [ ] One build config (B7); bundle converter, Tesseract data, embedding model for offline first run (B6)
+
+### Day 7 — Nov 5: release candidate
+- [ ] Full `npm test` + `npm run eval`
+- [ ] End-to-end hero flow on a real course
+- [ ] Bug bash
+- [ ] v0.9 installer
+
+---
+
+## After the sprint (Nov 6 → Dec 26)
+- **Teacher pilot:** real faculty use it; log time saved per task (validation evidence for judges).
+- **Accuracy push** on held-out data until every QUALITY.md target passes.
+- **Polish:** UI, error messages, onboarding.
+- **Demo mode:** scripted, offline, reproducible.
+- **Code freeze: Dec 19.** After that only fixes for demo-blocking bugs.

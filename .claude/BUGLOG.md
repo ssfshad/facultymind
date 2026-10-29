@@ -2,6 +2,10 @@
 # Claude Code: READ THIS AT THE START OF EVERY SESSION.
 # Fix all OPEN bugs before adding any new feature.
 # Shad: add bugs here as you find them during testing.
+#
+# UPDATE 2026-10-29: the takeover audit's reproduced bugs (IDs like S1, B5, D1, SH2)
+# are tracked in /STATUS.md §5, §6 and §11, each with a test in tests/ flagged
+# { todo: '<ID>' }. Fixes are logged here as they land.
 
 ---
 
@@ -23,7 +27,8 @@ Priority levels:
 
 ## Active Bugs
 
-[OPEN] BUG-020 | Blooms | pdf-parse 1.1.4 incompatible with pdfkit-generated PDFs — "bad XRef entry" error on any PDF created by pdfkit
+[SUPERSEDED] BUG-020 | Blooms | (2026-10-29: hidden in dev because MarkItDown runs first; the real problem is the pdf-parse v2 API call → see X1 in STATUS.md §11)
+  Original: pdf-parse 1.1.4 incompatible with pdfkit-generated PDFs — "bad XRef entry" error on any PDF created by pdfkit
   Priority: MEDIUM — sample PDFs cannot be created with pdfkit; real lecture PDFs from Word/Acrobat parse fine
   Root cause: pdf-parse bundles pdf.js v1.10.100 which rejects modern XRef stream format used by newer PDF writers
   Workaround: Use PDFs exported from Microsoft Word, Google Docs, or Adobe Acrobat for Bloom's testing
@@ -140,7 +145,7 @@ Priority levels:
 ---
 
 ## Fixed Bugs
-(none — project not started)
+Fixed bugs are marked [FIXED] in place above (2026-10-29 note: this section was never used).
 
 ---
 
@@ -165,5 +170,5 @@ These are deliberate MVP decisions. Do not attempt to fix them for competition.
 - LIMIT-006 | Multi-user | No multi-user or department-wide features.
   Single professor per installation. Multi-user is v2.5 roadmap.
 
-- LIMIT-007 | Local OSS Models | Ollama / LLaMA not integrated.
-  Cloud models (Claude/GPT-4o/Gemini) only. Local models are roadmap.
+- ~~LIMIT-007 | Local OSS Models | Ollama / LLaMA not integrated.~~
+  OUTDATED (2026-10-29): Ollama (qwen2.5:3b-instruct) is integrated and is now the default.

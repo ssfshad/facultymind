@@ -1,6 +1,40 @@
 # FacultyMind — Claude Code Master Brief
 # READ THIS FILE FIRST. EVERY SESSION. NO EXCEPTIONS.
 
+## Product Direction (set by Shad, 2026-10-29) — overrides anything below
+Deadline: **International AI Builders Congress, Dec 26 2026, at DIU** (DIU co-organises).
+Judges value "AI-native, secure, responsible, enterprise-ready", plus validation
+(real users) and commercialisation. No teacher has used FacultyMind yet.
+
+- **Core = OBE automation for BAETE accreditation:** Bloom's Engine + ShadSync + Syllabus Doctor.
+- **Pitch:** "Accreditation work that takes days, done in minutes. Student data never leaves the laptop."
+- **Hero flow:** question paper + marks sheet → Bloom's level per question →
+  question→CLO map → CLO/CO/PO attainment → gaps → AI explains WHY each CLO is
+  weak and WHAT to change → BAETE-ready PDF.
+  Target: **< 60 s end-to-end, fully offline, 8 GB RAM, qwen2.5:3b via Ollama.**
+- **Local-first AI.** Cloud providers stay optional via config and never receive student identifiers.
+- **Secondary (Labs):** Email, Vault, WhisperFlow, Cortex, DIU Portal. Behind a "Labs"
+  feature flag, hidden in the competition build. No new features there.
+- `emailbridge-main/` — do not touch this sprint.
+- DevTools: disabled in packaged builds, enabled in dev.
+
+Plan: [ROADMAP.md](../ROADMAP.md) (active sprint + NEXT UP) · Definition of done:
+[QUALITY.md](../QUALITY.md) · Current state and bug list: [STATUS.md](../STATUS.md).
+
+## Working Rules (Shad, 2026-10-29)
+1. One bug/task at a time: remove its `todo` flag (or write the test) → make it
+   pass → full `npm test` → commit with the bug ID in the message.
+2. Real student data: any migration or change touching %APPDATA% data is first
+   run on a COPY. Show Shad before/after row counts plus one sample decrypted
+   row, then STOP and wait for his explicit OK.
+3. Never commit real student data, keys or .env. Delete root .env only after
+   confirming the Google OAuth creds are in the keychain.
+4. No refactoring of main.js beyond what a fix needs. No new features outside the hero flow.
+5. If a fix needs a product decision, ask Shad in one line with the recommended
+   option. Don't guess.
+6. End of every session: `npm test` (+ `npm run eval` once it exists), commit,
+   update STATUS.md (fixed/open) and ROADMAP.md "NEXT UP".
+
 ## What This Project Is
 FacultyMind is a downloadable Windows desktop application (Electron.js) built as
 an AI-powered academic management platform for university faculty.
@@ -12,7 +46,7 @@ Name: Shad
 Institution: Daffodil International University (DIU), Bangladesh
 Solo developer — no team.
 Original competition deadline: May 16, 2026 (MVP showcase) — passed.
-Current deadline: TBD (Shad to confirm). Status and audit: see /STATUS.md.
+Current deadline: Dec 26, 2026 (see Product Direction above).
 
 ## Who It's For
 University lecturers and professors — to take routine academic admin off their plate.
@@ -31,7 +65,7 @@ is powered by ShadSync. This name appears in the UI and all reports.
 - Portability: Professor installs on any PC, enters API keys once, fully functional
 - Transfer: Dev PC → build installer → copy to competition laptop → install → import demo DB → done
 
-## Core Modules (Build Priority Order — DO NOT DEVIATE)
+## Core Modules (original build order, historical — current priorities are in ROADMAP.md)
 1.  Electron scaffold + project structure
 2.  SQLite + SQLCipher database initialisation
 3.  Multi-model AI abstraction layer (local Ollama default; cloud providers pluggable via config)
@@ -85,15 +119,16 @@ Installer:          Electron Builder
 ## What Claude Code Must Do Every Session
 1. Read CLAUDE.md (this file)
 2. Read BUGLOG.md — fix any OPEN bugs before adding new features
-3. Check SPRINTS.md — confirm which sprint is active and what is next
+3. Check ROADMAP.md — the active sprint and NEXT UP (SPRINTS.md is the history up to May 2026)
 4. Read the relevant MODULE file before editing that module
 5. Run `npm test` and the app after any significant change — verify nothing broke.
    Tests marked { todo: 'BUG-…' } are confirmed open bugs; when you fix one,
    remove its todo flag. Run `npm run bench` before/after performance work and
    compare with BENCHMARKS.md.
 6. Update BUGLOG.md if a new bug is found or an existing one is fixed
-7. Update SPRINTS.md when a task is completed (mark with [x])
-8. Never ask "should I proceed?" — read DECISIONS.md and proceed
+7. Update ROADMAP.md when a task is completed (mark with [x])
+8. Never ask "should I proceed?" — read DECISIONS.md and proceed. Exceptions:
+   Working Rule 2 (real-data checkpoints) and Rule 5 (product decisions).
 
 ## Project Folder Structure
 /facultymind

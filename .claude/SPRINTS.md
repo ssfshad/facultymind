@@ -2,7 +2,8 @@
 # Update task status here as work progresses.
 # Claude Code: check this file every session. Mark [x] when done.
 
-## CURRENT SPRINT: Check below for active sprint.
+## CURRENT SPRINT: see /ROADMAP.md (7-day sprint from 2026-10-29).
+## This file is the history up to May 2026. Corrections from the 2026-10-29 audit are marked AUDIT.
 
 ---
 
@@ -71,6 +72,7 @@ are fully functional and demonstrable with the pre-loaded dummy dataset.
 - [x] 2.10 Implement attainment gap detection (flag CLOs below 60% threshold)
 - [x] 2.11 Build ShadSync dashboard UI — attainment table, cohort chart, heat map
 - [x] 2.12 Build BAETE compliance report generator (PDF export via shadsync-reports.js)
+           AUDIT: shadsync-reports.js doesn't exist; export is shadsync:export-pdf in main.js
 - [x] 2.13 Load dummy dataset from seeds/ice301_dummy.json (see DUMMYDATA.md)
 - [x] 2.14 Verify all demo query answers match DUMMYDATA.md exactly
 - [x] 2.15 Wire NL commands to ShadSync: "show ice301 attainment", "who failed CLO2"
@@ -114,7 +116,8 @@ Installer built. Competition laptop transfer tested.
 - [x] 3.15 Quick Portal Access — DIU Teacher Portal WebView
 - [x] 3.16 Quick Portal Access — BLC WebView
 - [x] 3.17 Full security audit (see SECURITY.md checklist — run every item)
-- [x] 3.18 Prompt sanitisation audit — verify anonymise() called before every API call
+- [ ] 3.18 Prompt sanitisation audit — verify anonymise() called before every API call
+           AUDIT: not done — anonymise() has no callers (S2). Re-opened, on ROADMAP Day 1
 - [x] 3.19 Build Windows installer with Electron Builder
 - [ ] 3.20 Test installer on a clean machine (not the dev machine)
 - [ ] 3.21 Transfer to competition laptop — full install + DB import test
