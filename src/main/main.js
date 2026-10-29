@@ -268,6 +268,9 @@ async function initStudentCrypto() {
   if (!res.ok) { appLog(`[student-crypto] ${res.error}`); return; }
   const report = studentCrypto.migrateStudents(dbHandle);
   if (report.total !== report.alreadyEncrypted) appLog(`[student-crypto] encrypted student rows: ${JSON.stringify(report)}`);
+  // BUG-S3: vault items move from the old hard-coded key to the install key
+  const vault = studentCrypto.migrateVault(dbHandle);
+  if (vault.legacyKey || vault.plaintext || vault.unreadable) appLog(`[student-crypto] vault re-encrypted: ${JSON.stringify(vault)}`);
 }
 
 app.whenReady().then(async () => {
@@ -807,10 +810,9 @@ function setupIpcHandlers() {
   ipcMain.handle('vault:save', async (_, record) => {
      if (!dbHandle) return { ok: false };
      try {
-       const enc = require('../modules/security/encryption');
-       const contentEnc = record.content ?  enc.encryptField(record.content) : '';
-       const userEnc = record.username ? enc.encryptField(record.username) : '';
-       const passEnc = record.password ? enc.encryptField(record.password) : '';
+       const contentEnc = record.content  ? studentCrypto.encrypt(record.content)  : '';
+       const userEnc    = record.username ? studentCrypto.encrypt(record.username) : '';
+       const passEnc    = record.password ? studentCrypto.encrypt(record.password) : '';
        
        dbHandle.prepare(`
          INSERT INTO vault_items (title, type, content_enc, username_enc, password_enc, url, is_favorite)
@@ -822,8 +824,7 @@ function setupIpcHandlers() {
   
   ipcMain.handle('vault:decrypt', async (_, contentEnc) => {
      try {
-        const enc = require('../modules/security/encryption');
-        const dec = enc.decryptField(contentEnc);
+        const dec = studentCrypto.decrypt(contentEnc);
         return { ok: true, data: dec };
      } catch(e) { return { ok: false, error: e.message }; }
   });

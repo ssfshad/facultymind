@@ -168,6 +168,7 @@ function migrateAndSeed(db) {
     sc.useKey(TEST_STUDENT_KEY);
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('student_key_fp', sc.fingerprint(Buffer.from(TEST_STUDENT_KEY, 'hex')));
     sc.migrateStudents(db);
+    sc.migrateVault(db);
   } finally { console.log = quiet; }
 }
 

@@ -9,26 +9,27 @@ const enc  = h.src('modules/security/encryption');
 const auth = h.src('modules/security/auth');
 
 describe('encryption: field encryption', () => {
+  const K = 'c4'.repeat(32);
   test('round-trips text including unicode', () => {
     for (const s of ['hello', '', 'বাংলা নাম', 'a:b:c', 'x'.repeat(10_000)]) {
-      assert.equal(enc.decryptField(enc.encryptField(s)), s);
+      assert.equal(enc.decryptField(enc.encryptField(s, K), K), s);
     }
   });
 
   test('uses a fresh IV every call (same input → different ciphertext)', () => {
-    assert.notEqual(enc.encryptField('same'), enc.encryptField('same'));
+    assert.notEqual(enc.encryptField('same', K), enc.encryptField('same', K));
   });
 
   test('detects tampering (GCM auth tag)', () => {
-    const c = enc.encryptField('secret');
+    const c = enc.encryptField('secret', K);
     const [iv, tag, data] = c.split(':');
     const flipped = (data[0] === 'a' ? 'b' : 'a') + data.slice(1);
-    assert.throws(() => enc.decryptField(`${iv}:${tag}:${flipped}`));
+    assert.throws(() => enc.decryptField(`${iv}:${tag}:${flipped}`, K));
   });
 
   test('null/undefined plaintext encrypts to empty string', () => {
-    assert.equal(enc.decryptField(enc.encryptField(null)), '');
-    assert.equal(enc.decryptField(enc.encryptField(undefined)), '');
+    assert.equal(enc.decryptField(enc.encryptField(null, K), K), '');
+    assert.equal(enc.decryptField(enc.encryptField(undefined, K), K), '');
   });
 
   test('explicit hex key works and wrong key fails', () => {
@@ -38,12 +39,19 @@ describe('encryption: field encryption', () => {
     assert.throws(() => enc.decryptField(c, k2));
   });
 
-  test('BUG-S3: default key is a constant baked into source', { todo: 'BUG-S3 hard-coded APP_FIELD_KEY' }, () => {
-    // Any copy of the source can decrypt any install's vault: decrypting with a
-    // key re-derived from the literal in encryption.js:16 must NOT work.
-    const c = enc.encryptField('vault password');
+  test('BUG-S3: there is no default key — encrypting or decrypting without one is refused', () => {
+    assert.throws(() => enc.encryptField('vault password'), /Encryption key required/);
+    assert.throws(() => enc.decryptField(enc.encryptField('x', K)), /Encryption key required/);
+  });
+
+  test('BUG-S3: vault values cannot be decrypted with the key printed in source', () => {
+    // Any copy of the source used to decrypt any install's vault.
+    const sc = h.src('modules/security/student-crypto');
+    sc.useKey(h.TEST_STUDENT_KEY);
+    const c = sc.encrypt('vault password');
     const leaked = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
     assert.throws(() => enc.decryptField(c, leaked), 'ciphertext must not be decryptable with the key printed in source');
+    assert.equal(sc.decrypt(c), 'vault password');
   });
 });
 

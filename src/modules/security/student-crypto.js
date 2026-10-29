@@ -91,6 +91,12 @@ function encrypt(value) {
   return encryptField(String(value ?? ''), _key);
 }
 
+/** Decrypt a value written by encrypt(). Throws when the key is missing or wrong. */
+function decrypt(value) {
+  if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
+  return decryptField(value, _key);
+}
+
 /** Legacy pre-S1 value → the plaintext it stood for ("Rahman_enc" → "Rahman"). */
 function legacyPlain(value) {
   return String(value).replace(/_enc$/, '');
@@ -204,6 +210,58 @@ function migrateStudents(db) {
   return report;
 }
 
+// ─── Vault (BUG-S3) ───────────────────────────────────────────────────────────
+// Vault items use the same per-install key, so the recovery file and DB
+// export/import cover them too. Pre-S3 rows were encrypted with a key that
+// was hard-coded in encryption.js; it is kept here only to read those rows.
+
+const LEGACY_VAULT_KEY = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
+const VAULT_COLS = ['content_enc', 'username_enc', 'password_enc'];
+
+/**
+ * Re-encrypt every vault value with the per-install key. One transaction;
+ * idempotent (values that already decrypt with the install key are skipped).
+ * Values that decrypt with neither key are left as they are and counted.
+ * Returns counts only.
+ */
+function migrateVault(db) {
+  if (!_key) throw new Error('Data key is not loaded');
+  const report = { items: 0, values: 0, alreadyInstallKey: 0, legacyKey: 0, plaintext: 0, unreadable: 0 };
+  const rows = db.prepare(`SELECT id, ${VAULT_COLS.join(', ')} FROM vault_items ORDER BY id`).all();
+  report.items = rows.length;
+  const update = db.prepare(`UPDATE vault_items SET ${VAULT_COLS.map(c => `${c}=?`).join(', ')} WHERE id=?`);
+
+  const prevSecureDelete = db.pragma('secure_delete', { simple: true });
+  db.pragma('secure_delete = ON');
+  try {
+    db.transaction(() => {
+      for (const r of rows) {
+        let changed = false;
+        const next = VAULT_COLS.map(c => {
+          const v = r[c];
+          if (v == null || v === '') return v;
+          report.values++;
+          if (!CIPHERTEXT.test(v)) { report.plaintext++; changed = true; return encrypt(v); }
+          try { decryptField(v, _key); report.alreadyInstallKey++; return v; } catch (_) {}
+          try {
+            const plain = decryptField(v, LEGACY_VAULT_KEY);
+            report.legacyKey++; changed = true; return encrypt(plain);
+          } catch (_) { report.unreadable++; return v; }
+        });
+        if (changed) update.run(...next, r.id);
+      }
+    })();
+  } finally {
+    db.pragma(`secure_delete = ${prevSecureDelete ? 'ON' : 'OFF'}`);
+  }
+
+  if (report.legacyKey || report.plaintext) {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.exec('VACUUM');
+  }
+  return report;
+}
+
 // ─── Key recovery / transfer ──────────────────────────────────────────────────
 // The key is wrapped with a passphrase (scrypt → AES-256-GCM). The same
 // "recovery bundle" is written to a .fmkey file and embedded in DB exports,
@@ -299,6 +357,6 @@ function keyStatus(db) {
 module.exports = {
   KEY_SERVICE, CIPHERTEXT, RECOVERY_SETTING, MIN_PASSPHRASE,
   useKey, isReady, loadKey, fingerprint,
-  encrypt, reveal, nextSeq, newStudentColumns, migrateStudents,
+  encrypt, decrypt, reveal, nextSeq, newStudentColumns, migrateStudents, migrateVault,
   wrapKey, unwrapKey, dbFingerprint, restoreKey, installKey, markBackedUp, keyStatus,
 };

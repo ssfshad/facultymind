@@ -290,3 +290,71 @@ describe('student-crypto: recovery file', () => {
     assert.equal(ks.m.get(sc.KEY_SERVICE), h.TEST_STUDENT_KEY);
   }));
 });
+
+// ── BUG-S3: vault items move to the per-install key ──────────────────────────
+
+describe('student-crypto: vault migration (S3)', () => {
+  const enc = h.src('modules/security/encryption');
+  const LEGACY = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
+
+  // Rows as pre-S3 code wrote them (default hard-coded key), plus edge cases.
+  function vaultDb() {
+    const { db, file } = h.freshDb();
+    db.prepare('DELETE FROM vault_items').run();
+    const ins = db.prepare('INSERT INTO vault_items (title, type, content_enc, username_enc, password_enc, url) VALUES (?, ?, ?, ?, ?, ?)');
+    ins.run('BLC', 'password', '', enc.encryptField('shad', LEGACY), enc.encryptField('Legacy-P@ss-1', LEGACY), '');
+    ins.run('Note', 'note', enc.encryptField('Legacy secret note', LEGACY), '', '', '');
+    ins.run('Link', 'link', '', null, null, 'https://example.edu');
+    ins.run('Plain', 'note', 'Plaintext note body', '', '', '');
+    ins.run('Broken', 'note', enc.encryptField('other key', 'd5'.repeat(32)), '', '', '');
+    const snapshot = () => JSON.stringify(db.prepare('SELECT * FROM vault_items ORDER BY id').all());
+    return { db, file, snapshot };
+  }
+
+  test('legacy-key and plaintext values are re-encrypted; the source key no longer opens them', withKey(() => {
+    const { db } = vaultDb();
+    const r = sc.migrateVault(db);
+    assert.deepEqual(r, { items: 5, values: 5, alreadyInstallKey: 0, legacyKey: 3, plaintext: 1, unreadable: 1 });
+    const row = (t) => db.prepare('SELECT * FROM vault_items WHERE title=?').get(t);
+    assert.equal(sc.decrypt(row('BLC').password_enc), 'Legacy-P@ss-1');
+    assert.equal(sc.decrypt(row('BLC').username_enc), 'shad');
+    assert.equal(sc.decrypt(row('Note').content_enc), 'Legacy secret note');
+    assert.equal(sc.decrypt(row('Plain').content_enc), 'Plaintext note body');
+    assert.throws(() => enc.decryptField(row('BLC').password_enc, LEGACY));
+    assert.equal(row('Link').url, 'https://example.edu');
+  }));
+
+  test('second run is a no-op; unreadable values are left untouched', withKey(() => {
+    const { db, snapshot } = vaultDb();
+    const broken = db.prepare("SELECT content_enc FROM vault_items WHERE title='Broken'").get().content_enc;
+    sc.migrateVault(db);
+    const once = snapshot();
+    assert.deepEqual(sc.migrateVault(db), { items: 5, values: 5, alreadyInstallKey: 4, legacyKey: 0, plaintext: 0, unreadable: 1 });
+    assert.equal(snapshot(), once);
+    assert.equal(db.prepare("SELECT content_enc FROM vault_items WHERE title='Broken'").get().content_enc, broken);
+  }));
+
+  test('one transaction: a failure on one item leaves every item as it was', withKey(() => {
+    const { db, snapshot } = vaultDb();
+    const victim = db.prepare("SELECT id FROM vault_items WHERE title='Plain'").get().id;
+    db.exec(`CREATE TRIGGER boom BEFORE UPDATE ON vault_items WHEN OLD.id = ${victim} BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    const before = snapshot();
+    assert.throws(() => sc.migrateVault(db), /boom/);
+    assert.equal(snapshot(), before);
+  }));
+
+  test('no plaintext vault values left in the DB file after migration', withKey(() => {
+    const { db, file } = vaultDb();
+    sc.migrateVault(db);
+    db.close();
+    const bytes = require('fs').readFileSync(file);
+    assert.ok(!bytes.includes('Plaintext note body'));
+  }));
+
+  test('without the key, vault save and decrypt refuse instead of using a default', () => {
+    sc.useKey(null);
+    assert.throws(() => sc.encrypt('x'), /not loaded/);
+    assert.throws(() => sc.decrypt('00'.repeat(12) + ':' + '00'.repeat(16) + ':00'), /not loaded/);
+    sc.useKey(h.TEST_STUDENT_KEY);
+  });
+});

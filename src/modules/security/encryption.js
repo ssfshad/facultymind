@@ -10,10 +10,14 @@ const crypto = require('crypto');
 
 const ALGO = 'aes-256-gcm';
 
-// App-level field encryption key (32 bytes / 64 hex chars).
-// Used when no explicit key is passed — consistent across all vault operations.
-// Post-competition: derive this from the professor's PIN via PBKDF2.
-const APP_FIELD_KEY = 'facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32);
+// No default key (BUG-S3): callers pass the per-install key from
+// student-crypto.js. The old hard-coded vault key lives only in the vault
+// migration there, to re-encrypt pre-S3 rows.
+
+function keyBuffer(key) {
+  if (!key) throw new Error('Encryption key required');
+  return Buffer.isBuffer(key) ? key : Buffer.from(key, 'hex');
+}
 
 // ─── Field Encryption ─────────────────────────────────────────────────────────
 
@@ -24,9 +28,7 @@ const APP_FIELD_KEY = 'facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0,
  * @returns {string} - "iv:authTag:ciphertext" (all hex)
  */
 function encryptField(plaintext, key) {
-  const keyBuf = key
-    ? (Buffer.isBuffer(key) ? key : Buffer.from(key, 'hex'))
-    : Buffer.from(APP_FIELD_KEY, 'utf8');
+  const keyBuf = keyBuffer(key);
   const iv     = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv(ALGO, keyBuf, iv);
   const enc    = Buffer.concat([cipher.update(String(plaintext ?? ''), 'utf8'), cipher.final()]);
@@ -41,9 +43,7 @@ function encryptField(plaintext, key) {
  * @returns {string}
  */
 function decryptField(ciphertext, key) {
-  const keyBuf  = key
-    ? (Buffer.isBuffer(key) ? key : Buffer.from(key, 'hex'))
-    : Buffer.from(APP_FIELD_KEY, 'utf8');
+  const keyBuf  = keyBuffer(key);
   const [ivHex, tagHex, encHex] = ciphertext.split(':');
   const decipher = crypto.createDecipheriv(ALGO, keyBuf, Buffer.from(ivHex, 'hex'));
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
