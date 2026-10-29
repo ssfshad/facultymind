@@ -62,6 +62,8 @@ describe('student data key: recovery file and DB transfer', () => {
     const realNames = await names();
     // BUG-B5 regression: a write just before export must be in the file
     await h.invoke('vault:save', { title: 'written-just-before-export', type: 'note', content: 'x' });
+    // BUG-S3: vault secrets travel with the same key
+    await h.invoke('vault:save', { title: 'transfer-pw', type: 'password', username: 'u', password: 'Transfer-P@ss-9' });
 
     assert.deepEqual(await h.invoke('db:export'), { ok: false, needsPassphrase: true });
     const out = path.join(h.tmpRoot, 'transfer.db');
@@ -90,6 +92,8 @@ describe('student data key: recovery file and DB transfer', () => {
     assert.deepEqual(ok, { ok: true });
     assert.equal(h.keyStore.get(KC), h.TEST_STUDENT_KEY);
     assert.deepEqual(await names(), realNames);
+    const pw = (await h.invoke('vault:get')).data.find(i => i.title === 'transfer-pw');
+    assert.equal((await h.invoke('vault:decrypt', pw.password_enc)).data, 'Transfer-P@ss-9');
     const s = await h.invoke('student-key:status');
     assert.equal(s.loaded, true);
 

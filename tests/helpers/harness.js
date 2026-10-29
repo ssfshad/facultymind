@@ -167,7 +167,7 @@ function migrateAndSeed(db) {
     const sc = require(path.join(ROOT, 'src/modules/security/student-crypto'));
     sc.useKey(TEST_STUDENT_KEY);
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('student_key_fp', sc.fingerprint(Buffer.from(TEST_STUDENT_KEY, 'hex')));
-    sc.migrateStudents(db);
+    sc.migrateData(db);
   } finally { console.log = quiet; }
 }
 

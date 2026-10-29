@@ -177,10 +177,10 @@ async function handleVaultSave(intent, { db }) {
     : (raw || password).slice(0, 60));
 
   try {
-    const enc = require('../security/encryption');
-    const contentEnc  = raw      ? enc.encryptField(raw)      : '';
-    const passwordEnc = password ? enc.encryptField(password) : '';
-    const usernameEnc = username ? enc.encryptField(username) : '';
+    const sc = require('../security/student-crypto');
+    const contentEnc  = raw      ? sc.vaultEncrypt(raw)      : '';
+    const passwordEnc = password ? sc.vaultEncrypt(password) : '';
+    const usernameEnc = username ? sc.vaultEncrypt(username) : '';
 
     db.prepare(`
       INSERT INTO vault_items (title, type, content_enc, password_enc, username_enc, url, is_favorite)
