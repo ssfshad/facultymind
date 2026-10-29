@@ -6,8 +6,8 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-1. **S3 (in progress):** per-install vault key in the keychain, re-encrypt existing vault rows. Dry run on a copy, evidence, stop for Shad's OK before the real DB.
-2. **S2:** anonymise before any cloud-bound call (intent classifier + data-add prompt).
+1. **S3 verify:** real DB re-keyed on launch (log: 105 student + 3 vault values); verify the real files on a copy, then mark S3 fixed.
+2. **Day 2 security:** S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards; A3, V1; DevTools off in packaged builds; D1, D3.
 3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Don't import it before then.
 
 ---
@@ -24,7 +24,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 ### Day 1 — Oct 30: student data protection
 - [x] S1 real field encryption + migration (existing `X_enc` rows, `name_anon` form-path bug)
 - [ ] S3 per-install vault key
-- [ ] S2 anonymise before any cloud-bound call
+- [x] S2 anonymise before any cloud-bound call (`603ead7`, + R1)
 
 ### Day 2 — Oct 31: app security + data loss
 - [ ] S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards
