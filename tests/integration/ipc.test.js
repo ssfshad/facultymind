@@ -212,7 +212,7 @@ describe('IPC: bugs', () => {
   });
 
   // Destructive: leaves the DB handle closed. Must stay the last test in this file.
-  test('BUG-D3: failed db:import leaves the app with a closed database', { todo: 'BUG-D3' }, async () => {
+  test('BUG-D3: a failed db:import keeps the current database open', async () => {
     h.dialogQueue.open.push({ canceled: false, filePaths: [path.join(h.tmpRoot, 'does-not-exist.db')] });
     const r = await h.invoke('db:import');
     assert.equal(r.ok, false);
