@@ -259,18 +259,17 @@ function createWindow() {
 
 // ─── App lifecycle ────────────────────────────────────────────────────────────
 
-// BUG-S1: load the per-install student data key, then encrypt any legacy
-// plaintext student rows. Without the key, names show as tokens and student
-// writes are refused — nothing is ever written in plaintext.
+// BUG-S1/S3: load the per-install master key, then bring student rows and
+// vault items under their HKDF subkeys (one transaction). Without the key,
+// names show as tokens and student/vault writes are refused — nothing is
+// ever written in plaintext.
 async function initStudentCrypto() {
   if (!dbHandle || !keychain) return;
   const res = await studentCrypto.loadKey(dbHandle, keychain);
   if (!res.ok) { appLog(`[student-crypto] ${res.error}`); return; }
-  const report = studentCrypto.migrateStudents(dbHandle);
-  if (report.total !== report.alreadyEncrypted) appLog(`[student-crypto] encrypted student rows: ${JSON.stringify(report)}`);
-  // BUG-S3: vault items move from the old hard-coded key to the install key
-  const vault = studentCrypto.migrateVault(dbHandle);
-  if (vault.legacyKey || vault.plaintext || vault.unreadable) appLog(`[student-crypto] vault re-encrypted: ${JSON.stringify(vault)}`);
+  const { students, vault } = studentCrypto.migrateData(dbHandle);
+  if (students.total !== students.alreadyEncrypted || students.unreadable) appLog(`[student-crypto] student rows: ${JSON.stringify(students)}`);
+  if (vault.legacyKey || vault.masterKey || vault.plaintext || vault.unreadable) appLog(`[student-crypto] vault: ${JSON.stringify(vault)}`);
 }
 
 app.whenReady().then(async () => {
@@ -810,9 +809,9 @@ function setupIpcHandlers() {
   ipcMain.handle('vault:save', async (_, record) => {
      if (!dbHandle) return { ok: false };
      try {
-       const contentEnc = record.content  ? studentCrypto.encrypt(record.content)  : '';
-       const userEnc    = record.username ? studentCrypto.encrypt(record.username) : '';
-       const passEnc    = record.password ? studentCrypto.encrypt(record.password) : '';
+       const contentEnc = record.content  ? studentCrypto.vaultEncrypt(record.content)  : '';
+       const userEnc    = record.username ? studentCrypto.vaultEncrypt(record.username) : '';
+       const passEnc    = record.password ? studentCrypto.vaultEncrypt(record.password) : '';
        
        dbHandle.prepare(`
          INSERT INTO vault_items (title, type, content_enc, username_enc, password_enc, url, is_favorite)
@@ -824,7 +823,7 @@ function setupIpcHandlers() {
   
   ipcMain.handle('vault:decrypt', async (_, contentEnc) => {
      try {
-        const dec = studentCrypto.decrypt(contentEnc);
+        const dec = studentCrypto.vaultDecrypt(contentEnc);
         return { ok: true, data: dec };
      } catch(e) { return { ok: false, error: e.message }; }
   });

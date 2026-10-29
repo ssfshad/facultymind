@@ -48,10 +48,10 @@ describe('encryption: field encryption', () => {
     // Any copy of the source used to decrypt any install's vault.
     const sc = h.src('modules/security/student-crypto');
     sc.useKey(h.TEST_STUDENT_KEY);
-    const c = sc.encrypt('vault password');
+    const c = sc.vaultEncrypt('vault password');
     const leaked = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
     assert.throws(() => enc.decryptField(c, leaked), 'ciphertext must not be decryptable with the key printed in source');
-    assert.equal(sc.decrypt(c), 'vault password');
+    assert.equal(sc.vaultDecrypt(c), 'vault password');
   });
 });
 

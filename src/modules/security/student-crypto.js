@@ -1,15 +1,22 @@
 /**
- * student-crypto.js — real at-rest encryption for student identifiers (BUG-S1)
+ * student-crypto.js — at-rest encryption for student identifiers (BUG-S1)
+ * and vault items (BUG-S3)
  *
- * students.name_enc / student_id_enc / enrollment_no_enc hold AES-256-GCM
- * ciphertext ("iv:tag:ct" hex, see encryption.js). The *_anon columns only ever
- * hold tokens (S001 / Student_S001 / E001).
+ * students.name_enc / student_id_enc / enrollment_no_enc and
+ * vault_items.content_enc / username_enc / password_enc hold AES-256-GCM
+ * ciphertext ("iv:tag:ct" hex, see encryption.js). The students *_anon
+ * columns only ever hold tokens (S001 / Student_S001 / E001).
  *
- * Key: 32 random bytes per install, stored in the OS keychain under
+ * Master key: 32 random bytes per install, stored in the OS keychain under
  * "student_field_key". It is loaded once at startup (keytar is async, the DB
  * layer is sync) and kept in memory. A fingerprint in settings
  * ('student_key_fp') makes sure we never encrypt with — or silently replace —
- * the wrong key, e.g. after importing a DB from another machine.
+ * the wrong key, e.g. after importing a DB from another machine. The master
+ * key is what the recovery file and DB exports carry.
+ *
+ * The master key never encrypts data directly. HKDF-SHA256 derives one
+ * subkey per kind of data (SUBKEY_INFO), so student data and vault items
+ * never share a key.
  */
 
 const crypto = require('crypto');
@@ -19,11 +26,18 @@ const KEY_SERVICE = 'student_field_key';
 const FP_SETTING  = 'student_key_fp';
 const CIPHERTEXT  = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]*$/;
 const NAME_TOKEN  = /^Student_S\d+$/;
+const SUBKEY_INFO = { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1' };
 
-let _key = null;
+let _key = null;      // master key
+let _sub  = null;     // { students, vault } derived subkeys
 
 function fingerprint(key) {
   return crypto.createHmac('sha256', key).update('facultymind-student-key-check').digest('hex').slice(0, 16);
+}
+
+/** HKDF-SHA256 subkey for one kind of data (no salt: the master key is uniformly random). */
+function deriveSubkey(master, info) {
+  return Buffer.from(crypto.hkdfSync('sha256', master, Buffer.alloc(0), info, 32));
 }
 
 function getSetting(db, key) {
@@ -35,9 +49,13 @@ function hasCiphertext(db) {
     .some(r => CIPHERTEXT.test(r.name_enc || '') || CIPHERTEXT.test(r.student_id_enc || ''));
 }
 
-/** Use an explicit key (tests, tools). Pass null to unload. */
+/** Use an explicit master key (tests, tools). Pass null to unload. */
 function useKey(key) {
   _key = key ? (Buffer.isBuffer(key) ? key : Buffer.from(key, 'hex')) : null;
+  _sub = _key ? {
+    students: deriveSubkey(_key, SUBKEY_INFO.students),
+    vault:    deriveSubkey(_key, SUBKEY_INFO.vault),
+  } : null;
 }
 
 function isReady() { return !!_key; }
@@ -60,7 +78,7 @@ async function storeAndVerify(keystore, hex) {
  * @returns {{ ok: boolean, created?: boolean, error?: string }}
  */
 async function loadKey(db, keystore) {
-  _key = null;
+  useKey(null);
   const storedFp = getSetting(db, FP_SETTING);
   let hex = null;
   try { hex = await keystore.getKey(KEY_SERVICE); } catch (_) {}
@@ -86,15 +104,22 @@ async function loadKey(db, keystore) {
   return { ok: true, created: false };
 }
 
+/** Encrypt a student identifier (student subkey). */
 function encrypt(value) {
   if (!_key) throw new Error('Student data key is not loaded — student records cannot be saved');
-  return encryptField(String(value ?? ''), _key);
+  return encryptField(String(value ?? ''), _sub.students);
 }
 
-/** Decrypt a value written by encrypt(). Throws when the key is missing or wrong. */
-function decrypt(value) {
+/** Encrypt a vault value (vault subkey). */
+function vaultEncrypt(value) {
   if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
-  return decryptField(value, _key);
+  return encryptField(String(value ?? ''), _sub.vault);
+}
+
+/** Decrypt a value written by vaultEncrypt(). Throws when the key is missing or wrong. */
+function vaultDecrypt(value) {
+  if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
+  return decryptField(value, _sub.vault);
 }
 
 /** Legacy pre-S1 value → the plaintext it stood for ("Rahman_enc" → "Rahman"). */
@@ -110,7 +135,7 @@ function reveal(encValue, fallback) {
   if (encValue == null || encValue === '') return fallback;
   if (!CIPHERTEXT.test(encValue)) return legacyPlain(encValue);
   if (!_key) return fallback;
-  try { return decryptField(encValue, _key); } catch (_) { return fallback; }
+  try { return decryptField(encValue, _sub.students); } catch (_) { return fallback; }
 }
 
 /** Next free S### token for a course (max + 1, so deletions never cause reuse). */
@@ -142,125 +167,143 @@ function newStudentColumns(db, courseId, { name, studentId, enrollmentNo }) {
   };
 }
 
+// ─── Migration ────────────────────────────────────────────────────────────────
+// Pre-S3 vault rows were encrypted with a key that was hard-coded in
+// encryption.js; it is kept here only to read those rows.
+
+const LEGACY_VAULT_KEY = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
+const STUDENT_COLS = ['name_enc', 'student_id_enc', 'enrollment_no_enc'];
+const VAULT_COLS   = ['content_enc', 'username_enc', 'password_enc'];
+
 /**
- * Migration: encrypt every student row that isn't ciphertext yet.
+ * Re-encrypt one ciphertext value under `subkey`. Returns the new value and
+ * how it was found: 'subkey' (already done, value unchanged), 'masterKey'
+ * (S1 rows written with the master key), one of `fallbacks`, or 'unreadable'
+ * (left as it is).
+ */
+function rekey(v, subkey, encryptFn, fallbacks = {}) {
+  try { decryptField(v, subkey); return { value: v, kind: 'subkey' }; } catch (_) {}
+  for (const [kind, key] of Object.entries({ masterKey: _key, ...fallbacks })) {
+    try { return { value: encryptFn(decryptField(v, key)), kind }; } catch (_) {}
+  }
+  return { value: v, kind: 'unreadable' };
+}
+
+/**
+ * Students: encrypt every value under the student subkey.
  *  - "X_enc" rows (seeder, ShadSync form)      → encrypt "X"
  *  - plaintext rows (chat "add student" path)   → encrypt as-is
+ *  - S1 ciphertext (master key)                 → re-encrypt under the subkey
  *  - rows whose *_anon columns hold real values (ShadSync form typed the real
  *    name/ID into name_anon/student_id_anon)    → move them into *_enc, give
  *    the row fresh tokens
- * Idempotent. Old plaintext is overwritten on disk (secure_delete, WAL
- * truncated, VACUUM). Returns a report with counts only — no identifiers.
+ * Must run inside a transaction (see runMigration).
  */
-function migrateStudents(db) {
-  if (!_key) throw new Error('Student data key is not loaded');
-  const report = { total: 0, alreadyEncrypted: 0, legacySuffix: 0, plaintext: 0, realValuesInAnon: 0, retokened: 0 };
+function studentsPart(db) {
+  const report = { total: 0, alreadyEncrypted: 0, legacySuffix: 0, plaintext: 0, masterKey: 0, unreadable: 0, realValuesInAnon: 0, retokened: 0 };
   const rows = db.prepare('SELECT * FROM students ORDER BY course_id, id').all();
   report.total = rows.length;
-
   const update = db.prepare(`
     UPDATE students SET student_id_anon=?, name_anon=?, enrollment_no_anon=?,
                         name_enc=?, student_id_enc=?, enrollment_no_enc=?
     WHERE id=?`);
 
-  const prevSecureDelete = db.pragma('secure_delete', { simple: true });
-  db.pragma('secure_delete = ON');
-  try {
-    db.transaction(() => {
-      for (const r of rows) {
-        const encCols = ['name_enc', 'student_id_enc', 'enrollment_no_enc'];
-        const anonIsReal = !NAME_TOKEN.test(r.name_anon || '');
-        if (!anonIsReal && encCols.every(c => CIPHERTEXT.test(r[c] || ''))) { report.alreadyEncrypted++; continue; }
+  for (const r of rows) {
+    let { student_id_anon: idAnon, name_anon: nameAnon, enrollment_no_anon: enrAnon } = r;
+    if (!NAME_TOKEN.test(nameAnon || '')) {
+      // ShadSync form path: the *_anon columns hold what the teacher typed.
+      report.realValuesInAnon++;
+      const [name, sid, enr] = [nameAnon, idAnon, enrAnon];
+      const seq = nextSeq(db, r.course_id);
+      idAnon = `S${seq}`; nameAnon = `Student_S${seq}`; enrAnon = `E${seq}`;
+      report.retokened++;
+      update.run(idAnon, nameAnon, enrAnon, name == null ? null : encrypt(name), encrypt(sid ?? idAnon), encrypt(enr ?? enrAnon), r.id);
+      continue;
+    }
 
-        let { student_id_anon: idAnon, name_anon: nameAnon, enrollment_no_anon: enrAnon } = r;
-        let name, sid, enr;
-        if (anonIsReal) {
-          // ShadSync form path: the *_anon columns hold what the teacher typed.
-          report.realValuesInAnon++;
-          name = nameAnon; sid = idAnon; enr = enrAnon;
-          const seq = nextSeq(db, r.course_id);
-          idAnon = `S${seq}`; nameAnon = `Student_S${seq}`; enrAnon = `E${seq}`;
-          report.retokened++;
-        } else {
-          const plain = (c) => {
-            const v = r[c];
-            if (v == null || v === '') return null;
-            if (CIPHERTEXT.test(v)) return decryptField(v, _key);
-            if (/_enc$/.test(v)) { report.legacySuffix++; return legacyPlain(v); }
-            report.plaintext++; return v;
-          };
-          name = plain('name_enc'); sid = plain('student_id_enc'); enr = plain('enrollment_no_enc');
-        }
-        update.run(idAnon, nameAnon, enrAnon,
-          name == null ? null : encrypt(name),
-          encrypt(sid ?? idAnon),
-          encrypt(enr ?? enrAnon),
-          r.id);
+    let changed = false;
+    const next = STUDENT_COLS.map(c => {
+      const v = r[c];
+      if (v == null || v === '') {
+        if (c === 'name_enc') return v ?? null;
+        changed = true;
+        return encrypt(c === 'student_id_enc' ? idAnon : enrAnon);
       }
-    })();
-  } finally {
-    db.pragma(`secure_delete = ${prevSecureDelete ? 'ON' : 'OFF'}`);
-  }
-
-  if (report.total !== report.alreadyEncrypted) {
-    // Drop old plaintext still sitting in the WAL / free pages.
-    db.pragma('wal_checkpoint(TRUNCATE)');
-    db.exec('VACUUM');
+      if (CIPHERTEXT.test(v)) {
+        const out = rekey(v, _sub.students, encrypt);
+        if (out.kind !== 'subkey') report[out.kind]++;
+        if (out.value !== v) changed = true;
+        return out.value;
+      }
+      changed = true;
+      if (/_enc$/.test(v)) { report.legacySuffix++; return encrypt(legacyPlain(v)); }
+      report.plaintext++; return encrypt(v);
+    });
+    if (!changed) { report.alreadyEncrypted++; continue; }
+    update.run(idAnon, nameAnon, enrAnon, ...next, r.id);
   }
   return report;
 }
 
-// ─── Vault (BUG-S3) ───────────────────────────────────────────────────────────
-// Vault items use the same per-install key, so the recovery file and DB
-// export/import cover them too. Pre-S3 rows were encrypted with a key that
-// was hard-coded in encryption.js; it is kept here only to read those rows.
-
-const LEGACY_VAULT_KEY = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
-const VAULT_COLS = ['content_enc', 'username_enc', 'password_enc'];
-
 /**
- * Re-encrypt every vault value with the per-install key. One transaction;
- * idempotent (values that already decrypt with the install key are skipped).
- * Values that decrypt with neither key are left as they are and counted.
- * Returns counts only.
+ * Vault: encrypt every value under the vault subkey (old hard-coded key,
+ * master key or plaintext → vault subkey). Values that decrypt with no known
+ * key are left as they are and counted. Must run inside a transaction.
  */
-function migrateVault(db) {
-  if (!_key) throw new Error('Data key is not loaded');
-  const report = { items: 0, values: 0, alreadyInstallKey: 0, legacyKey: 0, plaintext: 0, unreadable: 0 };
+function vaultPart(db) {
+  const report = { items: 0, values: 0, alreadySubkey: 0, legacyKey: 0, masterKey: 0, plaintext: 0, unreadable: 0 };
   const rows = db.prepare(`SELECT id, ${VAULT_COLS.join(', ')} FROM vault_items ORDER BY id`).all();
   report.items = rows.length;
   const update = db.prepare(`UPDATE vault_items SET ${VAULT_COLS.map(c => `${c}=?`).join(', ')} WHERE id=?`);
 
-  const prevSecureDelete = db.pragma('secure_delete', { simple: true });
-  db.pragma('secure_delete = ON');
-  try {
-    db.transaction(() => {
-      for (const r of rows) {
-        let changed = false;
-        const next = VAULT_COLS.map(c => {
-          const v = r[c];
-          if (v == null || v === '') return v;
-          report.values++;
-          if (!CIPHERTEXT.test(v)) { report.plaintext++; changed = true; return encrypt(v); }
-          try { decryptField(v, _key); report.alreadyInstallKey++; return v; } catch (_) {}
-          try {
-            const plain = decryptField(v, LEGACY_VAULT_KEY);
-            report.legacyKey++; changed = true; return encrypt(plain);
-          } catch (_) { report.unreadable++; return v; }
-        });
-        if (changed) update.run(...next, r.id);
-      }
-    })();
-  } finally {
-    db.pragma(`secure_delete = ${prevSecureDelete ? 'ON' : 'OFF'}`);
-  }
-
-  if (report.legacyKey || report.plaintext) {
-    db.pragma('wal_checkpoint(TRUNCATE)');
-    db.exec('VACUUM');
+  for (const r of rows) {
+    let changed = false;
+    const next = VAULT_COLS.map(c => {
+      const v = r[c];
+      if (v == null || v === '') return v;
+      report.values++;
+      if (!CIPHERTEXT.test(v)) { report.plaintext++; changed = true; return vaultEncrypt(v); }
+      const out = rekey(v, _sub.vault, vaultEncrypt, { legacyKey: LEGACY_VAULT_KEY });
+      report[out.kind === 'subkey' ? 'alreadySubkey' : out.kind]++;
+      if (out.value !== v) changed = true;
+      return out.value;
+    });
+    if (changed) update.run(...next, r.id);
   }
   return report;
 }
+
+/**
+ * Run migration parts in ONE transaction: any error leaves every row as it
+ * was. Idempotent. Old plaintext/ciphertext is overwritten on disk
+ * (secure_delete, WAL truncated, VACUUM). Reports hold counts only.
+ */
+function runMigration(db, parts) {
+  if (!_key) throw new Error('Student data key is not loaded');
+  let reports;
+  const prevSecureDelete = db.pragma('secure_delete', { simple: true });
+  db.pragma('secure_delete = ON');
+  try {
+    db.transaction(() => { reports = parts.map(p => p(db)); })();
+  } finally {
+    db.pragma(`secure_delete = ${prevSecureDelete ? 'ON' : 'OFF'}`);
+  }
+  const changed = reports.some(r => r.legacySuffix || r.plaintext || r.masterKey || r.legacyKey || r.realValuesInAnon);
+  if (changed) {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.exec('VACUUM');
+  }
+  return reports;
+}
+
+/** Startup migration: students and vault together, one transaction. */
+function migrateData(db) {
+  const [students, vault] = runMigration(db, [studentsPart, vaultPart]);
+  return { students, vault };
+}
+
+function migrateStudents(db) { return runMigration(db, [studentsPart])[0]; }
+function migrateVault(db)    { return runMigration(db, [vaultPart])[0]; }
 
 // ─── Key recovery / transfer ──────────────────────────────────────────────────
 // The key is wrapped with a passphrase (scrypt → AES-256-GCM). The same
@@ -357,6 +400,8 @@ function keyStatus(db) {
 module.exports = {
   KEY_SERVICE, CIPHERTEXT, RECOVERY_SETTING, MIN_PASSPHRASE,
   useKey, isReady, loadKey, fingerprint,
-  encrypt, decrypt, reveal, nextSeq, newStudentColumns, migrateStudents, migrateVault,
+  SUBKEY_INFO, deriveSubkey,
+  encrypt, reveal, vaultEncrypt, vaultDecrypt, nextSeq, newStudentColumns,
+  migrateData, migrateStudents, migrateVault,
   wrapKey, unwrapKey, dbFingerprint, restoreKey, installKey, markBackedUp, keyStatus,
 };

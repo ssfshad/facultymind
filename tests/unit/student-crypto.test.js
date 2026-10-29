@@ -314,12 +314,12 @@ describe('student-crypto: vault migration (S3)', () => {
   test('legacy-key and plaintext values are re-encrypted; the source key no longer opens them', withKey(() => {
     const { db } = vaultDb();
     const r = sc.migrateVault(db);
-    assert.deepEqual(r, { items: 5, values: 5, alreadyInstallKey: 0, legacyKey: 3, plaintext: 1, unreadable: 1 });
+    assert.deepEqual(r, { items: 5, values: 5, alreadySubkey: 0, legacyKey: 3, masterKey: 0, plaintext: 1, unreadable: 1 });
     const row = (t) => db.prepare('SELECT * FROM vault_items WHERE title=?').get(t);
-    assert.equal(sc.decrypt(row('BLC').password_enc), 'Legacy-P@ss-1');
-    assert.equal(sc.decrypt(row('BLC').username_enc), 'shad');
-    assert.equal(sc.decrypt(row('Note').content_enc), 'Legacy secret note');
-    assert.equal(sc.decrypt(row('Plain').content_enc), 'Plaintext note body');
+    assert.equal(sc.vaultDecrypt(row('BLC').password_enc), 'Legacy-P@ss-1');
+    assert.equal(sc.vaultDecrypt(row('BLC').username_enc), 'shad');
+    assert.equal(sc.vaultDecrypt(row('Note').content_enc), 'Legacy secret note');
+    assert.equal(sc.vaultDecrypt(row('Plain').content_enc), 'Plaintext note body');
     assert.throws(() => enc.decryptField(row('BLC').password_enc, LEGACY));
     assert.equal(row('Link').url, 'https://example.edu');
   }));
@@ -329,7 +329,7 @@ describe('student-crypto: vault migration (S3)', () => {
     const broken = db.prepare("SELECT content_enc FROM vault_items WHERE title='Broken'").get().content_enc;
     sc.migrateVault(db);
     const once = snapshot();
-    assert.deepEqual(sc.migrateVault(db), { items: 5, values: 5, alreadyInstallKey: 4, legacyKey: 0, plaintext: 0, unreadable: 1 });
+    assert.deepEqual(sc.migrateVault(db), { items: 5, values: 5, alreadySubkey: 4, legacyKey: 0, masterKey: 0, plaintext: 0, unreadable: 1 });
     assert.equal(snapshot(), once);
     assert.equal(db.prepare("SELECT content_enc FROM vault_items WHERE title='Broken'").get().content_enc, broken);
   }));
@@ -354,7 +354,91 @@ describe('student-crypto: vault migration (S3)', () => {
   test('without the key, vault save and decrypt refuse instead of using a default', () => {
     sc.useKey(null);
     assert.throws(() => sc.encrypt('x'), /not loaded/);
-    assert.throws(() => sc.decrypt('00'.repeat(12) + ':' + '00'.repeat(16) + ':00'), /not loaded/);
+    assert.throws(() => sc.vaultEncrypt('x'), /not loaded/);
+    assert.throws(() => sc.vaultDecrypt('00'.repeat(12) + ':' + '00'.repeat(16) + ':00'), /not loaded/);
     sc.useKey(h.TEST_STUDENT_KEY);
   });
+});
+
+// ── S3: HKDF subkeys — student data and vault never use the master key ──────
+
+describe('student-crypto: HKDF subkeys', () => {
+  const enc = h.src('modules/security/encryption');
+  const crypto = require('crypto');
+  const MASTER = Buffer.from(h.TEST_STUDENT_KEY, 'hex');
+  const sub = (info) => Buffer.from(crypto.hkdfSync('sha256', MASTER, Buffer.alloc(0), info, 32));
+
+  test('subkeys are HKDF-SHA256(master, info) with the agreed labels, and all differ', () => {
+    assert.deepEqual(sc.SUBKEY_INFO, { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1' });
+    const s = sub('facultymind/student-data/v1'), v = sub('facultymind/vault/v1');
+    assert.deepEqual(sc.deriveSubkey(MASTER, sc.SUBKEY_INFO.students), s);
+    assert.notDeepEqual(s, v);
+    assert.notDeepEqual(s, MASTER);
+    assert.notDeepEqual(v, MASTER);
+  });
+
+  test('student values open only with the student subkey; vault values only with the vault subkey', withKey(() => {
+    const st = sc.encrypt('Student Name'), vt = sc.vaultEncrypt('vault secret');
+    assert.equal(enc.decryptField(st, sub(sc.SUBKEY_INFO.students)), 'Student Name');
+    assert.equal(enc.decryptField(vt, sub(sc.SUBKEY_INFO.vault)), 'vault secret');
+    for (const [c, wrong] of [[st, MASTER], [st, sub(sc.SUBKEY_INFO.vault)], [vt, MASTER], [vt, sub(sc.SUBKEY_INFO.students)]]) {
+      assert.throws(() => enc.decryptField(c, wrong));
+    }
+    assert.throws(() => sc.vaultDecrypt(st), 'a student value must not open as a vault value');
+  }));
+
+  // DB exactly as it stands after S1 (students under the master key) and before S3 (vault under the source key)
+  function postS1Db() {
+    const { db, file } = h.freshDb();
+    const LEGACY = Buffer.from('facultymind_shadsync_vault_aes256_key_v1_2026!!'.slice(0, 32), 'utf8');
+    const rows = db.prepare('SELECT * FROM students').all();
+    const up = db.prepare('UPDATE students SET name_enc=?, student_id_enc=?, enrollment_no_enc=? WHERE id=?');
+    const plain = new Map();
+    for (const r of rows) {
+      const vals = ['name_enc', 'student_id_enc', 'enrollment_no_enc'].map(c => sc.reveal(r[c], null));
+      plain.set(r.id, vals);
+      up.run(...vals.map(v => enc.encryptField(v, MASTER)), r.id);
+    }
+    db.prepare('DELETE FROM vault_items').run();
+    db.prepare("INSERT INTO vault_items (title, type, content_enc, username_enc, password_enc) VALUES ('BLC','password','',?,?)")
+      .run(enc.encryptField('shad', LEGACY), enc.encryptField('Legacy-P@ss-1', LEGACY));
+    const snapshot = () => JSON.stringify([db.prepare('SELECT * FROM students ORDER BY id').all(), db.prepare('SELECT * FROM vault_items ORDER BY id').all()]);
+    return { db, file, plain, snapshot, n: rows.length };
+  }
+
+  test('S3 migration re-keys every S1 student value and the vault, in one pass', withKey(() => {
+    const { db, plain, n } = postS1Db();
+    const { students, vault } = sc.migrateData(db);
+    assert.equal(students.masterKey, n * 3);
+    assert.equal(students.alreadyEncrypted, 0);
+    assert.equal(students.unreadable, 0);
+    assert.deepEqual(vault, { items: 1, values: 2, alreadySubkey: 0, legacyKey: 2, masterKey: 0, plaintext: 0, unreadable: 0 });
+    for (const r of db.prepare('SELECT * FROM students').all()) {
+      const vals = ['name_enc', 'student_id_enc', 'enrollment_no_enc'].map(c => r[c]);
+      assert.deepEqual(vals.map(v => enc.decryptField(v, sub(sc.SUBKEY_INFO.students))), plain.get(r.id));
+      for (const v of vals) assert.throws(() => enc.decryptField(v, MASTER), 'master key must not open student values');
+    }
+    const again = sc.migrateData(db);
+    assert.equal(again.students.alreadyEncrypted, n);
+    assert.equal(again.students.masterKey, 0);
+    assert.equal(again.vault.alreadySubkey, 2);
+  }));
+
+  test('S3 migration is one transaction across students and vault', withKey(() => {
+    const { db, snapshot } = postS1Db();
+    const victim = db.prepare('SELECT id FROM vault_items').get().id;
+    db.exec(`CREATE TRIGGER boom BEFORE UPDATE ON vault_items WHEN OLD.id = ${victim} BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    const before = snapshot();
+    assert.throws(() => sc.migrateData(db), /boom/);
+    assert.equal(snapshot(), before, 'a vault failure must also roll back the student re-key');
+  }));
+
+  test('recovery file still carries only the master key and restores both subkeys', withKey(async () => {
+    const st = sc.encrypt('Student Name'), vt = sc.vaultEncrypt('vault secret');
+    const bundle = sc.wrapKey('recovery phrase 1');
+    sc.useKey(null);
+    sc.useKey(sc.unwrapKey(bundle, 'recovery phrase 1'));
+    assert.equal(sc.reveal(st, null), 'Student Name');
+    assert.equal(sc.vaultDecrypt(vt), 'vault secret');
+  }));
 });
