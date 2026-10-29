@@ -9,7 +9,9 @@
 
 ---
 
-> **Sprint progress (2026-10-29):** S1 fixed on branch `fix/s1-student-encryption` (`f6d01b7`; 114 tests, 0 fail), not yet merged or applied to the real DB — waiting for Shad's OK. Everything else below is still open. Live log: [Claude Doc](https://claude.ai/artifact/KjGEiKrR4kENf1EqXtZifs).
+> **Sprint progress (2026-10-29):** **FIXED: S1** (student identifiers AES-256-GCM, per-install key in Credential Manager, passphrase recovery file, key travels in exports; real DB migrated and verified: 35/35 encrypted, counts unchanged, 0 plaintext in DB files) and **B5** (export and vault move use the SQLite backup API). 125 tests, 0 fail, 32 todo. Everything else below is still open. Live log: [Claude Doc](https://claude.ai/artifact/KjGEiKrR4kENf1EqXtZifs).
+>
+> **Plaintext copies outside the app (Shad handles these):** pre-S1 copies of the real DB exist in two Claude Code Temp scratchpad folders (`%LOCALAPPDATA%TempclaudeD--Projects-facultymind9030197-…scratchpad` and `…e7c1b385-…scratchpadackup-pre-s1`). Shad will move them into an encrypted archive and delete the originals after a few days of verified use. The real ICE415 marks sheet in `docs/` is also plaintext; it gets imported through the app once multi-course ShadSync works (see ROADMAP NEXT UP).
 
 ## 0. Headline findings
 
@@ -123,7 +125,7 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 | B2 | **GPT-4o can't be used.** Keys are saved as `openai` (`settings.js:332`, `app.js:257`) but `ai:send` looks up `getKey(activeModel)` = `gpt4o` (`main.js:489`) → "No API key set for gpt4o" | READ |
 | B3 | **Cortex / email classification silently off on Ollama.** `proactive-engine.js:79-81`, `notifications.js:38-39`, `main.js:214-215`, `main.js:1635`, `main.js:683-684` all need `getKey(activeModel)`; with `ollama` that's `null` → returns early. Greeting, check-ins, daily training and email categories never run in the current configuration | READ (and the startup log shows no greeting) |
 | B4 | **ShadSync only works for ICE301.** `shadsync-queries.js:4` always reads `ice301_assessment_meta`; ICE401/ICE205/ICE420 return no CLOs and POs show **0%** instead of "no data" | VERIFIED |
-| B5 | **`db:export` can produce an incomplete backup.** `fs.copyFileSync` of the main file while in WAL mode (`main.js:1554`, `db.js` sets WAL). Same issue in `vault:change-path` (`main.js:859`). `db:import` (`main.js:1572`) leaves the old `-wal/-shm` files next to the new DB, which can corrupt it | READ |
+| B5 | ~~**`db:export` can produce an incomplete backup.**~~ **FIXED 2026-10-29** (backup API; import removes stale -wal/-shm). `fs.copyFileSync` of the main file while in WAL mode (`main.js:1554`, `db.js` sets WAL). Same issue in `vault:change-path` (`main.js:859`). `db:import` (`main.js:1572`) leaves the old `-wal/-shm` files next to the new DB, which can corrupt it | READ |
 | B6 | **Installer ≠ dev build.** `bin/converter.exe` (MarkItDown, the *primary* extractor) is **not bundled** in the packaged app (verified in the build output), so installed copies silently fall back to pdf-parse, which keeps less of the document structure. Question splitting / accuracy will differ from what you tested | VERIFIED |
 | B7 | **`electron-builder.yml` is ignored.** Build log: `loaded configuration file=package.json ("build" field)`. Everything in the yml (artifact name, seed `extraResources`, NSIS VC++ include, `npmRebuild`, mac entitlements, `afterSign`) has no effect | VERIFIED |
 | B8 | **Bloom's key fallback sends the wrong provider's key.** `main.js:1022-1023` and `1116-1117`: if there's no key for the active model, it grabs the `openai` key and sends it to *the active provider* (e.g. Claude); it also looks up `anthropic`, a service name that doesn't exist (keys are stored under `claude`) | READ |
@@ -175,7 +177,7 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 
 | # | Severity | Location | Issue |
 |---|---|---|---|
-| S1 | **Critical** | `seeder.js:96`, `shadsync-queries.js:45-47`, `module-router.js:627`, read back by `.replace('_enc','')` at `shadsync-queries.js:24`, `main.js:899/974`, `module-router.js:241/287` | **Student names/IDs stored in plain text** under columns labelled AES-256. The UI-entered path actually stores the real name in `name_anon` (the "anonymous" column). Verified in DB: `Rahman_enc`, `Hossain_enc`… |
+| S1 | ~~**Critical**~~ **FIXED 2026-10-29** | `seeder.js:96`, `shadsync-queries.js:45-47`, `module-router.js:627`, read back by `.replace('_enc','')` at `shadsync-queries.js:24`, `main.js:899/974`, `module-router.js:241/287` | **Student names/IDs stored in plain text** under columns labelled AES-256. The UI-entered path actually stores the real name in `name_anon` (the "anonymous" column). Verified in DB: `Rahman_enc`, `Hossain_enc`… |
 | S2 | **Critical** | `encryption.js:67` (no callers); `main.js:511` + `module-router.js:578-595` | **Raw student data goes to cloud AI.** Every first chat message (e.g. "add student Karim Hossain to ICE301") is sent unmodified to the intent classifier and then the data-add prompt. With a cloud model active, that leaves the machine |
 | S3 | **High** | `encryption.js:16` | **Hard-coded vault key** `'facultymind_shadsync_vault_aes256_key_v1_2026!!'`. Anyone with the source + DB file can decrypt every vault password/note. The code comment acknowledges this |
 | S4 | **High** | `email.js:238-239` + CSP `index.html:7` (`script-src 'unsafe-inline'`) | **Stored XSS from email.** Gmail subjects are inserted with `innerHTML` unescaped; the CSP allows inline handlers, so a subject like `<img src=x onerror=…>` runs script in the app, which can then call `window.api.keys.get('claude')` |
@@ -289,7 +291,7 @@ How the "renderer" steps work: the app keeps Electron's default menu, so **Ctrl+
 
 | ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
 |---|---|---|---|---|---|
-| **S1** | Critical | `shadsync-queries.js:45-47`, `seeder.js:96`, `module-router.js:627` | 1. Add a student in ShadSync, or say "add student Karim Hossain to ICE301" in chat. 2. Open `%APPDATA%\facultymind\facultymind.db` in any SQLite viewer → `students` | `name_enc` = `"Karim Hossain_enc"` / `"Karim Hossain"`; the form path also writes the real name into `name_anon` → should be AES-GCM ciphertext, with a token in `name_anon` | `shadsync › BUG-S1` ×2, `module-router › BUG-S1` |
+| **S1** | FIXED | `shadsync-queries.js:45-47`, `seeder.js:96`, `module-router.js:627` | 1. Add a student in ShadSync, or say "add student Karim Hossain to ICE301" in chat. 2. Open `%APPDATA%\facultymind\facultymind.db` in any SQLite viewer → `students` | `name_enc` = `"Karim Hossain_enc"` / `"Karim Hossain"`; the form path also writes the real name into `name_anon` → should be AES-GCM ciphertext, with a token in `name_anon` | `shadsync › BUG-S1` ×2, `module-router › BUG-S1` |
 | **S2** | Critical | `main.js:511`, `module-router.js:578-595`, `encryption.js:67` | 1. Select a cloud model. 2. Chat: "add student Karim Hossain to ICE301" | The prompt sent to the provider contains "Karim Hossain"; `anonymise()` has 0 callers in `src/` → no student identifier should leave the machine | `module-router › BUG-S2`, `security › BUG-S2` |
 | **S3** | High | `encryption.js:16` | Encrypt any vault item, then decrypt it with the key literal copied from the source | Decrypts → per-install key (PIN-derived or in keytar) | `security › BUG-S3` |
 | **S4** | High | `email.js:229-239`, CSP `index.html:7` | `npx electron tests/repro/xss-email.js`. Real world: anyone emails the professor the subject `<img src=x onerror="…">` | Prints **VULNERABLE**: the handler runs in the renderer under the real CSP (`'unsafe-inline'`) → subject should be rendered as text | `tests/repro/xss-email.js` (exit 1) |
@@ -304,7 +306,7 @@ How the "renderer" steps work: the app keeps Electron's default menu, so **Ctrl+
 
 | ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
 |---|---|---|---|---|---|
-| **B5** | High | `main.js:1554` (also `vault:change-path` `main.js:859`) | 1. Save a vault note. 2. Settings → Export database straight away. 3. Open the exported `.db` | Export had **0 of 1** vault rows (recent writes sit in `-wal`) → a complete snapshot (`db.backup()`). This is the laptop-transfer path | `ipc › BUG-B5` |
+| **B5** | FIXED | `main.js:1554` (also `vault:change-path` `main.js:859`) | 1. Save a vault note. 2. Settings → Export database straight away. 3. Open the exported `.db` | Export had **0 of 1** vault rows (recent writes sit in `-wal`) → a complete snapshot (`db.backup()`). This is the laptop-transfer path | `ipc › BUG-B5` |
 | **D1** | Medium | `main.js:989-995` | Save a day's attendance (35 students). Save the same date again where one record fails to insert (e.g. a student deleted in another view, a DB-busy error) | Save fails **and all 35 rows for that day are deleted** (770 → 735) → all-or-nothing | `ipc › BUG-D1` |
 | **D3** | Medium | `main.js:1569-1573` | Settings → Import database → choose a file that is moved/deleted/unreadable before the copy | Import fails, then **every** feature errors with "The database connection is not open" until restart → old DB stays open | `ipc › BUG-D3` |
 

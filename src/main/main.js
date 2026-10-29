@@ -868,8 +868,10 @@ function setupIpcHandlers() {
       const folder   = result.filePaths[0];
       const newPath  = require('path').join(folder, 'facultymind.db');
 
-      // Copy current DB to new location
-      if (currentPath && fs.existsSync(currentPath)) {
+      // Copy current DB to new location (backup API includes WAL contents — BUG-B5)
+      if (dbHandle) {
+        await dbHandle.backup(newPath);
+      } else if (currentPath && fs.existsSync(currentPath)) {
         fs.copyFileSync(currentPath, newPath);
       }
 

@@ -6,9 +6,9 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-1. **S1 checkpoint:** code + tests done on branch `fix/s1-student-encryption` (`f6d01b7`, not merged); dry run on a DB copy passed. Waiting for Shad's "OK S1" → merge, migrate the real DB, re-check counts, delete scratchpad copies.
-2. **S3:** per-install vault key in the keychain, re-encrypt vault rows (copy first, same checkpoint).
-3. **S2:** anonymise before any cloud-bound call (intent classifier + data-add prompt).
+1. **S3 (in progress):** per-install vault key in the keychain, re-encrypt existing vault rows. Dry run on a copy, evidence, stop for Shad's OK before the real DB.
+2. **S2:** anonymise before any cloud-bound call (intent classifier + data-add prompt).
+3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Don't import it before then.
 
 ---
 
@@ -19,10 +19,10 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] QUALITY.md, ROADMAP.md
 - [x] Docs drift: BUGLOG, SPRINTS (short updates)
 - [x] S1: design the encryption + migration, run it on a DB copy, show the evidence (`f6d01b7`, branch `fix/s1-student-encryption`)
-- [ ] S1: apply to the real DB → **waiting for Shad's OK**
+- [x] S1: applied to the real DB and verified (35/35 encrypted, 0 plaintext); key recovery file + key transfer in export/import (`f2b7402`)
 
 ### Day 1 — Oct 30: student data protection
-- [ ] S1 real field encryption + migration (existing `X_enc` rows, `name_anon` form-path bug)
+- [x] S1 real field encryption + migration (existing `X_enc` rows, `name_anon` form-path bug)
 - [ ] S3 per-install vault key
 - [ ] S2 anonymise before any cloud-bound call
 
@@ -30,7 +30,8 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [ ] S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards
 - [ ] A3 PIN replace without old PIN, V1 password in vault title
 - [ ] DevTools off in packaged builds
-- [ ] B5 WAL-unsafe export, D1 attendance wipe, D3 failed import closes DB
+- [x] B5 WAL-unsafe export (done with S1)
+- [ ] D1 attendance wipe, D3 failed import closes DB
 
 ### Day 3 — Nov 1: hero flow works for any course, on Ollama
 - [ ] `getApiKey` helper (B2, B3, B8)
