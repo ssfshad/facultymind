@@ -8,6 +8,13 @@ const EmailModule = (() => {
   let isFetching = false;
   let cachedEmails = [];
 
+  // BUG-S4: every email field comes from whoever sent the email — render as text
+  function esc(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   function init() {
     setupListeners();
     setupPushListeners();
@@ -229,14 +236,14 @@ const EmailModule = (() => {
 
       return `
         <div class="email-item">
-           <div class="email-avatar">${email.from_name ? email.from_name.charAt(0).toUpperCase() : 'U'}</div>
+           <div class="email-avatar">${esc(email.from_name ? email.from_name.charAt(0).toUpperCase() : 'U')}</div>
            <div class="email-body">
               <div class="email-row1">
-                 <span class="email-sender">${email.from_name}</span>
-                 <span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${email.ai_category || 'UNK'}</span>
+                 <span class="email-sender">${esc(email.from_name)}</span>
+                 <span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category || 'UNK')}</span>
               </div>
-              <div class="email-subject">${email.subject}</div>
-              <div class="email-preview">${email.ai_summary ? '✨ ' + email.ai_summary : email.snippet}</div>
+              <div class="email-subject">${esc(email.subject)}</div>
+              <div class="email-preview">${esc(email.ai_summary ? '✨ ' + email.ai_summary : email.snippet)}</div>
            </div>
            <div class="email-meta">
               <span class="email-time">${timeAgo}</span>

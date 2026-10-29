@@ -8,6 +8,11 @@
  * an email with the same template string used in src/renderer/js/email.js
  * (renderEmails), and reports whether an inline event handler in the subject
  * executed. Exit code 1 = vulnerable, 0 = blocked.
+ *
+ * Status: email.js now escapes every field (fixed, regression test
+ * tests/unit/email-render.test.js). This script still renders the OLD
+ * unescaped template, so it keeps printing VULNERABLE: it shows that the CSP
+ * ('unsafe-inline' in script-src) does not stop inline handlers on its own.
  */
 'use strict';
 
