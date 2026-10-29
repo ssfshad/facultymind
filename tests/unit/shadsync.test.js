@@ -87,7 +87,7 @@ describe('ShadSync bugs', () => {
     assert.equal(typeof r.clo.CLO1.below_threshold, 'boolean');
   });
 
-  test('BUG-S1: saveStudent stores names as plaintext "<name>_enc"', { todo: 'BUG-S1 fake encryption' }, () => {
+  test('BUG-S1: saveStudent stores names as plaintext "<name>_enc"', () => {
     const { db } = h.freshDb();
     const cid = ice301(db);
     const id = queries.saveStudent(db, { courseId: cid, studentIdAnon: 'S500', nameAnon: 'Karim Hossain', enrollAnon: 'E500' });
@@ -96,7 +96,7 @@ describe('ShadSync bugs', () => {
     assert.ok(!row.name_anon.includes('Karim'), `real name stored in the *anon* column: "${row.name_anon}"`);
   });
 
-  test('BUG-S1: seeded demo students are stored the same way', { todo: 'BUG-S1 fake encryption' }, () => {
+  test('BUG-S1: seeded demo students are stored the same way', () => {
     const { db } = h.freshDb();
     const row = db.prepare("SELECT name_enc FROM students WHERE name_enc != '' LIMIT 1").get();
     assert.ok(!/_enc$/.test(row.name_enc), `name_enc is "${row.name_enc}"`);

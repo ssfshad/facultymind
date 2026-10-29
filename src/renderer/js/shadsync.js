@@ -225,9 +225,9 @@ const ShadSyncModule = (() => {
       if (type === 'student') {
         res = await window.api.shadsync.saveStudent({
            courseId: document.getElementById('ss-cid').value,
-           studentIdAnon: document.getElementById('ss-s-id').value,
-           nameAnon: document.getElementById('ss-s-name').value,
-           enrollAnon: document.getElementById('ss-s-en').value
+           studentId: document.getElementById('ss-s-id').value,
+           name: document.getElementById('ss-s-name').value,
+           enrollmentNo: document.getElementById('ss-s-en').value
         });
       } else if (type === 'marks') {
         res = await window.api.shadsync.saveMarks({
