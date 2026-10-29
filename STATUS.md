@@ -11,7 +11,7 @@
 
 > **Sprint progress (2026-10-29):** **FIXED: S1** (student identifiers AES-256-GCM, per-install key in Credential Manager, passphrase recovery file, key travels in exports; real DB migrated and verified: 35/35 encrypted, counts unchanged, 0 plaintext in DB files) and **B5** (export and vault move use the SQLite backup API). 125 tests, 0 fail, 32 todo. Everything else below is still open. Live log: [Claude Doc](https://claude.ai/artifact/KjGEiKrR4kENf1EqXtZifs).
 >
-> **Plaintext copies outside the app (Shad handles these):** pre-S1 copies of the real DB exist in two Claude Code Temp scratchpad folders (`%LOCALAPPDATA%TempclaudeD--Projects-facultymind9030197-bc11-4626-a8ed-8c98dcebd812scratchpad` and `%LOCALAPPDATA%TempclaudeD--Projects-facultyminde7c1b385-fee0-45e0-a588-8a49d4ff610fscratchpadackup-pre-s1`). Shad will move them into an encrypted archive and delete the originals after a few days of verified use. The real ICE415 marks sheet in `docs/` is also plaintext; it gets imported through the app once multi-course ShadSync works (see ROADMAP NEXT UP).
+> **Plaintext copies outside the app (Shad handles these):** pre-S1 copies of the real DB exist in two Claude Code Temp scratchpad folders (`%LOCALAPPDATA%/Temp/claude/D--Projects-facultymind/39030197-bc11-4626-a8ed-8c98dcebd812/scratchpad/` and `%LOCALAPPDATA%/Temp/claude/D--Projects-facultymind/e7c1b385-fee0-45e0-a588-8a49d4ff610f/scratchpad/backup-pre-s1/`). Shad will move them into an encrypted archive and delete the originals after a few days of verified use. The real ICE415 marks sheet in `docs/` is also plaintext; it gets imported through the app once multi-course ShadSync works (see ROADMAP NEXT UP).
 
 ## 0. Headline findings
 
