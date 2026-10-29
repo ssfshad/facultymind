@@ -118,9 +118,24 @@ describe('IPC: bugs', () => {
     assert.ok(!/No API key set for gpt4o/.test(r.error || ''), r.error);
   });
 
-  test('BUG-S5: renderer can read raw API keys', { todo: 'BUG-S5' }, async () => {
+  test('BUG-S5: renderer learns only "set / not set", never the raw API key', async () => {
     const r = await h.invoke('keys:get', 'claude');
-    assert.notEqual(r.key, 'sk-ant-test', 'raw secret returned to renderer');
+    assert.deepEqual(r, { ok: true, set: true });
+    assert.ok(!JSON.stringify(r).includes('sk-ant-test'), 'raw secret returned to renderer');
+    assert.deepEqual(await h.invoke('keys:get', 'gemini'), { ok: true, set: false });
+  });
+
+  test('BUG-S5: renderer cannot read or overwrite the student master key or OAuth tokens', async () => {
+    const sc = h.src('modules/security/student-crypto');
+    const slot = `facultymind_${sc.KEY_SERVICE}|${sc.KEY_SERVICE}`;
+    const before = h.keyStore.get(slot);
+    for (const service of [sc.KEY_SERVICE, 'gmail_access', 'gmail_refresh']) {
+      const g = await h.invoke('keys:get', service);
+      assert.equal(g.ok, false, service);
+      assert.ok(!JSON.stringify(g).includes(String(before)), 'master key leaked');
+      assert.equal((await h.invoke('keys:save', { service, key: 'attacker' })).ok, false, service);
+    }
+    assert.equal(h.keyStore.get(slot), before, 'master key unchanged');
   });
 
   test('BUG-S6: locked app still serves vault and student data', { todo: 'BUG-S6 no session check in main' }, async () => {

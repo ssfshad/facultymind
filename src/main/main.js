@@ -458,7 +458,12 @@ function setupIpcHandlers() {
 
   // ── API Keys ──────────────────────────────────────────────────────────────
 
+  // BUG-S5: the renderer may only touch API-key slots, never the student data
+  // master key or OAuth tokens, and never reads a secret back.
+  const RENDERER_KEY_SERVICES = new Set(['claude', 'anthropic', 'openai', 'gpt4o', 'gemini', 'openrouter', 'google_client_id', 'google_client_secret']);
+
   ipcMain.handle('keys:save', async (_, { service, key }) => {
+    if (!RENDERER_KEY_SERVICES.has(service)) return { ok: false, error: `Unknown key "${service}"` };
     try {
       if (keychain) await keychain.setKey(service, key);
       else if (portableConfig) portableConfig.setKey(service, key);
@@ -471,13 +476,15 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // Returns only whether a key is set — the secret stays in the main process
   ipcMain.handle('keys:get', async (_, service) => {
+    if (!RENDERER_KEY_SERVICES.has(service)) return { ok: false, set: false, error: `Unknown key "${service}"` };
     try {
       let key = null;
       if (keychain) key = await keychain.getKey(service);
       else if (portableConfig) key = portableConfig.getKey(service);
-      return { ok: true, key };
-    } catch (e) { return { ok: false, key: null, error: e.message }; }
+      return { ok: true, set: !!key };
+    } catch (e) { return { ok: false, set: false, error: e.message }; }
   });
 
   ipcMain.handle('keys:check-all', async () => {
