@@ -14,6 +14,7 @@
 // Each handler receives: (intent, db, apiKey, activeModel)
 // Stub handlers are used for modules not yet built (Sprint 2+).
 const { parseAndAddRule } = require('../email/rule-engine');
+const studentCrypto = require('../security/student-crypto');
 
 const handlers = {
 
@@ -238,7 +239,7 @@ async function handleDiuPortalQuery(intent, { db }) {
       const ct = (m.ct1 + m.ct2 + m.ct3) / 3;
       const gt = m.attendance + ct + m.presentation + m.assignment + m.midterm + m.final_exam;
       const g  = gt>=80?'A+':gt>=75?'A':gt>=70?'A-':gt>=65?'B+':gt>=60?'B':gt>=55?'B-':gt>=50?'C+':gt>=45?'C':gt>=40?'D':'F';
-      const name = m.name_enc ? m.name_enc.replace('_enc','') : m.name_anon;
+      const name = studentCrypto.reveal(m.name_enc, m.name_anon);
       return { gt: Math.round(gt*100)/100, grade: g, name };
     };
 
@@ -284,7 +285,7 @@ async function handleDiuPortalQuery(intent, { db }) {
       const irregular = attRows.filter(r => r.total > 0 && (r.present/r.total) < 0.75);
       if (!irregular.length) return { text: 'All students have ≥ 75% attendance. No irregular students, Sir.' };
       const list = irregular.map(r => {
-        const name = r.name_enc ? r.name_enc.replace('_enc','') : r.name_anon;
+        const name = studentCrypto.reveal(r.name_enc, r.name_anon);
         const pct  = Math.round(r.present/r.total*100);
         return `• ${name} — ${pct}% (${r.present}/${r.total} classes)`;
       }).join('\n');
@@ -615,19 +616,7 @@ Extract the intent and respond with JSON only (no markdown, no explanation):
         return { text: `I couldn't find course **${fields.course_code}** in ShadSync. Check the course code or add the course first.` };
       }
 
-      const existing = db.prepare('SELECT COUNT(*) as n FROM students WHERE course_id = ?').get(course.id);
-      const seq      = String(existing.n + 1).padStart(3, '0');
-      const token    = `S${seq}`;
-
-      const studentId = saveStudent(db, {
-        course_id:          course.id,
-        student_id_anon:    token,
-        name_anon:          `Student_${token}`,
-        enrollment_no_anon: `E${seq}`,
-        name_enc:           fields.name,
-        student_id_enc:     token,
-        enrollment_no_enc:  `E${seq}`,
-      });
+      const studentId = saveStudent(db, studentCrypto.newStudentColumns(db, course.id, { name: fields.name }));
 
       try { db.prepare('INSERT OR IGNORE INTO marks (student_id, course_id) VALUES (?, ?)').run(studentId, course.id); } catch (_) {}
 

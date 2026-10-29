@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, Notification, nativeTheme } = require('elec
 const path = require('path');
 const fs = require('fs');
 
+const studentCrypto = require('../modules/security/student-crypto');
+
 const logFile = path.join(app.getPath('userData'), 'crash.log');
 function appLog(msg) {
   const line = `[${new Date().toISOString()}] ${msg}\n`;
@@ -257,9 +259,21 @@ function createWindow() {
 
 // ─── App lifecycle ────────────────────────────────────────────────────────────
 
-app.whenReady().then(() => {
+// BUG-S1: load the per-install student data key, then encrypt any legacy
+// plaintext student rows. Without the key, names show as tokens and student
+// writes are refused — nothing is ever written in plaintext.
+async function initStudentCrypto() {
+  if (!dbHandle || !keychain) return;
+  const res = await studentCrypto.loadKey(dbHandle, keychain);
+  if (!res.ok) { appLog(`[student-crypto] ${res.error}`); return; }
+  const report = studentCrypto.migrateStudents(dbHandle);
+  if (report.total !== report.alreadyEncrypted) appLog(`[student-crypto] encrypted student rows: ${JSON.stringify(report)}`);
+}
+
+app.whenReady().then(async () => {
   app.setAppUserModelId('com.shad.facultymind');
   loadModules();
+  try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${e.stack || e}`); }
   createWindow();
   setupIpcHandlers();
   startScheduleNotifyLoop();
@@ -896,8 +910,8 @@ function setupIpcHandlers() {
       `).all(courseId, courseId);
       const students = rows.map(s => ({
         id:         s.id,
-        name:       s.name_enc      ? s.name_enc.replace('_enc', '')       : s.name_anon,
-        studentId:  s.student_id_enc ? s.student_id_enc.replace('_enc', '') : s.student_id_anon,
+        name:       studentCrypto.reveal(s.name_enc, s.name_anon),
+        studentId:  studentCrypto.reveal(s.student_id_enc, s.student_id_anon),
         attendance:   s.attendance  ?? 0,
         ct1:          s.ct1         ?? 0,
         ct2:          s.ct2         ?? 0,
@@ -971,8 +985,8 @@ function setupIpcHandlers() {
         GROUP BY s.id ORDER BY s.id
       `).all(courseId, courseId).map(s => ({
         id:          s.id,
-        name:        s.name_enc       ? s.name_enc.replace('_enc', '')       : s.name_anon,
-        studentId:   s.student_id_enc ? s.student_id_enc.replace('_enc', '') : s.student_id_anon,
+        name:        studentCrypto.reveal(s.name_enc, s.name_anon),
+        studentId:   studentCrypto.reveal(s.student_id_enc, s.student_id_anon),
         daysPresent: s.days_present || 0,
         totalDays:   s.total_days   || 0,
       }));

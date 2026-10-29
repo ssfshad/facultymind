@@ -72,7 +72,7 @@ describe('module-router: bugs', () => {
     assert.ok(!ai.calls[0].message.includes('Karim Hossain'), 'prompt contains the student name');
   });
 
-  test('BUG-S1: chat-added student is stored with the real name in plaintext', { todo: 'BUG-S1 fake encryption' }, async () => {
+  test('BUG-S1: chat-added student is stored with the real name in plaintext', async () => {
     const { db } = h.freshDb();
     const ai = h.fakeAiRouter({ reply: JSON.stringify({ target: 'student', summary: 'add', fields: { name: 'Karim Hossain', course_code: 'ICE301' } }) });
     const r = await router.route({ intent: 'DATA_ADD', raw_query: 'add student Karim Hossain to ICE301' }, deps(db, ai));

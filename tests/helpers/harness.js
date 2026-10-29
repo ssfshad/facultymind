@@ -24,6 +24,9 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-test-'));
 
 // ── Fake keytar ──────────────────────────────────────────────────────────────
 const keyStore = new Map();
+// Fixed student data key (BUG-S1) so template DBs and a booted main.js agree.
+const TEST_STUDENT_KEY = 'a1'.repeat(32);
+keyStore.set('facultymind_student_field_key|student_field_key', TEST_STUDENT_KEY);
 const fakeKeytar = {
   async setPassword(service, account, pw) { keyStore.set(`${service}|${account}`, pw); },
   async getPassword(service, account)     { return keyStore.get(`${service}|${account}`) ?? null; },
@@ -160,6 +163,11 @@ function migrateAndSeed(db) {
     require(path.join(ROOT, 'src/database/migrations/005_clo_knowledge')).runMigration005(db);
     require(path.join(ROOT, 'src/database/migrations/006_kb_vectors')).runMigration006(db);
     require(path.join(ROOT, 'src/database/seeds/seeder')).seedDatabase(db);
+    // Mirror main.js initStudentCrypto(): load the key, encrypt legacy rows.
+    const sc = require(path.join(ROOT, 'src/modules/security/student-crypto'));
+    sc.useKey(TEST_STUDENT_KEY);
+    db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('student_key_fp', sc.fingerprint(Buffer.from(TEST_STUDENT_KEY, 'hex')));
+    sc.migrateStudents(db);
   } finally { console.log = quiet; }
 }
 
@@ -206,7 +214,7 @@ function fakeAiRouter({ active = 'claude', reply = () => 'OK' } = {}) {
 }
 
 module.exports = {
-  ROOT, tmpRoot, src, bootMain, invoke, freshDb, fakeAiRouter, migrateAndSeed,
+  ROOT, tmpRoot, TEST_STUDENT_KEY, src, bootMain, invoke, freshDb, fakeAiRouter, migrateAndSeed,
   keyStore, fakeKeytar, ipcHandlers, ipcListeners, sentToRenderer,
   notifications, openedExternal, dialogQueue,
 };

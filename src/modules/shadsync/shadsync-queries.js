@@ -1,4 +1,4 @@
-const encryption = require('../security/encryption');
+const studentCrypto = require('../security/student-crypto');
 
 function getCourseData(db, courseId) {
   const metaSetting = db.prepare("SELECT value FROM settings WHERE key='ice301_assessment_meta'").get();
@@ -21,8 +21,8 @@ function getCourseData(db, courseId) {
       id: s.id,
       token: s.student_id_anon,
       anonName: s.name_anon,
-      realName: s.name_enc ? s.name_enc.replace('_enc', '') : s.name_anon,
-      realId: s.student_id_enc ? s.student_id_enc.replace('_enc', '') : s.student_id_anon
+      realName: studentCrypto.reveal(s.name_enc, s.name_anon),
+      realId: studentCrypto.reveal(s.student_id_enc, s.student_id_anon)
     }
   });
 
@@ -40,18 +40,21 @@ function getCourseData(db, courseId) {
 
 // ─── Data Entry Mutations (Sprint 2) ──────────────────────────────────────────
 
-function saveStudent(db, { courseId, studentIdAnon, nameAnon, enrollAnon }) {
-  // Real names would use encryption.encryptField if keys are present
-  const encName = nameAnon + '_enc';
-  const encId = studentIdAnon + '_enc';
-  const encEnroll = enrollAnon + '_enc';
-  
+// The form sends the real name/ID/enrollment no. (older callers used the
+// *Anon keys for the same real values). Tokens are generated here.
+function saveStudent(db, { courseId, name, studentId, enrollmentNo, studentIdAnon, nameAnon, enrollAnon }) {
+  const s = studentCrypto.newStudentColumns(db, courseId, {
+    name:         name ?? nameAnon,
+    studentId:    studentId ?? studentIdAnon,
+    enrollmentNo: enrollmentNo ?? enrollAnon,
+  });
+
   const stmt = db.prepare(`
     INSERT INTO students (course_id, student_id_anon, name_anon, enrollment_no_anon, name_enc, student_id_enc, enrollment_no_enc)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  
-  const res = stmt.run(courseId, studentIdAnon, nameAnon, enrollAnon, encName, encId, encEnroll);
+
+  const res = stmt.run(s.course_id, s.student_id_anon, s.name_anon, s.enrollment_no_anon, s.name_enc, s.student_id_enc, s.enrollment_no_enc);
   
   // init empty marks
   db.prepare(`INSERT INTO marks (student_id, course_id) VALUES (?, ?)`).run(res.lastInsertRowid, courseId);

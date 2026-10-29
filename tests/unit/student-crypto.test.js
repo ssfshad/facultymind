@@ -1,0 +1,178 @@
+'use strict';
+// BUG-S1: real student-identifier encryption + the legacy-row migration
+
+const h = require('../helpers/harness');
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+
+const sc      = h.src('modules/security/student-crypto');
+const queries = h.src('modules/shadsync/shadsync-queries');
+
+const CT = sc.CIPHERTEXT;
+
+function ice301(db) {
+  return db.prepare("SELECT id FROM courses WHERE lower(code)='ice301'").get().id;
+}
+
+// Insert a row exactly as one of the pre-S1 code paths would have.
+function legacyRow(db, cid, cols) {
+  return db.prepare(`INSERT INTO students (course_id, student_id_anon, name_anon, enrollment_no_anon, name_enc, student_id_enc, enrollment_no_enc)
+                     VALUES (@course_id, @student_id_anon, @name_anon, @enrollment_no_anon, @name_enc, @student_id_enc, @enrollment_no_enc)`)
+    .run({ course_id: cid, ...cols }).lastInsertRowid;
+}
+
+function withKey(fn) {
+  return (...a) => { sc.useKey(h.TEST_STUDENT_KEY); try { return fn(...a); } finally { sc.useKey(h.TEST_STUDENT_KEY); } };
+}
+
+describe('student-crypto: storage', () => {
+  test('seeded students: every *_enc column is ciphertext and decrypts to the seed name', withKey(() => {
+    const { db } = h.freshDb();
+    const seed = require(require('path').join(h.ROOT, 'src/database/seeds/ice301_dummy.json'));
+    const rows = db.prepare('SELECT * FROM students ORDER BY id').all();
+    assert.equal(rows.length, seed.students.length);
+    for (const r of rows) {
+      for (const c of ['name_enc', 'student_id_enc', 'enrollment_no_enc']) assert.match(r[c], CT, `${c} = ${r[c]}`);
+      const s = seed.students.find(x => x.token === r.student_id_anon);
+      assert.equal(sc.reveal(r.name_enc, r.name_anon), s.name);
+    }
+  }));
+
+  test('ShadSync form save round-trips through getCourseData', withKey(() => {
+    const { db } = h.freshDb();
+    const cid = ice301(db);
+    const id = queries.saveStudent(db, { courseId: cid, name: 'Karim Hossain', studentId: '201-15-1234', enrollmentNo: 'EN-77' });
+    const row = db.prepare('SELECT * FROM students WHERE id=?').get(id);
+    assert.equal(row.student_id_anon, 'S036');
+    assert.equal(row.name_anon, 'Student_S036');
+    const st = queries.getCourseData(db, cid).students.find(s => s.id === id);
+    assert.equal(st.realName, 'Karim Hossain');
+    assert.equal(st.realId, '201-15-1234');
+  }));
+
+  test('the DB file contains no plaintext name after a save', withKey(() => {
+    const { db, file } = h.freshDb();
+    queries.saveStudent(db, { courseId: ice301(db), name: 'Zubaida Unique-Name' });
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.close();
+    assert.ok(!require('fs').readFileSync(file).includes('Zubaida'));
+  }));
+
+  test('tokens never repeat after a deletion (max + 1, not count + 1)', withKey(() => {
+    const { db } = h.freshDb();
+    const cid = ice301(db);
+    const del = db.prepare("SELECT id FROM students WHERE student_id_anon='S010'").get().id;
+    for (const t of ['marks', 'attendance', 'diu_marks']) db.prepare(`DELETE FROM ${t} WHERE student_id=?`).run(del);
+    db.prepare('DELETE FROM students WHERE id=?').run(del);
+    const id = queries.saveStudent(db, { courseId: cid, name: 'New' });
+    const tok = db.prepare('SELECT student_id_anon FROM students WHERE id=?').get(id).student_id_anon;
+    assert.equal(tok, 'S036');
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM students WHERE course_id=? AND student_id_anon=?').get(cid, tok).n, 1);
+  }));
+
+  test('without a key, saving refuses instead of writing plaintext', () => {
+    const { db } = h.freshDb();
+    sc.useKey(null);
+    try {
+      assert.throws(() => queries.saveStudent(db, { courseId: ice301(db), name: 'Nobody' }), /key is not loaded/);
+      // and reads fall back to the token rather than throwing
+      const r = db.prepare('SELECT * FROM students LIMIT 1').get();
+      assert.equal(sc.reveal(r.name_enc, r.name_anon), r.name_anon);
+    } finally { sc.useKey(h.TEST_STUDENT_KEY); }
+  });
+});
+
+describe('student-crypto: migration of pre-S1 rows', () => {
+  test('converts all three legacy shapes and is idempotent', withKey(() => {
+    const { db } = h.freshDb();
+    const cid = ice301(db);
+    const a = legacyRow(db, cid, { student_id_anon: 'S100', name_anon: 'Student_S100', enrollment_no_anon: 'E100',
+      name_enc: 'Legacy Suffix_enc', student_id_enc: 'S100_enc', enrollment_no_enc: 'E100_enc' });          // seeder / form *_enc
+    const b = legacyRow(db, cid, { student_id_anon: 'S101', name_anon: 'Student_S101', enrollment_no_anon: 'E101',
+      name_enc: 'Chat Plain', student_id_enc: 'S101', enrollment_no_enc: 'E101' });                         // chat add-student
+    const c = legacyRow(db, cid, { student_id_anon: '201-15-9999', name_anon: 'Form Real Name', enrollment_no_anon: 'EN-9',
+      name_enc: 'Form Real Name_enc', student_id_enc: '201-15-9999_enc', enrollment_no_enc: 'EN-9_enc' });  // form put real data in *_anon
+
+    const r1 = sc.migrateStudents(db);
+    assert.deepEqual(
+      { legacySuffix: r1.legacySuffix, plaintext: r1.plaintext, realValuesInAnon: r1.realValuesInAnon, retokened: r1.retokened },
+      { legacySuffix: 3, plaintext: 3, realValuesInAnon: 1, retokened: 1 });
+
+    const get = (id) => db.prepare('SELECT * FROM students WHERE id=?').get(id);
+    assert.equal(sc.reveal(get(a).name_enc), 'Legacy Suffix');
+    assert.equal(sc.reveal(get(a).student_id_enc), 'S100');
+    assert.equal(sc.reveal(get(b).name_enc), 'Chat Plain');
+    const rc = get(c);
+    assert.equal(rc.student_id_anon, 'S102');
+    assert.equal(rc.name_anon, 'Student_S102');
+    assert.equal(rc.enrollment_no_anon, 'E102');
+    assert.equal(sc.reveal(rc.name_enc), 'Form Real Name');
+    assert.equal(sc.reveal(rc.student_id_enc), '201-15-9999');
+    assert.equal(sc.reveal(rc.enrollment_no_enc), 'EN-9');
+
+    const total = db.prepare('SELECT COUNT(*) n FROM students').get().n;
+    const r2 = sc.migrateStudents(db);
+    assert.equal(r2.alreadyEncrypted, total);
+    assert.equal(sc.reveal(get(c).name_enc), 'Form Real Name');
+  }));
+
+  test('migration leaves marks/attendance links and attainment unchanged', withKey(() => {
+    const { db } = h.freshDb();
+    const engine = h.src('modules/shadsync/shadsync-engine');
+    const cid = ice301(db);
+    // Put the seeded rows back into the legacy shape, then migrate again.
+    for (const r of db.prepare('SELECT * FROM students').all()) {
+      db.prepare('UPDATE students SET name_enc=?, student_id_enc=?, enrollment_no_enc=? WHERE id=?')
+        .run(sc.reveal(r.name_enc) + '_enc', r.student_id_anon + '_enc', r.enrollment_no_anon + '_enc', r.id);
+    }
+    const before = engine.calculateCourseAttainment(db, cid);
+    const counts = (t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
+    const pre = ['students', 'marks', 'attendance', 'diu_marks'].map(counts);
+    sc.migrateStudents(db);
+    assert.deepEqual(['students', 'marks', 'attendance', 'diu_marks'].map(counts), pre);
+    assert.deepEqual(engine.calculateCourseAttainment(db, cid).clo, before.clo);
+  }));
+});
+
+describe('student-crypto: key safety', () => {
+  const store = () => {
+    const m = new Map();
+    return { m, getKey: async (s) => m.get(s) ?? null, setKey: async (s, k) => { m.set(s, k); } };
+  };
+
+  test('first run creates and stores a key', async () => {
+    const { db } = h.freshDb();
+    db.prepare("DELETE FROM settings WHERE key='student_key_fp'").run();
+    db.prepare('DELETE FROM attendance').run(); db.prepare('DELETE FROM marks').run(); db.prepare('DELETE FROM diu_marks').run();
+    db.prepare('DELETE FROM students').run();
+    const ks = store();
+    const r = await sc.loadKey(db, ks);
+    assert.equal(r.ok, true); assert.equal(r.created, true);
+    assert.match(ks.m.get(sc.KEY_SERVICE), /^[0-9a-f]{64}$/);
+    sc.useKey(h.TEST_STUDENT_KEY);
+  });
+
+  test('never creates a new key when the DB already holds ciphertext', async () => {
+    const { db } = h.freshDb();
+    const r = await sc.loadKey(db, store());
+    assert.equal(r.ok, false);
+    assert.match(r.error, /not in this computer's keychain/);
+    assert.equal(sc.isReady(), false);
+    sc.useKey(h.TEST_STUDENT_KEY);
+  });
+
+  test('refuses a keychain key that does not match the DB', async () => {
+    const { db } = h.freshDb();
+    const ks = store(); ks.m.set(sc.KEY_SERVICE, 'b2'.repeat(32));
+    const r = await sc.loadKey(db, ks);
+    assert.equal(r.ok, false);
+    assert.match(r.error, /does not match/);
+    sc.useKey(h.TEST_STUDENT_KEY);
+  });
+
+  test('loads the matching key', async () => {
+    const { db } = h.freshDb();
+    const ks = store(); ks.m.set(sc.KEY_SERVICE, h.TEST_STUDENT_KEY);
+    assert.deepEqual(await sc.loadKey(db, ks), { ok: true, created: false });
+  });
+});
