@@ -6,7 +6,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-1. **S1 checkpoint:** Shad reviews the migration evidence on the DB copy → OK → apply to the real DB, then wire encryption into every student read/write path.
+1. **S1 checkpoint:** code + tests done on branch `fix/s1-student-encryption` (`f6d01b7`, not merged); dry run on a DB copy passed. Waiting for Shad's "OK S1" → merge, migrate the real DB, re-check counts, delete scratchpad copies.
 2. **S3:** per-install vault key in the keychain, re-encrypt vault rows (copy first, same checkpoint).
 3. **S2:** anonymise before any cloud-bound call (intent classifier + data-add prompt).
 
@@ -18,7 +18,8 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] Product direction + working rules in CLAUDE.md
 - [x] QUALITY.md, ROADMAP.md
 - [x] Docs drift: BUGLOG, SPRINTS (short updates)
-- [ ] S1: design the encryption + migration, run it on a DB copy, show the evidence → **waiting for Shad's OK**
+- [x] S1: design the encryption + migration, run it on a DB copy, show the evidence (`f6d01b7`, branch `fix/s1-student-encryption`)
+- [ ] S1: apply to the real DB → **waiting for Shad's OK**
 
 ### Day 1 — Oct 30: student data protection
 - [ ] S1 real field encryption + migration (existing `X_enc` rows, `name_anon` form-path bug)

@@ -9,6 +9,8 @@
 
 ---
 
+> **Sprint progress (2026-10-29):** S1 fixed on branch `fix/s1-student-encryption` (`f6d01b7`; 114 tests, 0 fail), not yet merged or applied to the real DB — waiting for Shad's OK. Everything else below is still open. Live log: [Claude Doc](https://claude.ai/artifact/KjGEiKrR4kENf1EqXtZifs).
+
 ## 0. Headline findings
 
 1. **The app installs, launches and builds.** `npm install` is clean, `electron .` starts with no crashes, all 6 DB migrations run, and an unpacked Windows build succeeds. 11 of the 13 test scripts pass.
