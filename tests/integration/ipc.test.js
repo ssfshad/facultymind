@@ -181,7 +181,7 @@ describe('IPC: bugs', () => {
     assert.equal(hasIt, 1);
   });
 
-  test('BUG-D1: a bad attendance record wipes the whole day', { todo: 'BUG-D1 DELETE outside transaction' }, async () => {
+  test('BUG-D1: a bad attendance record leaves the saved day untouched', async () => {
     const students = (await h.invoke('diu:students', ice301Id)).students;
     const good = students.map(s => ({ studentId: s.id, present: true }));
     await h.invoke('diu:saveAttendance', { courseId: ice301Id, date: '2026-10-21', records: good });

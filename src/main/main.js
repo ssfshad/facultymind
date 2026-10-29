@@ -1047,9 +1047,11 @@ function setupIpcHandlers() {
   ipcMain.handle('diu:saveAttendance', (_, { courseId, date, records }) => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
     try {
-      dbHandle.prepare('DELETE FROM attendance WHERE course_id=? AND date=?').run(courseId, date);
+      // BUG-D1: the delete is inside the transaction, so a failed insert keeps the old day
+      const del = dbHandle.prepare('DELETE FROM attendance WHERE course_id=? AND date=?');
       const ins = dbHandle.prepare('INSERT INTO attendance (student_id,course_id,date,present) VALUES (?,?,?,?)');
       const run = dbHandle.transaction(() => {
+        del.run(courseId, date);
         for (const r of records) ins.run(r.studentId, courseId, date, r.present ? 1 : 0);
       });
       run();
