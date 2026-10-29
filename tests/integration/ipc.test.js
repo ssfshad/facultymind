@@ -1,0 +1,194 @@
+'use strict';
+// Boots the real main.js against fake Electron/keytar and drives its IPC
+// handlers exactly as the renderer would. The DB lives in a temp userData dir.
+
+const h = require('../helpers/harness');
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const Database = require(path.join(h.ROOT, 'node_modules', 'better-sqlite3'));
+
+let ice301Id;
+before(async () => {
+  await h.bootMain();
+  const courses = (await h.invoke('diu:courses')).courses;
+  ice301Id = courses.find(c => c.code.toLowerCase() === 'ice301').id;
+});
+// auth.startSession() arms a real 15-minute timer; clear it so the process can exit
+after(() => h.src('modules/security/auth').endSession());
+
+describe('IPC: core flows (safety net)', () => {
+  test('first launch → PIN setup → verify → session active', async () => {
+    assert.equal(await h.invoke('auth:is-first-launch'), true);
+    assert.deepEqual(await h.invoke('auth:setup-pin', '2468'), { ok: true });
+    assert.equal(await h.invoke('auth:is-first-launch'), false);
+    assert.deepEqual(await h.invoke('auth:verify-pin', '0000'), { ok: false });
+    assert.deepEqual(await h.invoke('auth:verify-pin', '2468'), { ok: true });
+    assert.deepEqual(await h.invoke('auth:session'), { active: true });
+  });
+
+  test('API keys: save → check-all reflects it', async () => {
+    assert.deepEqual(await h.invoke('keys:save', { service: 'claude', key: 'sk-ant-test' }), { ok: true });
+    const all = await h.invoke('keys:check-all');
+    assert.equal(all.claude, true);
+    assert.equal(all.gemini, false);
+  });
+
+  test('model switch persists and rejects unknown models', async () => {
+    assert.equal((await h.invoke('ai:model-switch', 'gemini')).ok, true);
+    assert.equal(await h.invoke('ai:get-active-model'), 'gemini');
+    assert.equal((await h.invoke('ai:model-switch', 'gpt-5-turbo')).ok, false);
+    await h.invoke('ai:model-switch', 'ollama');
+  });
+
+  test('vault: save password → list → decrypt', async () => {
+    assert.equal((await h.invoke('vault:save', { title: 'BLC', type: 'password', username: 'shad', password: 'p@ss-123' })).ok, true);
+    const item = (await h.invoke('vault:get')).data.find(i => i.title === 'BLC');
+    assert.ok(item && !item.password_enc.includes('p@ss'));
+    assert.equal((await h.invoke('vault:decrypt', item.password_enc)).data, 'p@ss-123');
+  });
+
+  test('vault: delete and favourite', async () => {
+    const item = (await h.invoke('vault:get')).data.find(i => i.title === 'BLC');
+    await h.invoke('vault:favorite', { id: item.id, isFavorite: true });
+    assert.equal((await h.invoke('vault:get')).data.find(i => i.id === item.id).is_favorite, 1);
+    await h.invoke('vault:delete', item.id);
+    assert.equal((await h.invoke('vault:get')).data.find(i => i.id === item.id), undefined);
+  });
+
+  test('ShadSync attainment via IPC (case-insensitive course code)', async () => {
+    const r = await h.invoke('shadsync:attainment', 'ICE301');
+    assert.equal(r.ok, true);
+    assert.equal(r.data.clo.CLO1.avg, 66.3);
+    assert.deepEqual(await h.invoke('shadsync:attainment', 'NOPE999'), { ok: false, error: 'Course not found' });
+  });
+
+  test('schedule: save → get → delete for an existing course', async () => {
+    const before = (await h.invoke('schedule:get')).data.length;
+    const { id } = await h.invoke('schedule:save', { course_code: 'ICE401', day_of_week: 2, start_time: '14:00', end_time: '15:30', room: '701' });
+    assert.equal((await h.invoke('schedule:get')).data.length, before + 1);
+    await h.invoke('schedule:delete', id);
+    assert.equal((await h.invoke('schedule:get')).data.length, before);
+  });
+
+  test('lesson log: save → get', async () => {
+    await h.invoke('lesson-log:save', { course_id: ice301Id, date: '2026-10-28', topics_covered: 'Polymorphism', next_topic: 'Interfaces' });
+    const rows = (await h.invoke('lesson-log:get', ice301Id)).data;
+    assert.ok(rows.some(r => (r.topics_covered || r.topic || JSON.stringify(r)).includes('Polymorphism')));
+  });
+
+  test('DIU attendance: save a day → read back', async () => {
+    const students = (await h.invoke('diu:students', ice301Id)).students;
+    const records = students.map((s, i) => ({ studentId: s.id, present: i % 2 === 0 }));
+    assert.equal((await h.invoke('diu:saveAttendance', { courseId: ice301Id, date: '2026-10-20', records })).ok, true);
+    const att = await h.invoke('diu:attendance', ice301Id);
+    assert.ok(att.dates.includes('2026-10-20'));
+  });
+
+  test('cortex rules: add structured → list → delete', async () => {
+    const { id } = await h.invoke('cortex:add-rule', { type: 'quiet', description: 'No alerts during class', ruleJson: { suppress: 'notifications' } });
+    assert.ok((await h.invoke('cortex:get-rules')).data.some(r => r.id === id));
+    await h.invoke('cortex:delete-rule', id);
+    assert.ok(!(await h.invoke('cortex:get-rules')).data.some(r => r.id === id && r.active === 1));
+  });
+
+  test('syllabus manual analysis via IPC', async () => {
+    const r = await h.invoke('blooms:analyze-syllabus-manual', {
+      cosText: 'CO1: Explain the laws of electrical circuit analysis.\nCO2: Design filters for a given specification.',
+      weeksText: 'Week 1: Ohm and Kirchhoff laws explained\nWeek 2: Design of RC filters and responses',
+    });
+    assert.equal(r.ok, true);
+    assert.equal(r.result.summary.totalCOs, 2);
+  });
+
+  test('CLO knowledge base is seeded', async () => {
+    const r = await h.invoke('clo-kb:stats');
+    assert.equal(r.ok, true);
+    assert.ok(JSON.stringify(r.stats).match(/\d{3}/), JSON.stringify(r.stats));
+  });
+});
+
+describe('IPC: bugs', () => {
+  test('BUG-B2: GPT-4o is unusable — key saved as "openai", looked up as "gpt4o"', { todo: 'BUG-B2' }, async () => {
+    await h.invoke('keys:save', { service: 'openai', key: 'sk-openai-test' }); // exactly what Settings does
+    await h.invoke('ai:model-switch', 'gpt4o');
+    const r = await h.invoke('ai:send', { message: 'hello', context: {}, options: {} });
+    await h.invoke('ai:model-switch', 'ollama');
+    assert.ok(!/No API key set for gpt4o/.test(r.error || ''), r.error);
+  });
+
+  test('BUG-S5: renderer can read raw API keys', { todo: 'BUG-S5' }, async () => {
+    const r = await h.invoke('keys:get', 'claude');
+    assert.notEqual(r.key, 'sk-ant-test', 'raw secret returned to renderer');
+  });
+
+  test('BUG-S6: locked app still serves vault and student data', { todo: 'BUG-S6 no session check in main' }, async () => {
+    h.src('modules/security/auth').endSession(); // same state as the 15-min auto-lock
+    assert.deepEqual(await h.invoke('auth:session'), { active: false });
+    const vault = await h.invoke('vault:get');
+    const students = await h.invoke('diu:students', ice301Id);
+    assert.equal(vault.ok, false, 'vault:get answered while locked');
+    assert.equal(students.ok, false, 'diu:students answered while locked');
+  });
+
+  test('BUG-A3: PIN can be replaced without knowing the old PIN', { todo: 'BUG-A3 setup-pin always allowed' }, async () => {
+    const r = await h.invoke('auth:setup-pin', '1111'); // attacker / curious student at a locked laptop
+    const takeover = await h.invoke('auth:verify-pin', '1111');
+    await h.invoke('auth:setup-pin', '2468');           // restore
+    assert.equal(r.ok && takeover.ok, false, 'new PIN accepted without the old one');
+  });
+
+  test('BUG-B5: db:export misses recent writes (WAL not included)', { todo: 'BUG-B5' }, async () => {
+    await h.invoke('vault:save', { title: 'written-just-before-export', type: 'note', content: 'x' });
+    const live = (await h.invoke('vault:get')).data.length;
+    const out = path.join(h.tmpRoot, 'export-test.db');
+    h.dialogQueue.save.push({ canceled: false, filePath: out });
+    assert.equal((await h.invoke('db:export')).ok, true);
+    const copy = new Database(out, { readonly: true });
+    const exported = copy.prepare('SELECT COUNT(*) n FROM vault_items').get().n;
+    const hasIt = copy.prepare("SELECT COUNT(*) n FROM vault_items WHERE title='written-just-before-export'").get().n;
+    copy.close();
+    assert.equal(exported, live, `export has ${exported} vault rows, live DB has ${live}`);
+    assert.equal(hasIt, 1);
+  });
+
+  test('BUG-D1: a bad attendance record wipes the whole day', { todo: 'BUG-D1 DELETE outside transaction' }, async () => {
+    const students = (await h.invoke('diu:students', ice301Id)).students;
+    const good = students.map(s => ({ studentId: s.id, present: true }));
+    await h.invoke('diu:saveAttendance', { courseId: ice301Id, date: '2026-10-21', records: good });
+    const before = (await h.invoke('diu:attendance', ice301Id)).students.reduce((a, s) => a + s.totalDays, 0);
+    const r = await h.invoke('diu:saveAttendance', { courseId: ice301Id, date: '2026-10-21',
+      records: [...good, { studentId: 999999, present: true }] }); // e.g. a student deleted in another view
+    const after = (await h.invoke('diu:attendance', ice301Id)).students.reduce((a, s) => a + s.totalDays, 0);
+    assert.equal(r.ok, false);
+    assert.equal(after, before, `attendance rows before=${before} after failed save=${after}`);
+  });
+
+  // Not reachable from today's UI (diu-portal.js always sends every field, blanks → 0),
+  // so this is hardening, not a user-facing bug.
+  test('HARDEN-2: diu:saveMarks accepts an incomplete payload and zeroes the other marks', { todo: 'HARDEN-2 no IPC validation' }, async () => {
+    const s = (await h.invoke('diu:students', ice301Id)).students[0];
+    await h.invoke('diu:saveMarks', { courseId: ice301Id, marks: [{ studentId: s.id, attendance: 7, ct1: 14, ct2: 13, ct3: 12, presentation: 8, assignment: 5, midterm: 22, finalExam: 30 }] });
+    const r = await h.invoke('diu:saveMarks', { courseId: ice301Id, marks: [{ studentId: s.id, finalExam: 31 }] }); // only one field edited
+    const now = (await h.invoke('diu:students', ice301Id)).students.find(x => x.id === s.id);
+    assert.ok(r.ok === false || now.midterm === 22, `ok=${r.ok}, midterm now ${now.midterm}`);
+  });
+
+  test('BUG-SC1: schedule:save is case-sensitive and duplicates the course', { todo: 'BUG-SC1' }, async () => {
+    const before = (await h.invoke('diu:courses')).courses.length;
+    const { id } = await h.invoke('schedule:save', { course_code: 'ICE301', day_of_week: 3, start_time: '08:30', end_time: '10:00' });
+    const after = (await h.invoke('diu:courses')).courses.length;
+    await h.invoke('schedule:delete', id);
+    assert.equal(after, before, `course count ${before} → ${after} (seeded code is "ice301")`);
+  });
+
+  // Destructive: leaves the DB handle closed. Must stay the last test in this file.
+  test('BUG-D3: failed db:import leaves the app with a closed database', { todo: 'BUG-D3' }, async () => {
+    h.dialogQueue.open.push({ canceled: false, filePaths: [path.join(h.tmpRoot, 'does-not-exist.db')] });
+    const r = await h.invoke('db:import');
+    assert.equal(r.ok, false);
+    const after = await h.invoke('vault:get');
+    assert.equal(after.ok, true, `vault:get after failed import: ${after.error}`);
+  });
+});

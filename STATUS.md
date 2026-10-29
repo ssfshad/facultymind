@@ -1,7 +1,8 @@
 # FacultyMind — Project Status Report
 
-**Audit date:** 2026-10-29
-**Audited by:** Claude Code (takeover audit, no source files modified)
+**Audit date:** 2026-10-29 (pass 1: exploration · pass 2: tests, benchmarks, reproduced bugs — §11)
+**Audited by:** Claude Code (takeover audit — **no `src/` file has been modified; nothing is fixed yet**)
+**Baseline commit:** `a7a8819` · Tests: `npm test` · Benchmarks: `npm run bench` → [BENCHMARKS.md](BENCHMARKS.md)
 **Environment:** Windows 11 Pro 26100 · Node 22.16.0 · npm 10.9.2 · Electron 32.3.3 · Ollama running locally with `qwen2.5:3b-instruct`
 
 > Labels used below: **VERIFIED** = I ran it and saw the result. **READ** = found by reading the code, not executed. **UNVERIFIED** = would need UI click-through, credentials or a clean machine.
@@ -16,7 +17,25 @@
 4. **When the active model is Ollama (the current setting), the Cortex features silently switch off:** greeting, proactive check-ins, daily training and email classification. They all need an API key for the active model, and Ollama doesn't have one.
 5. **ShadSync is hard-wired to ICE301.** Every course reads the `ice301_assessment_meta` setting. The other 3 courses return empty results, and their POs show 0%.
 6. **The demo transfer path can lose data.** `db:export` copies only the `.db` file while SQLite is in WAL mode, so recent writes still in the `-wal` file are left behind.
-7. **There is no git repository.** Nothing here is under version control.
+7. ~~**There is no git repository.**~~ Resolved: `git init` + baseline commit `a7a8819` (2026-10-29).
+8. **Pass 2 found more bugs, all reproduced with tests (§11)**, including two more data-loss bugs (one failed attendance save wipes the whole day; a failed DB import leaves the app with no database), a working XSS in the real CSP, a PIN that can be replaced without the old one, and a **dead pdf-parse fallback**: installed copies send every text PDF to OCR.
+
+---
+
+## 0.1 Decisions from Shad (2026-10-29)
+
+| Topic | Decision | Consequence for the plan |
+|---|---|---|
+| Goal | New deadline (**date not given yet**) | Still needed to schedule the roadmap |
+| AI | **Local-first**: Ollama default; cloud providers switchable via config for later | B2/B3 and the `getApiKey` helper (roadmap #9) move up; "no key needed for local" must work everywhere. CLAUDE.md updated |
+| Student data | **Real data exists.** Never sent to cloud APIs, never committed | S1/S2 are now **blockers**. `.gitignore` excludes `*.xls/*.xlsx/*.csv`, DB files and WAL. The ICE415 marks sheet in `docs/` holds real names and is not in git |
+| `emailbridge-main/` | Part of this project (merged in) | Needs its own audit pass (Supabase functions, RLS, secrets) — not done yet |
+| Git | Init and commit as-is | Done: `a7a8819` (sensitive and oversized files excluded, see above) |
+| DIU Portal | Keep as demo stand-in, **behind an interface** | Roadmap: extract a `PortalProvider` interface (local stand-in now, real connector later) |
+| Email | Functional; reconnect Gmail later; lower priority | Email bugs stay listed but are ranked after the others |
+| Course_Profile.docx | Shad will provide later | Syllabus Mapper speed/accuracy on real documents still unmeasured |
+
+**Who it's for:** university lecturers and professors, to make routine academic work easier.
 
 ---
 
@@ -53,11 +72,28 @@ FacultyMind is an offline-first **Windows desktop app (Electron)** for universit
 | Local embedding model | ✅ `all-MiniLM-L6-v2 loaded` at startup |
 | Windows build | ✅ `electron-builder --win --dir` (output to a temp folder; your `dist/` is untouched) succeeds. Not code-signed |
 | ShadSync attainment (ICE301) | ✅ Matches DUMMYDATA.md exactly: CLO1 66.3 · CLO2 67.9 · CLO3 64.4 · CLO4 65.7 · CO1 67.1 · CO2 64.9 · PO1 66.2 · PO2 65.8 · PO3 64.9 · PO5 66.0 |
-| PDF/DOCX extraction | ✅ pdfkit-generated sample PDFs **now extract fine** (via MarkItDown), so **BUG-020 looks resolved**. The proposal DOCX also extracts (33k chars) |
+| PDF/DOCX extraction | ✅ in **dev** only: pdfkit-generated sample PDFs extract fine via MarkItDown (`bin/converter.exe`), and the proposal DOCX extracts (33k chars). ⚠️ Correction (pass 2): this only works because MarkItDown runs first. The pdf-parse fallback is broken (BUG-X1), so BUG-020 is *bypassed*, not fixed, and installed copies (no converter.exe) OCR every PDF |
 | Vault passwords | ✅ Stored as real AES-GCM ciphertext (but see the hard-coded key in §6) |
 | DB contents | 4 courses, 35 students (all ICE301), 975 CLO knowledge-base rows, 6 schedule entries, 3 vault items |
 
-### Test scripts (`scripts/test-*.js`; no test runner, no `npm test`)
+### New test suite (pass 2) — `npm test`
+
+`tests/` runs on `node:test` under Electron's Node (`tests/run.js`), with no new dependencies. `tests/helpers/harness.js` fakes `electron` and `keytar`, gives every run a temp userData dir with the seeded **demo** data, and can boot the real `main.js` to call its IPC handlers exactly as the UI does. It never touches the real DB or Credential Manager.
+
+| Folder | What it covers |
+|---|---|
+| `tests/unit/security.test.js` | AES-GCM round-trip/tamper, anonymise/reAssociate, PIN setup/verify/lockout, session |
+| `tests/unit/shadsync.test.js` | ICE301 CLO/CO/PO numbers = DUMMYDATA.md, at-risk list, marks update |
+| `tests/unit/module-router.test.js` | intent routing, schedule/reminder/vault/DIU handlers |
+| `tests/unit/cortex-email.test.js` | proactive triggers + throttling, email monitor, OAuth |
+| `tests/unit/blooms.test.js` | CLO mapper levels + 11 hostile inputs (empty, 2,000 questions, regex bombs, Bangla, HTML), syllabus mapper |
+| `tests/integration/ipc.test.js` | 12 end-to-end IPC flows: PIN → keys → model switch → vault → ShadSync → schedule → lesson log → attendance → rules → syllabus → KB |
+| `tests/regression/legacy-scripts.test.js` | wraps the old `scripts/test-*.js` and fails if accuracy drops below today's baseline |
+| `tests/repro/xss-email.js` | real Electron window with the app's CSP (`npx electron tests/repro/xss-email.js`) |
+
+**Result: 103 tests, 66 pass, 36 todo, 1 skipped, exit 0, ~20 s.** Every `todo` test is a reproduced bug from §11 (or a hardening item): it fails today for the stated reason and will start passing when the bug is fixed.
+
+### Old test scripts (`scripts/test-*.js`)
 
 | Script | Result |
 |---|---|
@@ -117,14 +153,14 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 
 | Severity | Location | Issue |
 |---|---|---|
-| High | `shadsync-engine.js:24-41` | Sums over `marks` rows but divides by `students.length`; a student without a marks row lowers the average. With 0 students, `below_count/students.length` → NaN. If a CLO maps to no assessments, `totalMaxMarks` = 0 → NaN/Infinity |
+| High | `shadsync-engine.js:24-41` | Sums over `marks` rows but divides by `students.length`; a student without a marks row lowers the average. **Reproduced (BUG-SH2).** ~~With 0 students → NaN~~: *retracted*, the test shows it returns 0 (see SH1 instead). A CLO mapped to no assessments (`totalMaxMarks` = 0) is still untested |
 | High | `main.js:1554`, `:859`, `:1572` | WAL-unsafe copy/restore (B5). Use `db.backup()` |
-| Medium | `module-router.js:596` | `JSON.parse` of a small local model's free-text output; any extra text → generic error. Same pattern in `main.js:1264` |
+| Medium | `module-router.js:596` | `JSON.parse` of a small local model's free-text output; any extra text → generic error. **Reproduced (BUG-MR1).** Same pattern in `main.js:1264` (not separately tested) |
 | Medium | `main.js:67` | Ollama "model exists" check uses `startsWith(name.split(':')[0])`, so `qwen2.5:14b` counts as a match for `qwen2.5:3b-instruct` |
 | Medium | `notifications.js:41` | Re-classifies the same 20 emails with the AI every 2 minutes (no cache by message id) |
 | Medium | `proactive-engine.js:228` | When the AI answers `SILENT`, `markFired` isn't called, so the "periodic" trigger calls the AI every 5 min indefinitely |
 | Medium | `proactive-engine.js:60` | Rate-limit state is in memory only; every restart re-fires greeting/periodic |
-| Low | `schedule-manager.js:36,72` | "Notified today" key uses UTC date (`toISOString`); in Bangladesh (UTC+6) classes before 06:00 get the previous day's key. Also adds a `settings` row per class per day, forever |
+| Low | `schedule-manager.js:36,72` | ~~UTC date key causes wrong notifications~~: *retracted*. Both the check and the write use the same UTC date and classes recur weekly, so keys never collide; there's no user-visible effect. Still true: one `settings` row is added per class per day, forever |
 | Low | `main.js:5-12` | `crash.log` grows forever; every renderer console message containing the word "error" is appended |
 | Low | `main.js:226` | Comment says "loads 14b"; the model is now 3B |
 | Low | `auth.js:13-16` | Lockout counter is in memory; restarting the app resets it. PIN minimum is 4 digits |
@@ -149,13 +185,15 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 | S10 | Medium | `npm audit` | 31 vulnerabilities (2 critical, 26 high); **12 in production deps** incl. `protobufjs` (critical), `axios` 1.14 (high), `form-data`, `adm-zip`, `@xmldom/xmldom`, `sharp` |
 | S11 | Low | `.env` (root) | Real Google OAuth client ID/secret on disk. It's gitignored, and the code migrates them to keytar on first use, so delete it after confirming the keychain has them. `emailbridge-main/.env` holds a Supabase *publishable* key (expected to be public) |
 | S12 | Low | `main.js:767`, `:1203` | PDF export loads renderer-supplied HTML into a hidden window; it's isolated (no preload), so the risk is low |
-| S13 | Low | `auth.js:25`, `:85` | 310k-iteration `pbkdf2Sync` on the main thread freezes the UI for ~0.3–0.5 s per PIN check (security is fine; it's a UX cost) |
+| S13 | Info | `auth.js:25`, `:85` | 310k-iteration `pbkdf2Sync` on the main thread. ~~Freezes UI 0.3–0.5 s~~: *corrected by benchmark*, it's **38 ms** per check on the dev box, so negligible here; only worth revisiting on much slower PCs |
 
 ---
 
 ## 7. Performance concerns
 
-- **MarkItDown extraction takes 15–30 s per document**, even a 1-page PDF (VERIFIED: 29.9 s, 15.7 s, 16.0 s). `converter.exe` is a packed Python binary that starts cold on every call. The faster pdf-parse/mammoth path only runs as a fallback.
+- **MarkItDown extraction takes 16–19 s per document**, even a 1-page PDF (benchmarked, see BENCHMARKS.md). `converter.exe` is a 654 MB packed Python binary that unpacks on every call. pdf-parse (correct v2 API) takes 218 ms and mammoth 137 ms on the same files, so the "fast" path is ~80–120× faster but only runs as a fallback, and that fallback is broken for PDFs (BUG-X1).
+- **Memory: ~1.3 GB working set** for the app's 8 processes after startup (warm), plus Ollama's qwen2.5:3b at **2.01 GiB** loaded (separate process). That's ~3.3 GB before Windows, tight on the 8 GB target machines.
+- **Local LLM latency:** intent classification alone is **2.4 s** warm and **9.9 s** cold, and it runs before *every* first chat message; a 120-token reply takes ~10 s. Ollama reports the model **fully in VRAM** on the dev PC (RX 580), so this is the *GPU* number: 8 GB laptops without a usable GPU will be slower (unmeasured).
 - **Syllabus Mapper 7–9 min** (from your own plan doc; not re-measured, since I had no real syllabus file; `Course_Profile.docx` is gone).
 - **Constant background AI calls:** periodic Cortex every 5 min (worse when `SILENT`), email re-classification of 20 emails every 2 min, an AI call on every quit. Expensive on cloud keys and slow on a CPU-only Ollama.
 - **Startup work:** Ollama warm-up + ONNX embedding load + email sync all fire at window show.
@@ -184,10 +222,12 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 
 ## 9. Prioritised roadmap
 
+> Updated after pass 2: IDs refer to §11. Because the decision is local-first with real student data, **B3 and X1 join Priority 3's first item**, and S1/S2 are blockers before any cloud provider is turned on. The test suite now exists, so each fix starts by deleting a `todo` flag and making that test pass.
+
 ### Priority 1 — Safety net (do first, ~½ day)
-1. `git init`, add a real `.gitignore` (add `dist/`, `*.txt` logs, `emailbridge-main/` if it's separate) and commit the current state as the baseline.
+1. ~~`git init`, `.gitignore`, baseline commit~~ ✅ done (`a7a8819`). ~~Test suite~~ ✅ done (`npm test`). ~~Baseline benchmarks~~ ✅ done ([BENCHMARKS.md](BENCHMARKS.md)).
 2. Back up `%APPDATA%\facultymind\` (DB + `-wal` + `-shm`) before any migration work.
-3. Fix `db:export` / `db:import` / `vault:change-path` to use `db.backup()` and handle WAL files (B5). This protects every later step.
+3. Fix `db:export` / `db:import` / `vault:change-path` to use `db.backup()` and handle WAL files (B5, D3), and make attendance saves atomic (D1). This protects every later step.
 
 ### Priority 2 — Data protection, the project's core promise (~2–3 days)
 4. Make student encryption real: `encryptField` for `name_enc`/`student_id_enc`/`enrollment_no_enc`, plus a **migration** that converts existing `"X_enc"` rows; fix the UI path that stores real names in `name_anon` (S1).
@@ -197,7 +237,7 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 8. Enforce the session in the main process for sensitive IPC (S6).
 
 ### Priority 3 — Make the advertised features actually work (~2–3 days)
-9. Add a single `getApiKey(provider)` helper with a model→service map (`gpt4o→openai`, `ollama→none`). This fixes B2, B3 and B8 at once and turns Cortex/email classification back on under Ollama.
+9. Add a single `getApiKey(provider)` helper with a model→service map (`gpt4o→openai`, `ollama→none`), loaded from config so cloud providers can be plugged in later. This fixes B2, B3 and B8 at once and turns Cortex/email classification back on under Ollama. Fix the pdf-parse v2 call (X1) in the same pass.
 10. ShadSync multi-course: store assessment metadata per course (B4) and fix the averaging/NaN bugs (§5).
 11. Gmail: catch `invalid_grant` → clear the token and show "Reconnect Gmail" in the UI (B1); add an OAuth timeout + `state` (B12, S8).
 12. Update retired model IDs (B10) and add Ollama/OpenRouter to chat-based model switching (B9).
@@ -217,6 +257,13 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 
 ## 10. Open questions for Shad
 
+> Questions 2–8 below were answered on 2026-10-29; see §0.1. **Still open:**
+> - **A. The new deadline date.** Your answer was cut off at "new deadline on".
+> - **B. emailbridge-main hosting:** is its Supabase project live (does it hold real user/email data)? That decides how urgent its audit is.
+> - **C. DevTools in production:** should the installed app allow Ctrl+Shift+I? Several §11 bugs (S5, S6, A3) are reachable by anyone at the keyboard while DevTools is available.
+
+*Original pass-1 questions (kept for history):*
+
 1. **What's the goal now?** The May 16 competition has passed. Is the target a new deadline, real day-to-day use at DIU, or something else? This decides whether to polish the demo or harden for real data. (The "Context from me" part of your request was left as the template placeholder, so I didn't get your notes.)
 2. **Local-first or cloud-first AI?** The code has moved to Ollama + OpenRouter as defaults, but CLAUDE.md says "Claude default, FINAL — DO NOT CHANGE". Which is the real direction? Should I update CLAUDE.md?
 3. **Is there real student data in the DB,** or only the ICE301 demo seed? That decides how careful the encryption migration (Priority 2) has to be.
@@ -225,3 +272,88 @@ The handover note of 2026-05-24 said "all tests passing", but that's no longer t
 6. **DIU Portal module**: the local marks/attendance/grade screens look like a stand-in modelled on the real DIU Teachers Portal. Is that intended as a demo stand-in, or should it eventually sync with the real portal?
 7. **Email module**: still in scope? Gmail needs reconnecting either way.
 8. **Can you re-share `Course_Profile.docx`** (Orin ma'am's document) and any real syllabus, so I can measure the Syllabus Mapper's actual speed and accuracy?
+
+---
+
+## 11. Confirmed bugs — reproduced (pass 2, 2026-10-29)
+
+Every row was **reproduced before being listed**: by an automated test (the *Test* column; run `npm test`, and the test shows as a failing `todo` with the observed value), by a repro script, or by a command whose output is quoted. **Nothing has been fixed.**
+
+How the "renderer" steps work: the app keeps Electron's default menu, so **Ctrl+Shift+I opens DevTools** (verified: the menu contains `toggledevtools`). Anything typed into that console runs with the same `window.api` the UI uses, and so does any script injected through BUG-S4.
+
+### 11.1 Student data & security
+
+| ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
+|---|---|---|---|---|---|
+| **S1** | Critical | `shadsync-queries.js:45-47`, `seeder.js:96`, `module-router.js:627` | 1. Add a student in ShadSync, or say "add student Karim Hossain to ICE301" in chat. 2. Open `%APPDATA%\facultymind\facultymind.db` in any SQLite viewer → `students` | `name_enc` = `"Karim Hossain_enc"` / `"Karim Hossain"`; the form path also writes the real name into `name_anon` → should be AES-GCM ciphertext, with a token in `name_anon` | `shadsync › BUG-S1` ×2, `module-router › BUG-S1` |
+| **S2** | Critical | `main.js:511`, `module-router.js:578-595`, `encryption.js:67` | 1. Select a cloud model. 2. Chat: "add student Karim Hossain to ICE301" | The prompt sent to the provider contains "Karim Hossain"; `anonymise()` has 0 callers in `src/` → no student identifier should leave the machine | `module-router › BUG-S2`, `security › BUG-S2` |
+| **S3** | High | `encryption.js:16` | Encrypt any vault item, then decrypt it with the key literal copied from the source | Decrypts → per-install key (PIN-derived or in keytar) | `security › BUG-S3` |
+| **S4** | High | `email.js:229-239`, CSP `index.html:7` | `npx electron tests/repro/xss-email.js`. Real world: anyone emails the professor the subject `<img src=x onerror="…">` | Prints **VULNERABLE**: the handler runs in the renderer under the real CSP (`'unsafe-inline'`) → subject should be rendered as text | `tests/repro/xss-email.js` (exit 1) |
+| **S5** | High | `main.js:456-463`, `preload.js:26` | DevTools console: `await window.api.keys.get('claude')` | Raw API key returned → renderer should only learn "set / not set" | `ipc › BUG-S5` |
+| **S6** | High | `main.js` (no handler checks `auth.isSessionActive()`) | 1. Let the app auto-lock (15 min). 2. DevTools: `await window.api.vault.get()` / `window.api.diu.students(1)` | All vault items and students returned while locked → sensitive IPC refused while locked | `ipc › BUG-S6` |
+| **A3** | High | `main.js:406-413`, `auth.js:41-47` | On the lock screen, DevTools: `await window.api.auth.setupPin('1111')`, then unlock with 1111 | New PIN accepted without the old one → setup only allowed on first launch or with the old PIN | `ipc › BUG-A3` |
+| **A1** | Medium | `auth.js:13-16` | Enter 3 wrong PINs (30 s lockout) → close and reopen the app → try again at once | Lockout gone → persisted lockout | `security › BUG-A1` |
+| **A2** | Low | `auth.js:41-44` | IPC `auth:setup-pin` with the number `12` | Raw `TypeError … Received type number (12)` → "PIN must be at least 4 digits" | `security › BUG-A2` |
+| **R1** | Low | `encryption.js:96-108` | `reAssociate()` for a student whose name contains `$&` | Restored text is "Mr. Student_S001 Rahman" → the literal name | `security › BUG-R1` |
+
+### 11.2 Data loss
+
+| ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
+|---|---|---|---|---|---|
+| **B5** | High | `main.js:1554` (also `vault:change-path` `main.js:859`) | 1. Save a vault note. 2. Settings → Export database straight away. 3. Open the exported `.db` | Export had **0 of 1** vault rows (recent writes sit in `-wal`) → a complete snapshot (`db.backup()`). This is the laptop-transfer path | `ipc › BUG-B5` |
+| **D1** | Medium | `main.js:989-995` | Save a day's attendance (35 students). Save the same date again where one record fails to insert (e.g. a student deleted in another view, a DB-busy error) | Save fails **and all 35 rows for that day are deleted** (770 → 735) → all-or-nothing | `ipc › BUG-D1` |
+| **D3** | Medium | `main.js:1569-1573` | Settings → Import database → choose a file that is moved/deleted/unreadable before the copy | Import fails, then **every** feature errors with "The database connection is not open" until restart → old DB stays open | `ipc › BUG-D3` |
+
+### 11.3 Broken features
+
+| ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
+|---|---|---|---|---|---|
+| **B3** | High | `proactive-engine.js:79-81`, `notifications.js:38-39`, `main.js:214/683/1635` | With **Ollama active (the default)**: open the app; connect Gmail | No greeting, no check-ins, no daily training; emails never categorised (`ai_category` undefined) → the local model should be used | `cortex-email › BUG-B3` ×2 |
+| **X1** | Medium | `blooms-engine.js:13,74`, `model-router.js:740` | Installed app (no `converter.exe`): upload any text-layer PDF to Bloom's or chat. Direct check: `require('pdf-parse')(buf)` → `p is not a function` | pdf-parse v2 has no default function export and the error is swallowed → **every PDF goes to Tesseract OCR**: measured **2.7 s vs 218 ms** per page with the correct v2 API (≈12× slower, scaling per page), and OCR needs downloaded language data on a fresh install. On the clean sample the text matched (2,778 vs 2,798 chars); on real scanned-looking PDFs quality is unmeasured. The chat file-drop classifier (`model-router.js:740`) has no OCR fallback at all | `blooms › BUG-X1` |
+| **B2** | High | `main.js:489` vs `settings.js:332` | Settings → enter an OpenAI key → choose GPT-4o → chat "hi" | "No API key set for gpt4o" → reply from GPT-4o | `ipc › BUG-B2` |
+| **B4** | High | `shadsync-queries.js:4` | Add a second course with its own CLO/assessment setup → open its ShadSync dashboard | Uses ICE301's `ice301_assessment_meta` → that course's own metadata | `shadsync › BUG-B4` |
+| **SH2** | High | `shadsync-engine.js:24-41` | ICE301: add one student who has no marks yet → view attainment / BAETE report | CLO1 drops **66.3 % → 64.4 %** for the whole class → ungraded students excluded. This puts wrong numbers in accreditation reports | `shadsync › BUG-SH2` |
+| **V1** | High | `module-router.js:174-176` | Chat: "save my BLC password Hunter2-secret" (the classifier fills only `password`) | Vault row's **title = "Hunter2-secret" in plaintext** → a neutral title; only `password_enc` holds the secret | `module-router › BUG-V1` |
+| **SH1** | Medium | `shadsync-engine.js:72-95` | Open ShadSync for a course with no students | POs shown as **0 %** → "no data" | `shadsync › BUG-SH1` |
+| **SY1** | Medium | `syllabus-mapper.js:513` | Syllabus tab → paste `CO1: Analyze DC circuits.` plus other COs | CO1 silently missing from the report (statements < 25 chars dropped) → every CO listed | `blooms › BUG-SY1` |
+| **SC1** | Medium | `main.js:1502` | Schedule → add a class for "ICE301" (the seeded course code is `ice301`) | A second ICE301 course is created (3 → 4 courses) → case-insensitive match | `ipc › BUG-SC1` |
+| **MR1** | Medium | `module-router.js:596` | With the local model, chat "add course CSE401 Compilers"; the model answers "Sure! Here is the JSON: {…}" | "Couldn't process that: Unexpected token 'S'…" → extract the JSON object | `module-router › BUG-MR1` |
+| **RM1** | Medium | `module-router.js:126-133` | Chat: "remind me to submit grades next Friday 5pm" (the classifier returns a natural-language datetime) | "Could not save reminder: Invalid time value" → parse it, or save without a time and say so | `module-router › BUG-RM1` |
+| **V2** | Medium | `module-router.js:197` | Chat: "find my BLC login in the vault" when the classifier leaves `entities.query` empty | "What are you looking for in the vault?" (reads `intent.raw`, which doesn't exist) → search `raw_query` | `module-router › BUG-V2` |
+| **B9** | Low | `module-router.js:392` | Chat: "switch to local AI" | Lists only Claude/GPT-4o/Gemini → Ollama/OpenRouter accepted | `module-router › BUG-B9` |
+| **MR2** | Low | `module-router.js:357` | Chat: "open BLC" | "Quick Portal module is coming in Sprint 3" → the portal opens | `module-router › BUG-MR2` |
+
+### 11.4 Email & Cortex (lower priority per §0.1, still real)
+
+| ID | Sev | Where | Steps to reproduce | Observed → expected | Test |
+|---|---|---|---|---|---|
+| **E3** | Medium | `proactive-engine.js:267`, `notifications.js:60-75` | Two important (Work/Students) emails arrive within 10 minutes | The 2nd gets **no chat alert and no OS notification** (throttled → `null`, not queued or fallen back) | `cortex-email › BUG-E3` |
+| **E1** | Medium | `notifications.js:30-90,110` | A poll takes longer than 2 min (normal with local-model classification); the next poll starts | The same new email is **announced twice** → polls must not overlap | `cortex-email › BUG-E1` |
+| **C1** | Medium | `proactive-engine.js:225-230` | Leave the app open during the day with a cloud key | Each "SILENT" answer skips the 60-min throttle → **AI called every 5 min** (3 calls in 3 ticks) → at most hourly | `cortex-email › BUG-C1` |
+| **B12** | Medium | `email-backend.js:71-125` | Connect Gmail → close the browser tab without signing in → Connect again | "Port 3000 is in use…" until restart → timeout / reuse the server | `cortex-email › BUG-B12` |
+| **B1** | Medium | `notifications.js:85-89` | (observed live, pass 1) a stored Gmail token has been revoked/expired | `invalid_grant` logged every 2 min forever; UI never told → "Reconnect Gmail" prompt | startup log |
+
+Packaging bugs B6 (converter.exe not bundled) and B7 (electron-builder.yml ignored) were verified from build output in pass 1 (§3).
+
+### 11.5 Hardening items (real, but not reachable from today's UI)
+
+| ID | Where | Note | Test |
+|---|---|---|---|
+| HARDEN-1 | `syllabus-mapper.js:507` | `analyzeManualInput(null, …)` throws `null.split`; the renderer always sends strings | `blooms › HARDEN-1` |
+| HARDEN-2 | `main.js:914-949` | `diu:saveMarks` with a partial row zeroes the other marks; `diu-portal.js:425-444` always sends every field (blank → 0) | `ipc › HARDEN-2` |
+
+### 11.6 Checked and **retracted** (not bugs)
+
+| Claim | Finding |
+|---|---|
+| ShadSync returns NaN for a course with 0 students (pass 1) | Returns `avg 0` and a boolean; covered by a passing test. The real issue is SH1 |
+| "Notified today" UTC key causes wrong class notifications (pass 1) | Read and write use the same UTC date and classes are weekly, so no collision |
+| Important-email chat alerts break because `triggerEmailAlert` gets `db = null` (pass 2 hypothesis) | Disproved: BUG-E1's run delivered alerts to chat. The failure I first saw came from the 10-min throttle, which is how E3 was found |
+| `test-syllabus-mapper.js` "CO2 not flagged" (pass 1) | CO2 *is* flagged `NON_MEASURABLE_VERB`; the script's expectation label is wrong (covered by a passing test) |
+| BUG-D2 "partial marks wipe data" (pass 2 draft) | Not reachable from the UI → moved to HARDEN-2 |
+
+### 11.7 Bad-input sweep that found **no** bug
+- The CLO mapper handled empty, whitespace, `null`/`undefined`, numbers-only, Bangla, emoji, HTML/script tags, a 2,000-question paper, run-on text with no newlines and regex-like text, all without throwing and each in under 5 s.
+- The syllabus mapper handled empty, garbage and COs-without-weeks → `EXTRACTION_FAILED` cleanly.
+- Module-router handler exceptions are caught and reported (no crash).
+- AES-GCM rejects tampered ciphertext and wrong keys.
