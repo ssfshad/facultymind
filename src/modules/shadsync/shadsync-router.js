@@ -13,9 +13,11 @@ async function handleNlQuery(db, userMessage, courseCode) {
   // Generate prompt
   const prompt = prompts.shadsyncQueryPrompt(userMessage, course.code);
 
+  // Marks / attendance queries: local model only (S2 local-only policy)
   const aiResp = await modelRouter.send(prompt.user, {}, {
     systemPrompt: prompt.system,
-    isJson: true
+    isJson: true,
+    localOnly: true,
   });
 
   let parsed;

@@ -556,7 +556,7 @@ function setupIpcHandlers() {
       } catch (_) {}
 
       return { ok: true, text: result.text, intent: intent.intent, data: result.data || null };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
   ipcMain.handle('ai:model-switch', async (_, model) => {

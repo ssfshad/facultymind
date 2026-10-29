@@ -56,6 +56,8 @@ function getActiveModel() {
  * Result is cached for 60 seconds to avoid hammering the port.
  */
 let _ollamaLastCheck = 0;
+/** Forget the cached Ollama status so the next call re-checks (tests, Settings "retry"). */
+function resetOllamaCheck() { _ollamaAvailable = null; _ollamaLastCheck = 0; }
 async function isOllamaAvailable() {
   const now = Date.now();
   if (_ollamaAvailable !== null && now - _ollamaLastCheck < 60_000) {
@@ -96,12 +98,23 @@ async function isOllamaAvailable() {
  *
  * @param {string} userMessage    - User's message or pre-built prompt
  * @param {object} context        - Context object (merged into system prompt template vars)
- * @param {object} options        - { model, apiKey, systemPrompt, isJson }
+ * @param {object} options        - { model, apiKey, systemPrompt, isJson, localOnly }
+ *   localOnly: the request carries student records (data-add, marks,
+ *   attendance, rosters, email) — it runs on Ollama whatever the active
+ *   model is, and is refused (LOCAL_ONLY_UNAVAILABLE) when Ollama is down.
  * @returns {{ text, tokens, model }}
  */
 async function send(userMessage, context = {}, options = {}) {
   const model = options.model || _activeModel;
   const apiKey = options.apiKey;
+
+  // ── Local-only policy: student-data tasks never go to a cloud model ───────
+  if (options.localOnly) {
+    if (model === 'ollama' || await isOllamaAvailable()) {
+      return sendOllama(userMessage, context, { ...options, model: 'ollama' });
+    }
+    throw localOnlyError();
+  }
 
   // ── OpenRouter auto-routing (preferred for structured JSON tasks) ─────────
   // For tasks where we want fast, accurate inference (CLO mapping, Bloom's, etc.)
@@ -159,15 +172,30 @@ async function send(userMessage, context = {}, options = {}) {
  * from the provider actually used.
  */
 async function sendCloud(sender, userMessage, context, options) {
-  const guard = piiGuard.createRedactor();
   const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
-  const history = (options.history || []).map(e => ({ ...e, content: guard.redact(e.content) }));
-  const resp = await sender(guard.redact(userMessage), context, {
-    ...options,
-    systemPrompt: guard.redact(systemPrompt),
-    history,
-  });
+  // Fail closed: if the redactor can't be built or throws, nothing is sent
+  let guard, message, history, system;
+  try {
+    guard   = piiGuard.createRedactor();
+    history = (options.history || []).map(e => ({ ...e, content: guard.redact(e.content) }));
+    message = guard.redact(userMessage);
+    system  = guard.redact(systemPrompt);
+  } catch (e) {
+    throw e.code === 'PII_GUARD_BLOCKED' ? e : new piiGuard.PiiGuardError(e.message);
+  }
+  const resp = await sender(message, context, { ...options, systemPrompt: system, history });
   return { ...resp, text: guard.restore(resp.text), redacted: guard.size };
+}
+
+function localOnlyError() {
+  const e = new Error('This request involves student records, so it only runs on the local AI (Ollama), and Ollama is not running. Start Ollama and try again — student data is never sent to a cloud model.');
+  e.code = 'LOCAL_ONLY_UNAVAILABLE';
+  return e;
+}
+
+/** Errors that must reach the user instead of being swallowed by a fallback. */
+function isPolicyError(e) {
+  return e && (e.code === 'LOCAL_ONLY_UNAVAILABLE' || e.code === 'PII_GUARD_BLOCKED');
 }
 
 // ─── History → model message format helpers ────────────────────────────────────
@@ -538,9 +566,12 @@ async function classifyIntent(userMessage, options = {}) {
       ...options,
       systemPrompt: prompt.system,
       isJson: true,
+      // Messages about student records are classified locally (local-only policy)
+      localOnly: options.localOnly || piiGuard.isStudentDataText(userMessage),
     });
     return JSON.parse(resp.text);
   } catch (e) {
+    if (isPolicyError(e)) throw e;
     console.error('[ai-router] Intent classify failed:', e.message);
     return { intent: 'GENERAL_CHAT', confidence: 0.5, entities: {}, raw_query: userMessage };
   }
@@ -794,13 +825,16 @@ ${snippet}
       model: _activeModel,
       systemPrompt: 'You are an intelligent document router. Output only valid JSON.',
       isJson: true,
+      // Dropped spreadsheets, rosters and marks sheets never go to a cloud model
+      localOnly: piiGuard.isSpreadsheet(mimeType, fileName) || piiGuard.looksLikeStudentTable(text),
     });
     const parsed = JSON.parse(resp.text);
     return { category: parsed.category || 'GENERAL', reason: parsed.reason, textSnippet: snippet };
   } catch (e) {
     console.error('[ai-router] smartClassifyDocument AI error:', e);
+    if (isPolicyError(e)) return { category: 'GENERAL', error: e.message, code: e.code, textSnippet: snippet };
     return { category: 'GENERAL', error: 'AI classify failed: ' + e.message, textSnippet: snippet };
   }
 }
 
-module.exports = { send, classifyIntent, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, smartClassifyDocument };
+module.exports = { send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, resetOllamaCheck, smartClassifyDocument };

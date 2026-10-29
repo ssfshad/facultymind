@@ -49,11 +49,15 @@ const handlers = {
  * @param {object} deps      - { db, apiKey, activeModel, aiRouter }
  * @returns {{ text: string, data?: any }}
  */
+// S2: refusals from the local-only policy / PII guard go to the user as-is
+const isPolicyError = (e) => !!e && (e.code === 'LOCAL_ONLY_UNAVAILABLE' || e.code === 'PII_GUARD_BLOCKED');
+
 async function route(intent, deps) {
   const handler = handlers[intent.intent] || handlers.GENERAL_CHAT;
   try {
     return await handler(intent, deps);
   } catch (err) {
+    if (isPolicyError(err)) return { text: err.message, data: { action: 'local_ai_required', code: err.code } };
     console.error(`[module-router] Handler error for ${intent.intent}:`, err.message);
     return { text: `Something went wrong processing your request: ${err.message}` };
   }
@@ -383,6 +387,7 @@ async function handleShadsyncQuery(intent, { db }) {
       data: { action: 'open_shadsync', course_code: courseCode }
     };
   } catch (err) {
+    if (isPolicyError(err)) throw err;
     console.error('[module-router] ShadSync error:', err);
     return { text: `ShadSync encountered an error: ${err.message}` };
   }
@@ -593,7 +598,8 @@ Extract the intent and respond with JSON only (no markdown, no explanation):
 }`;
 
   try {
-    const resp   = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, maxTokens: 250 });
+    // Student records: local model only (S2 local-only policy)
+    const resp   = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, maxTokens: 250, localOnly: true });
     const parsed = JSON.parse(resp.text.trim().replace(/```json?|```/g, '').trim());
     const fields = parsed.fields || {};
 
@@ -658,6 +664,7 @@ Extract the intent and respond with JSON only (no markdown, no explanation):
       text: `I understood: **${parsed.summary}**\n\nCould you be more specific? Example: "add student John Doe to ICE420 with 85% attendance" or "add course CSE401".`,
     };
   } catch (err) {
+    if (isPolicyError(err)) throw err;
     return { text: `Couldn't process that: ${err.message}. Try: "add student [name] to [course code]".` };
   }
 }
@@ -677,12 +684,13 @@ Identify what they want to edit:
 }`;
 
   try {
-    const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel });
+    const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, localOnly: true });
     const parsed = JSON.parse(resp.text.trim().replace(/^```json?|```$/g, ''));
     return {
       text: `I understand you want to update: **${parsed.summary}**\n\n${parsed.suggestion}\n\nNote: you can also tell me to edit specific fields and I'll handle it directly once full CRUD chat mode is enabled.`
     };
-  } catch (_) {
+  } catch (e) {
+    if (isPolicyError(e)) throw e;
     return { text: `What would you like to change? Be specific — for example: "change my ICE301 class room to 301B" or "update my name in profile to Dr. Shad".` };
   }
 }
@@ -725,7 +733,7 @@ Identify what they want to delete:
 }`;
 
   try {
-    const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel });
+    const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, localOnly: true });
     const parsed = JSON.parse(resp.text.trim().replace(/^```json?|```$/g, ''));
 
     // Stage the pending delete
@@ -734,7 +742,8 @@ Identify what they want to delete:
     return {
       text: `⚠️ **Delete Confirmation Required**\n\nYou are about to delete: **${parsed.summary}**\n\n${parsed.warning ? `This will also remove: ${parsed.warning}\n\n` : ''}**This cannot be undone.**\n\nType **"yes I'm sure"** to confirm, or just ignore this to cancel.`
     };
-  } catch (_) {
+  } catch (e) {
+    if (isPolicyError(e)) throw e;
     return { text: `What would you like to delete? Be specific — for example: "delete the rule about Fridays" or "remove course CSE401". I'll ask for confirmation before deleting anything.` };
   }
 }

@@ -64,9 +64,11 @@ async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
   }).join('\n\n---\n\n');
 
   try {
+    // Student emails carry names/IDs: local model only (S2 local-only policy)
     const response = await aiRouter.send(batchList, {}, {
       apiKey,
       model: activeModel,
+      localOnly: true,
       systemPrompt: CATEGORY_SYSTEM_PROMPT,
       maxTokens: 1200,
     });
