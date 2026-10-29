@@ -339,10 +339,87 @@ const SettingsModule = (() => {
 
   // ── DB Export / Import ──────────────────────────────────────────────────────
 
+  // Passphrase prompt (Electron has no window.prompt). Resolves to the
+  // passphrase, or null when cancelled.
+  function askPassphrase({ title, hint, confirmIt = false, error = '' }) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal';
+      overlay.innerHTML = `
+        <div class="modal-card" style="max-width:420px">
+          <h3></h3>
+          <p class="settings-hint" data-hint></p>
+          <div class="form-row"><label>Passphrase</label>
+            <input type="password" data-pp1 autocomplete="off" /></div>
+          ${confirmIt ? `<div class="form-row"><label>Repeat passphrase</label>
+            <input type="password" data-pp2 autocomplete="off" /></div>` : ''}
+          <p class="settings-hint" data-err style="color:var(--danger, #e5484d)"></p>
+          <div class="modal-actions">
+            <button class="btn-ghost" data-cancel>Cancel</button>
+            <button class="btn-primary" data-ok>Continue</button>
+          </div>
+        </div>`;
+      overlay.querySelector('h3').textContent = title;
+      overlay.querySelector('[data-hint]').textContent = hint || '';
+      overlay.querySelector('[data-err]').textContent = error;
+      document.body.appendChild(overlay);
+      const pp1 = overlay.querySelector('[data-pp1]');
+      pp1.focus();
+      const done = (v) => { overlay.remove(); resolve(v); };
+      overlay.querySelector('[data-cancel]').addEventListener('click', () => done(null));
+      const submit = () => {
+        const v = pp1.value;
+        const err = overlay.querySelector('[data-err]');
+        if (v.length < 8) { err.textContent = 'At least 8 characters.'; return; }
+        if (confirmIt && overlay.querySelector('[data-pp2]').value !== v) { err.textContent = 'Passphrases do not match.'; return; }
+        done(v);
+      };
+      overlay.querySelector('[data-ok]').addEventListener('click', submit);
+      overlay.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') done(null); });
+    });
+  }
+
+  async function loadStudentKeyStatus() {
+    const el = document.getElementById('student-key-status');
+    if (!el) return;
+    const s = await window.api.studentKey.status();
+    if (!s.ok) { el.textContent = ''; return; }
+    if (s.encrypted && !s.loaded) el.textContent = '✗ Key missing on this computer — student names are hidden. Restore it from your recovery file.';
+    else if (!s.loaded) el.textContent = 'No key yet.';
+    else if (s.backedUpAt) el.textContent = `✓ Key active · recovery saved ${new Date(s.backedUpAt).toLocaleString()}`;
+    else el.textContent = '⚠ Key active · no recovery file saved yet';
+  }
+
   function setupDbButtons() {
+    loadStudentKeyStatus();
+
+    document.getElementById('btn-key-save-recovery')?.addEventListener('click', async () => {
+      const pp = await askPassphrase({ title: 'Save Recovery File', confirmIt: true,
+        hint: 'You will need this passphrase to restore the key. It cannot be recovered if forgotten.' });
+      if (pp == null) return;
+      const result = await window.api.studentKey.saveRecovery(pp);
+      if (result.ok) alert(`Recovery file saved to:\n${result.path}\n\nKeep it somewhere other than this computer.`);
+      else if (result.error !== 'Cancelled') alert(`Could not save: ${result.error}`);
+      loadStudentKeyStatus();
+    });
+
+    document.getElementById('btn-key-restore')?.addEventListener('click', async () => {
+      const pp = await askPassphrase({ title: 'Restore Student Data Key', hint: 'Enter the passphrase of your recovery file, then choose the file.' });
+      if (pp == null) return;
+      const result = await window.api.studentKey.restore(pp);
+      if (result.ok) { alert('Key restored. Reloading…'); location.reload(); }
+      else if (result.error !== 'Cancelled') alert(`Restore failed: ${result.error}`);
+    });
+
     document.getElementById('btn-db-export')?.addEventListener('click', async () => {
-      const result = await window.api.db.export();
-      if (result.ok) alert(`Database exported to:\n${result.path}`);
+      let result = await window.api.db.export();
+      if (result.needsPassphrase) {
+        const pp = await askPassphrase({ title: 'Protect Export', confirmIt: true,
+          hint: 'The export carries your student data key, locked with this passphrase. You will need it to import on another computer.' });
+        if (pp == null) return;
+        result = await window.api.db.export({ passphrase: pp });
+      }
+      if (result.ok) { alert(`Database exported to:\n${result.path}`); loadStudentKeyStatus(); }
       else if (result.error !== 'Cancelled') alert(`Export failed: ${result.error}`);
     });
 
@@ -351,7 +428,13 @@ const SettingsModule = (() => {
         'Importing a database will REPLACE all current data.\n\nContinue?'
       );
       if (!confirmed) return;
-      const result = await window.api.db.import();
+      let result = await window.api.db.import();
+      while (result.needsPassphrase) {
+        const pp = await askPassphrase({ title: 'Unlock Imported Database', error: result.error || '',
+          hint: 'Enter the passphrase used when this database was exported.' });
+        if (pp == null) return;
+        result = await window.api.db.import({ passphrase: pp });
+      }
       if (result.ok) {
         alert('Database imported successfully. Restarting…');
         location.reload();

@@ -42,6 +42,17 @@ function useKey(key) {
 
 function isReady() { return !!_key; }
 
+/** Write the key to the keystore and read it back; nothing is encrypted unless both succeed. */
+async function storeAndVerify(keystore, hex) {
+  try {
+    await keystore.setKey(KEY_SERVICE, hex);
+    if ((await keystore.getKey(KEY_SERVICE)) !== hex) throw new Error('read-back did not match');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `Could not store the student data key: ${e.message}` };
+  }
+}
+
 /**
  * Load the per-install key from the keystore, creating it on first run.
  * Refuses to create a new key when the DB already holds ciphertext, and
@@ -59,8 +70,8 @@ async function loadKey(db, keystore) {
       return { ok: false, error: 'Student data is encrypted but its key is not in this computer\'s keychain' };
     }
     hex = crypto.randomBytes(32).toString('hex');
-    try { await keystore.setKey(KEY_SERVICE, hex); }
-    catch (e) { return { ok: false, error: `Could not store the student data key: ${e.message}` }; }
+    const stored = await storeAndVerify(keystore, hex);
+    if (!stored.ok) return stored;
     useKey(hex);
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(FP_SETTING, fingerprint(_key));
     return { ok: true, created: true };
@@ -193,8 +204,101 @@ function migrateStudents(db) {
   return report;
 }
 
+// ─── Key recovery / transfer ──────────────────────────────────────────────────
+// The key is wrapped with a passphrase (scrypt → AES-256-GCM). The same
+// "recovery bundle" is written to a .fmkey file and embedded in DB exports,
+// so a reinstall, a new Windows profile or another laptop can get the key back.
+
+const RECOVERY_SETTING = 'student_key_recovery';  // only ever in exported copies
+const BACKUP_SETTING   = 'student_key_backed_up';
+const MIN_PASSPHRASE   = 8;
+const SCRYPT = { N: 1 << 16, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
+
+function deriveWrapKey(passphrase, salt, params) {
+  return crypto.scryptSync(String(passphrase), salt, 32, params);
+}
+
+/** Wrap the loaded key with a passphrase. Returns a JSON-safe bundle. */
+function wrapKey(passphrase) {
+  if (!_key) throw new Error('Student data key is not loaded');
+  if (String(passphrase || '').length < MIN_PASSPHRASE) {
+    throw new Error(`Passphrase must be at least ${MIN_PASSPHRASE} characters`);
+  }
+  const salt = crypto.randomBytes(16);
+  const iv   = crypto.randomBytes(12);
+  const params = { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p };
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveWrapKey(passphrase, salt, SCRYPT), iv);
+  const ct = Buffer.concat([cipher.update(_key), cipher.final()]);
+  return {
+    format: 'facultymind-student-key', v: 1, kdf: 'scrypt', ...params,
+    salt: salt.toString('hex'), iv: iv.toString('hex'),
+    tag: cipher.getAuthTag().toString('hex'), ct: ct.toString('hex'),
+    fp: fingerprint(_key), created: new Date().toISOString(),
+  };
+}
+
+/** Unwrap a bundle. Throws 'Wrong passphrase…' on a bad passphrase or a tampered bundle. */
+function unwrapKey(bundle, passphrase) {
+  const b = typeof bundle === 'string' ? JSON.parse(bundle) : bundle;
+  if (!b || b.format !== 'facultymind-student-key' || b.v !== 1) throw new Error('Not a FacultyMind key recovery file');
+  let key;
+  try {
+    const wk = deriveWrapKey(passphrase, Buffer.from(b.salt, 'hex'), { N: b.N, r: b.r, p: b.p, maxmem: SCRYPT.maxmem });
+    const d = crypto.createDecipheriv('aes-256-gcm', wk, Buffer.from(b.iv, 'hex'));
+    d.setAuthTag(Buffer.from(b.tag, 'hex'));
+    key = Buffer.concat([d.update(Buffer.from(b.ct, 'hex')), d.final()]);
+  } catch (_) {
+    throw new Error('Wrong passphrase, or the recovery file is damaged');
+  }
+  if (key.length !== 32 || fingerprint(key) !== b.fp) throw new Error('Wrong passphrase, or the recovery file is damaged');
+  return key;
+}
+
+/** Fingerprint a DB expects (null = no encrypted student data yet). */
+function dbFingerprint(db) {
+  return getSetting(db, FP_SETTING);
+}
+
+/**
+ * Restore the key from a bundle: unwrap, check it belongs to this DB, store it
+ * in the keystore (read back), then load it. Nothing changes on any failure.
+ */
+async function restoreKey(db, keystore, bundle, passphrase) {
+  let key;
+  try { key = unwrapKey(bundle, passphrase); }
+  catch (e) { return { ok: false, error: e.message }; }
+  return installKey(db, keystore, key);
+}
+
+/** Store an already-unwrapped key for this DB (see restoreKey). */
+async function installKey(db, keystore, key) {
+  const dbFp = dbFingerprint(db);
+  if (dbFp && dbFp !== fingerprint(key)) {
+    return { ok: false, error: 'This recovery file belongs to a different FacultyMind database' };
+  }
+  const stored = await storeAndVerify(keystore, key.toString('hex'));
+  if (!stored.ok) return stored;
+  useKey(key);
+  if (!dbFp) db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(FP_SETTING, fingerprint(key));
+  return { ok: true };
+}
+
+function markBackedUp(db) {
+  db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(BACKUP_SETTING, new Date().toISOString());
+}
+
+/** Key state for the Settings screen. */
+function keyStatus(db) {
+  return {
+    loaded:     !!_key,
+    encrypted:  !!dbFingerprint(db) || hasCiphertext(db),
+    backedUpAt: getSetting(db, BACKUP_SETTING),
+  };
+}
+
 module.exports = {
-  KEY_SERVICE, CIPHERTEXT,
+  KEY_SERVICE, CIPHERTEXT, RECOVERY_SETTING, MIN_PASSPHRASE,
   useKey, isReady, loadKey, fingerprint,
   encrypt, reveal, nextSeq, newStudentColumns, migrateStudents,
+  wrapKey, unwrapKey, dbFingerprint, restoreKey, installKey, markBackedUp, keyStatus,
 };

@@ -176,3 +176,117 @@ describe('student-crypto: key safety', () => {
     assert.deepEqual(await sc.loadKey(db, ks), { ok: true, created: false });
   });
 });
+
+// ── Order, atomicity, recovery (S1 pre-migration review) ─────────────────────
+
+// A pre-S1 database: legacy "X_enc" rows, no key fingerprint yet.
+function legacyDb() {
+  const { db, file } = h.freshDb();
+  for (const t of ['attendance', 'marks', 'diu_marks', 'students']) db.prepare(`DELETE FROM ${t}`).run();
+  db.prepare("DELETE FROM settings WHERE key='student_key_fp'").run();
+  const cid = ice301(db);
+  for (let i = 1; i <= 5; i++) {
+    const n = String(i).padStart(3, '0');
+    legacyRow(db, cid, { student_id_anon: `S${n}`, name_anon: `Student_S${n}`, enrollment_no_anon: `E${n}`,
+      name_enc: `Legacy Name ${i}_enc`, student_id_enc: `S${n}_enc`, enrollment_no_enc: `E${n}_enc` });
+  }
+  const snapshot = () => JSON.stringify(db.prepare('SELECT * FROM students ORDER BY id').all());
+  return { db, file, cid, snapshot };
+}
+
+// Same sequence as main.js initStudentCrypto()
+async function startup(db, ks) {
+  const r = await sc.loadKey(db, ks);
+  if (!r.ok) return { loaded: r };
+  return { loaded: r, report: sc.migrateStudents(db) };
+}
+
+describe('student-crypto: key is stored and verified before any row is encrypted', () => {
+  const failing = {
+    write:    { getKey: async () => null, setKey: async () => { throw new Error('Credential Manager unavailable'); } },
+    readback: { getKey: async () => null, setKey: async () => {} },  // write "succeeds", nothing reads back
+  };
+
+  for (const mode of ['write', 'readback']) {
+    test(`keychain ${mode} failure: migration does not run, rows untouched, no fingerprint`, async () => {
+      sc.useKey(null);
+      const { db, snapshot } = legacyDb();
+      const before = snapshot();
+      const s = await startup(db, failing[mode]);
+      assert.equal(s.loaded.ok, false);
+      assert.match(s.loaded.error, /Could not store the student data key/);
+      assert.equal(s.report, undefined);
+      assert.equal(sc.isReady(), false);
+      assert.equal(snapshot(), before);
+      assert.equal(sc.dbFingerprint(db), null);
+      sc.useKey(h.TEST_STUDENT_KEY);
+    });
+  }
+
+  test('migration is one transaction: a failure on one row leaves every row as it was', withKey(() => {
+    const { db, snapshot } = legacyDb();
+    const victim = db.prepare('SELECT id FROM students ORDER BY id LIMIT 1 OFFSET 3').get().id;
+    db.exec(`CREATE TRIGGER boom BEFORE UPDATE ON students WHEN OLD.id = ${victim} BEGIN SELECT RAISE(ABORT, 'boom'); END`);
+    const before = snapshot();
+    assert.throws(() => sc.migrateStudents(db), /boom/);
+    assert.equal(snapshot(), before);
+    db.exec('DROP TRIGGER boom');
+    const r = sc.migrateStudents(db);
+    assert.equal(r.legacySuffix, 15);
+    assert.equal(sc.migrateStudents(db).alreadyEncrypted, 5, 'second run is a no-op');
+  }));
+});
+
+describe('student-crypto: recovery file', () => {
+  const store = () => {
+    const m = new Map();
+    return { m, getKey: async (s) => m.get(s) ?? null, setKey: async (s, k) => { m.set(s, k); } };
+  };
+
+  test('wrap → unwrap round-trips; wrong or short passphrase and tampering are refused', withKey(() => {
+    const b = sc.wrapKey('correct horse battery');
+    assert.ok(!JSON.stringify(b).includes(h.TEST_STUDENT_KEY), 'key must not appear in the bundle');
+    assert.equal(sc.unwrapKey(b, 'correct horse battery').toString('hex'), h.TEST_STUDENT_KEY);
+    assert.equal(sc.unwrapKey(JSON.stringify(b), 'correct horse battery').toString('hex'), h.TEST_STUDENT_KEY);
+    assert.throws(() => sc.unwrapKey(b, 'wrong passphrase'), /Wrong passphrase/);
+    assert.throws(() => sc.unwrapKey({ ...b, ct: '00' + b.ct.slice(2) }, 'correct horse battery'), /Wrong passphrase/);
+    assert.throws(() => sc.wrapKey('short'), /at least 8/);
+    assert.throws(() => sc.unwrapKey({ hello: 1 }, 'x'), /Not a FacultyMind key recovery file/);
+  }));
+
+  test('lost keychain (reinstall / new profile): restore brings every name back', async () => {
+    sc.useKey(null);
+    const { db } = legacyDb();
+    const ks = store();
+    await startup(db, ks);
+    const bundle = JSON.stringify(sc.wrapKey('my recovery phrase'));
+    const names = () => db.prepare('SELECT * FROM students ORDER BY id').all().map(r => sc.reveal(r.name_enc, r.name_anon));
+    const expected = names();
+    assert.equal(expected[0], 'Legacy Name 1');
+
+    // New Windows profile: empty keychain, app restarts
+    const fresh = store();
+    sc.useKey(null);
+    assert.equal((await sc.loadKey(db, fresh)).ok, false);
+    assert.deepEqual(names(), ['Student_S001', 'Student_S002', 'Student_S003', 'Student_S004', 'Student_S005']);
+
+    assert.match((await sc.restoreKey(db, fresh, bundle, 'nope nope nope')).error, /Wrong passphrase/);
+    assert.equal(fresh.m.size, 0, 'nothing stored on a wrong passphrase');
+    assert.deepEqual(await sc.restoreKey(db, fresh, bundle, 'my recovery phrase'), { ok: true });
+    assert.deepEqual(names(), expected);
+    sc.useKey(null);
+    assert.deepEqual(await sc.loadKey(db, fresh), { ok: true, created: false }, 'key survives the next restart');
+    sc.useKey(h.TEST_STUDENT_KEY);
+  });
+
+  test('a recovery file from another database is refused and the keychain is left alone', withKey(async () => {
+    const { db } = h.freshDb();                       // fingerprint of TEST_STUDENT_KEY
+    sc.useKey('c3'.repeat(32));
+    const otherBundle = sc.wrapKey('other laptop phrase');
+    const ks = store(); ks.m.set(sc.KEY_SERVICE, h.TEST_STUDENT_KEY);
+    const r = await sc.restoreKey(db, ks, otherBundle, 'other laptop phrase');
+    assert.equal(r.ok, false);
+    assert.match(r.error, /different FacultyMind database/);
+    assert.equal(ks.m.get(sc.KEY_SERVICE), h.TEST_STUDENT_KEY);
+  }));
+});

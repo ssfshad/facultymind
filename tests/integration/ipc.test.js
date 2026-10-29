@@ -139,12 +139,12 @@ describe('IPC: bugs', () => {
     assert.equal(r.ok && takeover.ok, false, 'new PIN accepted without the old one');
   });
 
-  test('BUG-B5: db:export misses recent writes (WAL not included)', { todo: 'BUG-B5' }, async () => {
+  test('BUG-B5: db:export includes recent writes (WAL included)', async () => {
     await h.invoke('vault:save', { title: 'written-just-before-export', type: 'note', content: 'x' });
     const live = (await h.invoke('vault:get')).data.length;
     const out = path.join(h.tmpRoot, 'export-test.db');
     h.dialogQueue.save.push({ canceled: false, filePath: out });
-    assert.equal((await h.invoke('db:export')).ok, true);
+    assert.equal((await h.invoke('db:export', { passphrase: 'export passphrase' })).ok, true);
     const copy = new Database(out, { readonly: true });
     const exported = copy.prepare('SELECT COUNT(*) n FROM vault_items').get().n;
     const hasIt = copy.prepare("SELECT COUNT(*) n FROM vault_items WHERE title='written-just-before-export'").get().n;

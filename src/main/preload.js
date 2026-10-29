@@ -75,8 +75,15 @@ contextBridge.exposeInMainWorld('api', {
 
   // Database
   db: {
-    export: () => ipcRenderer.invoke('db:export'),
-    import: () => ipcRenderer.invoke('db:import'),
+    export: (opts) => ipcRenderer.invoke('db:export', opts),
+    import: (opts) => ipcRenderer.invoke('db:import', opts),
+  },
+
+  // Student data key (recovery file, status)
+  studentKey: {
+    status:       ()           => ipcRenderer.invoke('student-key:status'),
+    saveRecovery: (passphrase) => ipcRenderer.invoke('student-key:save-recovery', { passphrase }),
+    restore:      (passphrase) => ipcRenderer.invoke('student-key:restore', { passphrase }),
   },
 
   // Settings

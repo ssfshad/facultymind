@@ -1554,9 +1554,18 @@ function setupIpcHandlers() {
 
   // ── Database export/import ────────────────────────────────────────────────
 
-  ipcMain.handle('db:export', async () => {
+  // Exports carry the student data key wrapped with a passphrase, so the
+  // file can be opened on another laptop (BUG-S1 key transfer).
+  ipcMain.handle('db:export', async (_, opts = {}) => {
     if (!dbHandle) return { ok: false, error: 'Database not available' };
     try {
+      const status = studentCrypto.keyStatus(dbHandle);
+      let bundle = null;
+      if (status.encrypted) {
+        if (!status.loaded) return { ok: false, error: 'Student data key is missing — restore it before exporting' };
+        if (!opts.passphrase) return { ok: false, needsPassphrase: true };
+        bundle = studentCrypto.wrapKey(opts.passphrase);
+      }
       const { dialog } = require('electron');
       const result = await dialog.showSaveDialog(mainWindow, {
         title: 'Export FacultyMind Database',
@@ -1564,27 +1573,135 @@ function setupIpcHandlers() {
         filters: [{ name: 'Database', extensions: ['db'] }],
       });
       if (result.canceled) return { ok: false, error: 'Cancelled' };
-      const fs = require('fs');
-      fs.copyFileSync(dbModule.getDbPath(), result.filePath);
+      await dbHandle.backup(result.filePath);  // includes WAL contents
+      if (bundle) {
+        const Database = require('better-sqlite3');
+        const copy = new Database(result.filePath);
+        copy.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+          .run(studentCrypto.RECOVERY_SETTING, JSON.stringify(bundle));
+        copy.pragma('journal_mode = DELETE');
+        copy.close();
+        studentCrypto.markBackedUp(dbHandle);
+      }
       return { ok: true, path: result.filePath };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
-  ipcMain.handle('db:import', async () => {
+  // Two steps when the file needs its key: the first call picks and checks the
+  // file; if a passphrase is needed it returns needsPassphrase and the renderer
+  // calls again with it. The current DB is only replaced once the key is known.
+  let pendingImport = null;
+  ipcMain.handle('db:import', async (_, opts = {}) => {
     if (!dbHandle) return { ok: false, error: 'Database not available' };
+    try {
+      let file = opts.passphrase ? pendingImport : null;
+      if (!file) {
+        const { dialog } = require('electron');
+        const result = await dialog.showOpenDialog(mainWindow, {
+          title: 'Import FacultyMind Database',
+          filters: [{ name: 'Database', extensions: ['db'] }],
+          properties: ['openFile'],
+        });
+        if (result.canceled || !result.filePaths[0]) return { ok: false, error: 'Cancelled' };
+        file = result.filePaths[0];
+      }
+      pendingImport = null;
+
+      // Inspect the file before touching the current DB
+      const Database = require('better-sqlite3');
+      let fp, bundleJson;
+      try {
+        const cand = new Database(file, { readonly: true, fileMustExist: true });
+        try {
+          cand.prepare('SELECT COUNT(*) FROM students').get();
+          fp = studentCrypto.dbFingerprint(cand);
+          bundleJson = cand.prepare('SELECT value FROM settings WHERE key=?').get(studentCrypto.RECOVERY_SETTING)?.value ?? null;
+        } finally { cand.close(); }
+      } catch (_) { return { ok: false, error: 'Not a FacultyMind database' }; }
+
+      const current = keychain ? await keychain.getKey(studentCrypto.KEY_SERVICE).catch(() => null) : null;
+      const sameKey = fp && current && studentCrypto.fingerprint(Buffer.from(current, 'hex')) === fp;
+      let newKey = null;
+      if (fp && !sameKey) {
+        if (!bundleJson) return { ok: false, error: 'This database was exported without its key — restore the key from its recovery file first' };
+        if (!opts.passphrase) { pendingImport = file; return { ok: false, needsPassphrase: true }; }
+        try { newKey = studentCrypto.unwrapKey(bundleJson, opts.passphrase); }
+        catch (e) { pendingImport = file; return { ok: false, needsPassphrase: true, error: e.message }; }
+      }
+
+      // Replace the DB, keeping the old one until the key is stored
+      const fs = require('fs');
+      const dbPath = dbModule.getDbPath();
+      const prev = `${dbPath}.pre-import`;
+      dbModule.close();
+      fs.copyFileSync(dbPath, prev);
+      // Undo: old DB file back, and the old key back in the keychain
+      const rollback = async (result) => {
+        try { dbModule.close(); } catch (_) {}
+        fs.copyFileSync(prev, dbPath);
+        fs.rmSync(prev, { force: true });
+        if (newKey && current) await keychain.setKey(studentCrypto.KEY_SERVICE, current).catch(() => {});
+        dbHandle = dbModule.openDatabase();
+        await initStudentCrypto();
+        return result;
+      };
+      try {
+        fs.copyFileSync(file, dbPath);
+        for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
+        dbHandle = dbModule.openDatabase();
+        dbHandle.prepare('DELETE FROM settings WHERE key=?').run(studentCrypto.RECOVERY_SETTING);
+        if (newKey) {
+          const r = await studentCrypto.installKey(dbHandle, keychain, newKey);
+          if (!r.ok) return rollback(r);
+        }
+        await initStudentCrypto();
+      } catch (e) {
+        return rollback({ ok: false, error: e.message });
+      }
+      fs.rmSync(prev, { force: true });
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // ── Student data key: status, recovery file ───────────────────────────────
+
+  ipcMain.handle('student-key:status', () => {
+    if (!dbHandle) return { ok: false, error: 'Database not available' };
+    return { ok: true, ...studentCrypto.keyStatus(dbHandle) };
+  });
+
+  ipcMain.handle('student-key:save-recovery', async (_, { passphrase } = {}) => {
+    if (!dbHandle) return { ok: false, error: 'Database not available' };
+    try {
+      const bundle = studentCrypto.wrapKey(passphrase);
+      const { dialog } = require('electron');
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save Student Data Key Recovery File',
+        defaultPath: `facultymind-key-recovery-${new Date().toISOString().slice(0, 10)}.fmkey`,
+        filters: [{ name: 'FacultyMind key', extensions: ['fmkey'] }],
+      });
+      if (result.canceled) return { ok: false, error: 'Cancelled' };
+      require('fs').writeFileSync(result.filePath, JSON.stringify(bundle, null, 1));
+      studentCrypto.markBackedUp(dbHandle);
+      return { ok: true, path: result.filePath };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('student-key:restore', async (_, { passphrase } = {}) => {
+    if (!dbHandle) return { ok: false, error: 'Database not available' };
+    if (!keychain) return { ok: false, error: 'Keychain not available' };
     try {
       const { dialog } = require('electron');
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: 'Import FacultyMind Database',
-        filters: [{ name: 'Database', extensions: ['db'] }],
+        title: 'Open Student Data Key Recovery File',
+        filters: [{ name: 'FacultyMind key', extensions: ['fmkey'] }],
         properties: ['openFile'],
       });
       if (result.canceled || !result.filePaths[0]) return { ok: false, error: 'Cancelled' };
-      const fs = require('fs');
-      const dbPath = dbModule.getDbPath();
-      dbModule.close();
-      fs.copyFileSync(result.filePaths[0], dbPath);
-      dbHandle = dbModule.openDatabase();
+      const bundle = require('fs').readFileSync(result.filePaths[0], 'utf8');
+      const r = await studentCrypto.restoreKey(dbHandle, keychain, bundle, passphrase);
+      if (!r.ok) return r;
+      await initStudentCrypto();
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
   });

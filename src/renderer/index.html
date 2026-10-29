@@ -941,6 +941,26 @@
         </div>
 
         <div class="settings-group">
+          <h3>Student Data Key</h3>
+          <p class="settings-hint">Student names and IDs are encrypted with a key stored in Windows Credential Manager. Save a recovery file somewhere safe (USB drive, cloud folder) — without it, a reinstall or new Windows profile cannot read your student data.</p>
+          <p class="settings-hint" id="student-key-status"></p>
+          <div class="settings-row">
+            <div>
+              <strong>Save Recovery File</strong>
+              <p>Protected by a passphrase you choose. Keep the passphrase separate from the file.</p>
+            </div>
+            <button class="btn-ghost small" id="btn-key-save-recovery">Save</button>
+          </div>
+          <div class="settings-row">
+            <div>
+              <strong>Restore From Recovery File</strong>
+              <p>Use when this computer has lost the key.</p>
+            </div>
+            <button class="btn-ghost small" id="btn-key-restore">Restore</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
           <h3>Portable Mode</h3>
           <p>Enable this before moving FacultyMind to a USB drive or another PC without Windows Credential Manager.</p>
           <label class="toggle-row">
