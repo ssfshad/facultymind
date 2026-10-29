@@ -445,8 +445,8 @@ function openChangePinModal() {
     const check = await window.api.auth.verifyPin(current);
     if (!check.ok) { showError(errEl, check.error || 'Current PIN is incorrect'); return; }
 
-    // Set new PIN
-    const result = await window.api.auth.setupPin(newPin);
+    // Set new PIN (main checks the current PIN again — BUG-A3)
+    const result = await window.api.auth.setupPin(newPin, current);
     if (!result.ok) { showError(errEl, result.error || 'Failed to change PIN'); return; }
 
     overlay.remove();

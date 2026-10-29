@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   // Auth
   auth: {
     isFirstLaunch:     ()       => ipcRenderer.invoke('auth:is-first-launch'),
-    setupPin:          (pin)    => ipcRenderer.invoke('auth:setup-pin', pin),
+    setupPin:          (pin, currentPin) => ipcRenderer.invoke('auth:setup-pin', pin, currentPin),
     verifyPin:         (pin)    => ipcRenderer.invoke('auth:verify-pin', pin),
     verifyActivePin:   (pin)    => ipcRenderer.invoke('auth:verify-active-pin', pin),
     session:           ()       => ipcRenderer.invoke('auth:session'),

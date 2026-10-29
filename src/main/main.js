@@ -448,10 +448,16 @@ function setupIpcHandlers() {
     catch (e) { appLog(`[AUTH] isFirstLaunch ERROR: ${e.message} — returning true`); return true; }
   });
 
-  ipcMain.handle('auth:setup-pin', async (_, pin) => {
+  // BUG-A3: a PIN can be created freely only on first launch; changing it
+  // needs the current PIN.
+  ipcMain.handle('auth:setup-pin', async (_, pin, currentPin) => {
     if (!dbHandle) return { ok: false, error: 'Database not available' };
     try {
       const first = auth.isFirstLaunch(dbHandle);
+      if (!first && !(currentPin && auth.verifyPin(dbHandle, String(currentPin)))) {
+        appLog('[AUTH] PIN change refused: current PIN missing or wrong');
+        return { ok: false, error: 'Current PIN is incorrect' };
+      }
       auth.setupPin(dbHandle, pin);
       appLog('[AUTH] PIN setup successful');
       // The person creating the first PIN is the owner: onboarding continues unlocked

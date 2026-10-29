@@ -155,11 +155,16 @@ describe('IPC: bugs', () => {
     h.src('modules/security/auth').endSession();   // leave it locked for the next test
   });
 
-  test('BUG-A3: PIN can be replaced without knowing the old PIN', { todo: 'BUG-A3 setup-pin always allowed' }, async () => {
-    const r = await h.invoke('auth:setup-pin', '1111'); // attacker / curious student at a locked laptop
-    const takeover = await h.invoke('auth:verify-pin', '1111');
-    await h.invoke('auth:setup-pin', '2468');           // restore
-    assert.equal(r.ok && takeover.ok, false, 'new PIN accepted without the old one');
+  test('BUG-A3: PIN cannot be replaced without the current PIN', async () => {
+    // attacker / curious student at a locked laptop
+    assert.deepEqual(await h.invoke('auth:setup-pin', '1111'), { ok: false, error: 'Current PIN is incorrect' });
+    assert.equal((await h.invoke('auth:setup-pin', '1111', '9999')).ok, false, 'wrong current PIN');
+    assert.equal((await h.invoke('auth:verify-pin', '1111')).ok, false, 'takeover PIN must not work');
+    // the owner can change it with the current PIN
+    assert.equal((await h.invoke('auth:setup-pin', '1357', '2468')).ok, true);
+    assert.equal((await h.invoke('auth:verify-pin', '1357')).ok, true);
+    assert.equal((await h.invoke('auth:setup-pin', '2468', '1357')).ok, true);   // restore
+    assert.equal((await h.invoke('auth:verify-pin', '2468')).ok, true);          // and leave unlocked
   });
 
   test('BUG-B5: db:export includes recent writes (WAL included)', async () => {
