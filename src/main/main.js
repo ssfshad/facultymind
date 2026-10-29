@@ -153,8 +153,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,            // BUG-S7: preload only uses contextBridge + ipcRenderer
       webviewTag: true,
+      devTools: !app.isPackaged, // DevTools only in dev, never in the installed app
     },
     icon: path.join(__dirname, '../../assets/icon.ico'),
     show: false,
@@ -252,10 +253,64 @@ function createWindow() {
     }
   });
 
-  if (process.argv.includes('--dev')) {
+  installNavigationGuards(mainWindow);
+
+  if (process.argv.includes('--dev') && !app.isPackaged) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 }
+
+// ─── BUG-S7: navigation + webview guards ──────────────────────────────────────
+// The main window only ever shows the local renderer. Webviews may only show
+// the DIU portals, with no preload, no Node and a sandbox. New windows are
+// never opened inside the app; https links go to the system browser.
+
+const WEBVIEW_HOSTS = ['teacherportal.diu.edu.bd', 'elearn.daffodilvarsity.edu.bd'];
+
+function isAllowedWebviewUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && WEBVIEW_HOSTS.some(h => u.hostname === h || u.hostname.endsWith(`.${h}`));
+  } catch (_) { return false; }
+}
+
+function openHttpsExternally({ url }) {
+  if (/^https:\/\//i.test(url || '')) require('electron').shell.openExternal(url);
+  return { action: 'deny' };
+}
+
+function installNavigationGuards(win) {
+  const indexUrl = require('url').pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url.split('#')[0] !== indexUrl) {
+      event.preventDefault();
+      appLog(`[GUARD] blocked main-window navigation to ${url}`);
+    }
+  });
+  win.webContents.setWindowOpenHandler(openHttpsExternally);
+  win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    delete webPreferences.preloadURL;
+    webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (app.isPackaged) webPreferences.devTools = false;
+    if (!isAllowedWebviewUrl(params.src)) {
+      event.preventDefault();
+      appLog(`[GUARD] blocked webview for ${params.src}`);
+    }
+  });
+}
+
+// Inside a portal webview: https only (SSO redirects are allowed), no popups
+app.on('web-contents-created', (_, contents) => {
+  if (contents.getType?.() !== 'webview') return;
+  contents.setWindowOpenHandler(openHttpsExternally);
+  contents.on('will-navigate', (event, url) => {
+    if (!/^https:\/\//i.test(url)) event.preventDefault();
+  });
+});
 
 // ─── App lifecycle ────────────────────────────────────────────────────────────
 

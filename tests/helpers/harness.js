@@ -46,6 +46,7 @@ class FakeWebContents {
   send(channel, payload) { sentToRenderer.push({ channel, payload }); }
   on(ev, fn) { this._events[ev] = fn; }
   openDevTools() {}
+  setWindowOpenHandler(fn) { this._windowOpenHandler = fn; }
   async printToPDF() { return Buffer.from('%PDF-fake'); }
 }
 
