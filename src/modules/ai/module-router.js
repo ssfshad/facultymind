@@ -176,9 +176,14 @@ async function handleVaultSave(intent, { db }) {
   if (password || /password|credential|login|pwd/i.test(raw)) type = 'password';
   else if (url) type = 'link';
 
-  const title = intent.entities?.title
-    || (url ? url.replace(/^https?:\/\//, '').slice(0, 60)
-    : (raw || password).slice(0, 60));
+  // BUG-V1: the title is stored in plain text — never build it from a secret.
+  // Credentials get a neutral title unless the user named one.
+  const host = url ? url.replace(/^https?:\/\//, '').slice(0, 60) : '';
+  let title = intent.entities?.title || host
+    || (type === 'password' ? `Saved password (${new Date().toISOString().slice(0, 10)})` : raw.slice(0, 60));
+  for (const secret of [password, username]) {
+    if (secret && title.includes(secret)) title = title.split(secret).join('••••');
+  }
 
   try {
     const sc = require('../security/student-crypto');

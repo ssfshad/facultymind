@@ -97,11 +97,16 @@ describe('module-router: bugs', () => {
     assert.equal(ai.getActiveModel(), 'ollama', r.text);
   });
 
-  test('BUG-V1: password-only vault save stores the password as the plaintext title', { todo: 'BUG-V1 password leaks into title' }, async () => {
+  test('BUG-V1: a saved password never appears in the plaintext title', async () => {
     const { db } = h.freshDb();
+    const last = () => db.prepare('SELECT * FROM vault_items ORDER BY id DESC LIMIT 1').get();
     await router.route({ intent: 'VAULT_SAVE', entities: { password: 'Hunter2-secret' } }, deps(db));
-    const row = db.prepare("SELECT title FROM vault_items ORDER BY id DESC LIMIT 1").get();
-    assert.ok(!row.title.includes('Hunter2-secret'), `title is "${row.title}"`);
+    assert.ok(!last().title.includes('Hunter2-secret'), `title is "${last().title}"`);
+    assert.match(last().title, /Saved password/);
+    assert.equal(h.src('modules/security/student-crypto').vaultDecrypt(last().password_enc), 'Hunter2-secret');
+    // secret also typed into the note text / an AI-proposed title
+    await router.route({ intent: 'VAULT_SAVE', entities: { content: 'my BLC password is Hunter3-x', password: 'Hunter3-x', title: 'BLC Hunter3-x' } }, deps(db));
+    assert.ok(!last().title.includes('Hunter3-x'), `title is "${last().title}"`);
   });
 
   test('BUG-V2: vault search ignores the user query when the classifier omits entities.query', { todo: 'BUG-V2 reads intent.raw instead of raw_query' }, async () => {
