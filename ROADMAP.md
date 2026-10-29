@@ -6,8 +6,9 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-1. **Day 2 security (in progress):** S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards; A3, V1; DevTools off in packaged builds; D1, D3.
-2. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Don't import it before then.
+1. **Day 3: hero flow works for any course, on Ollama:** `getApiKey` helper (B2, B3, B8; includes dropped-file routing never getting a key), X1 pdf-parse v2 fallback, multi-course ShadSync (B4, SH1, SH2), SC1.
+2. **Follow-ups from Day 2:** remove `'unsafe-inline'` from the CSP (convert 18 inline handlers); check pre-V1 vault titles for leaked passwords (real-data step, needs Shad's OK).
+3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Don't import it before then.
 
 ---
 
@@ -26,11 +27,11 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] S2 anonymise before any cloud-bound call (`603ead7`, + R1); hardening: fail closed, local-only policy for student-data paths (`0f30c72`)
 
 ### Day 2 — Oct 31: app security + data loss
-- [ ] S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards
-- [ ] A3 PIN replace without old PIN, V1 password in vault title
-- [ ] DevTools off in packaged builds
+- [x] S4 email XSS, S5 raw keys to renderer, S6 session not enforced in main, S7 navigation/webview guards
+- [x] A3 PIN replace without old PIN, V1 password in vault title
+- [x] DevTools off in packaged builds
 - [x] B5 WAL-unsafe export (done with S1)
-- [ ] D1 attendance wipe, D3 failed import closes DB
+- [x] D1 attendance wipe, D3 failed import closes DB
 
 ### Day 3 — Nov 1: hero flow works for any course, on Ollama
 - [ ] `getApiKey` helper (B2, B3, B8)
