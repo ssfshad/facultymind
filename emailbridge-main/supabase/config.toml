@@ -1,0 +1,25 @@
+project_id = "hamxfikxdnpcbwmtsrbf"
+
+[functions.gmail-webhook]
+verify_jwt = false
+
+[functions.gmail-watch]
+verify_jwt = false
+
+[functions.gmail-token-exchange]
+verify_jwt = false
+
+[functions.gmail-auth-url]
+verify_jwt = false
+
+[functions.ai-categorize]
+verify_jwt = false
+
+[functions.telegram-notify]
+verify_jwt = false
+
+[functions.telegram-bot]
+verify_jwt = false
+
+[functions.scheduled-digest]
+verify_jwt = false

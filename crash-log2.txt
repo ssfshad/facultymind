@@ -1,0 +1,18 @@
+
+> facultymind@1.0.0 dev
+> electron . --dev
+
+
+[db] Migrations complete
+[db] Migration 002 (Cortex) complete
+[db] Migration 003 (AI Identity + Knowledge Base) complete
+[db] Migration 004 (DIU Portal) complete
+[db] Migration 005 (CLO Knowledge Base) complete
+[db] Migration 006 (KB vector columns) complete
+[db] Opened: C:\Users\Anxiety\AppData\Roaming\facultymind\facultymind.db
+[ai-router] Active model: ollama
+[ai-router] OpenRouter sub-model: minimax/minimax-m2.5:free
+[ai-router] Ollama model: qwen2.5:3b-instruct
+[ai-router] Ollama detected at localhost:11434
+[main] Pre-warming Ollama model: qwen2.5:3b-instruct
+[embedding-engine] all-MiniLM-L6-v2 loaded
