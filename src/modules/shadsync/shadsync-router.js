@@ -38,11 +38,11 @@ async function handleNlQuery(db, userMessage, courseCode) {
   if (qType === 'attainment_summary') {
     if (f.co_code) {
       const co = attainment.co[f.co_code];
-      return co ? `${f.co_code} attainment is ${co.avg}% ${co.below_threshold ? '⚠️ BELOW THRESHOLD' : ''}` : `No data for ${f.co_code}`;
+      return co ? co.avg === null ? `No data for ${f.co_code}` : `${f.co_code} attainment is ${co.avg}% ${co.below_threshold ? '⚠️ BELOW THRESHOLD' : ''}` : `No data for ${f.co_code}`;
     }
     if (f.po_code) {
       const po = attainment.po[f.po_code];
-      return po ? `${f.po_code} attainment is ${po.avg}% ${po.below_threshold ? '⚠️ BELOW THRESHOLD' : ''}` : `No data for ${f.po_code}`;
+      return po ? po.avg === null ? `No data for ${f.po_code}` : `${f.po_code} attainment is ${po.avg}% ${po.below_threshold ? '⚠️ BELOW THRESHOLD' : ''}` : `No data for ${f.po_code}`;
     }
     // Default to CLO summary
     const cloLines = Object.entries(attainment.clo).map(([code, clo]) => {

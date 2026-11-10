@@ -16,8 +16,9 @@ function calculateCourseAttainment(db, courseId) {
     
     let totalMaxMarks = 0;
     for(const [asmnt, weight] of Object.entries(map)) {
-       totalMaxMarks += meta.max_marks[asmnt] * weight;
+       totalMaxMarks += (meta.max_marks[asmnt] || 0) * weight;
     }
+    if(!(totalMaxMarks > 0)) return; // CLO mapped to no scored assessment: no data
     
     let sumAttainments = 0;
     const belowList = [];
@@ -37,13 +38,15 @@ function calculateCourseAttainment(db, courseId) {
       }
     });
     
-    const avg = students.length > 0 ? (sumAttainments / students.length) : 0;
+    // Average over students who have a marks row (SH2: enrolled-but-ungraded students don't count)
+    const graded = marks.length;
+    const avg = graded > 0 ? (sumAttainments / graded) : 0;
     belowList.sort((a,b) => a.pct - b.pct); // Lowest marks first
     
     cloAttainment[clo.code] = {
       avg: Number(avg.toFixed(1)),
       below_count: belowList.length,
-      below_threshold: (belowList.length / students.length) > 0.4, // Failed if >40% students are below 60%
+      below_threshold: graded > 0 && (belowList.length / graded) > 0.4, // Failed if >40% students are below 60%
       students_below: belowList
     };
   });
@@ -62,10 +65,11 @@ function calculateCourseAttainment(db, courseId) {
        }
     });
     
-    const avg = totalWeight > 0 ? (coSum / totalWeight) : 0;
+    // No mapped CLO with data → null ("no data"), never a fake 0%
+    const avg = totalWeight > 0 ? (coSum / totalWeight) : null;
     coAttainment[co.code] = {
-      avg: Number(avg.toFixed(1)),
-      below_threshold: avg < threshold
+      avg: avg === null ? null : Number(avg.toFixed(1)),
+      below_threshold: avg !== null && avg < threshold
     };
   });
   
@@ -79,16 +83,16 @@ function calculateCourseAttainment(db, courseId) {
     let totalWeight = 0;
     mappings.forEach(m => {
        const coCode = cos.find(c => c.id === m.co_id)?.code;
-       if(coCode && coAttainment[coCode]) {
+       if(coCode && coAttainment[coCode] && coAttainment[coCode].avg !== null) {
           poSum += coAttainment[coCode].avg * m.weight;
           totalWeight += m.weight;
        }
     });
     
-    const avg = totalWeight > 0 ? (poSum / totalWeight) : 0;
+    const avg = totalWeight > 0 ? (poSum / totalWeight) : null;
     poAttainment[po.code] = {
-      avg: Number(avg.toFixed(1)),
-      below_threshold: avg < threshold
+      avg: avg === null ? null : Number(avg.toFixed(1)),
+      below_threshold: avg !== null && avg < threshold
     };
   });
 

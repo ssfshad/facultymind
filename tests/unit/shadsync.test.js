@@ -48,7 +48,7 @@ describe('ShadSync attainment (seeded ICE301 demo data)', () => {
 });
 
 describe('ShadSync bugs', () => {
-  test('BUG-B4: every course uses ICE301 assessment metadata', { todo: 'BUG-B4 hard-coded ice301_assessment_meta' }, () => {
+  test('BUG-B4: every course uses ICE301 assessment metadata', () => {
     const { db } = h.freshDb();
     const c = db.prepare("INSERT INTO courses (code, name) VALUES ('CSE999','Other')").run().lastInsertRowid;
     db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('cse999_assessment_meta', ?)")
@@ -57,7 +57,7 @@ describe('ShadSync bugs', () => {
     assert.equal(data.meta.threshold, 50, 'course-specific metadata should be used');
   });
 
-  test('BUG-SH1: course with no data reports PO attainment as 0% instead of "no data"', { todo: 'BUG-SH1' }, () => {
+  test('BUG-SH1: course with no data reports PO attainment as 0% instead of "no data"', () => {
     const { db } = h.freshDb();
     const c = db.prepare("INSERT INTO courses (code, name) VALUES ('EMPTY1','Empty')").run().lastInsertRowid;
     const r = engine.calculateCourseAttainment(db, c);
@@ -66,7 +66,7 @@ describe('ShadSync bugs', () => {
     }
   });
 
-  test('BUG-SH2: one student missing a marks row drags every CLO average down', { todo: 'BUG-SH2 divides by students.length' }, () => {
+  test('BUG-SH2: one student missing a marks row drags every CLO average down', () => {
     const { db } = h.freshDb();
     const cid = ice301(db);
     const before = engine.calculateCourseAttainment(db, cid).clo.CLO1.avg;

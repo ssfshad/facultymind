@@ -1,9 +1,15 @@
 const studentCrypto = require('../security/student-crypto');
 
 function getCourseData(db, courseId) {
-  const metaSetting = db.prepare("SELECT value FROM settings WHERE key='ice301_assessment_meta'").get();
-  if(!metaSetting) throw new Error("Course assessment definition not found");
-  const assessmentMeta = JSON.parse(metaSetting.value);
+  // Assessment definition is stored per course: settings key "<code lower-case>_assessment_meta"
+  const course = db.prepare("SELECT code FROM courses WHERE id=?").get(courseId);
+  const metaSetting = course
+    ? db.prepare("SELECT value FROM settings WHERE key=?").get(`${String(course.code).toLowerCase()}_assessment_meta`)
+    : null;
+  // A course with no assessment definition yet has no CLO mapping: report "no data", don't borrow another course's
+  const assessmentMeta = metaSetting
+    ? JSON.parse(metaSetting.value)
+    : { threshold: 60, max_marks: {}, clo_map: {} };
   
   const clos = db.prepare("SELECT * FROM clos WHERE course_id=?").all(courseId);
   const cos = db.prepare("SELECT * FROM cos WHERE course_id=?").all(courseId);

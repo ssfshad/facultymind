@@ -125,7 +125,7 @@ const ShadSyncModule = (() => {
       const colorClass = co.below_threshold ? 'danger' : 'success';
       return `<div class="co-po-row">
          <span class="co-label">${code}</span>
-         <span class="co-value" style="color:var(--${colorClass})">${co.avg}%</span>
+         <span class="co-value" style="color:var(--${colorClass})">${co.avg === null ? 'no data' : co.avg + '%'}</span>
       </div>`;
     }).join('');
     document.getElementById('shadsync-co-list').innerHTML = coHtml;
@@ -135,7 +135,7 @@ const ShadSyncModule = (() => {
       const colorClass = po.below_threshold ? 'danger' : 'success';
       return `<div class="co-po-row">
          <span class="co-label">${code}</span>
-         <span class="co-value" style="color:var(--${colorClass})">${po.avg}%</span>
+         <span class="co-value" style="color:var(--${colorClass})">${po.avg === null ? 'no data' : po.avg + '%'}</span>
       </div>`;
     }).join('');
     document.getElementById('shadsync-po-list').innerHTML = poHtml;
