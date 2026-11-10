@@ -86,7 +86,7 @@ Week 3: Design of RC and RLC filters with frequency response`;
     assert.deepEqual(cos.map(c => c.code), ['CO1', 'CO2']);
   });
 
-  test('BUG-X1: without converter.exe (installed app), text PDFs skip pdf-parse and go to OCR', { todo: 'BUG-X1 pdf-parse v2 API' }, async () => {
+  test('BUG-X1: without converter.exe (installed app), text PDFs skip pdf-parse and go to OCR', async () => {
     const fs = require('fs'), path = require('path');
     const stub = (rel, exports) => { const p = require.resolve(path.join(h.ROOT, rel)); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
     stub('src/modules/blooms/markitdown-extractor', { isAvailable: () => false, extractWithMarkItDown: async () => { throw new Error('absent'); } });

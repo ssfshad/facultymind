@@ -788,9 +788,7 @@ async function smartClassifyDocument(buffer, mimeType, fileName, db, keychainCon
   let text = '';
   try {
     if (mimeType === 'application/pdf') {
-      const pdfParse = require('pdf-parse');
-      const data = await pdfParse(buffer);
-      text = data.text;
+      text = await require('../../utils/pdf-text').extractPdfText(buffer);
     } else if (mimeType.includes('wordprocessingml') || fileName.endsWith('.docx')) {
       const mammoth = require('mammoth');
       const result = await mammoth.extractRawText({ buffer: buffer });

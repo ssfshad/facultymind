@@ -10,7 +10,7 @@
 
 'use strict';
 
-const pdfParse  = require('pdf-parse');
+const { extractPdfText } = require('../../utils/pdf-text');
 const mammoth   = require('mammoth');
 const modelRouter = require('../ai/model-router');
 const prompts   = require('../../prompts/templates/blooms-mapping');
@@ -71,10 +71,10 @@ async function extractText(buffer, mimeType, onProgress) {
   if (isPdf) {
     let text = '';
     try {
-      const data = await pdfParse(buffer);
-      text = data.text || '';
-    } catch (_) {
+      text = await extractPdfText(buffer);
+    } catch (e) {
       // pdf-parse failed entirely — fall through to OCR
+      console.warn('[blooms-engine] pdf-parse failed, falling back to OCR:', e.message);
     }
 
     if (text.replace(/\s+/g, '').length >= 100) {
