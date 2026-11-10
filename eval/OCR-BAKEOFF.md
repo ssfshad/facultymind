@@ -28,3 +28,18 @@ Findings
 - Gutenye/PP-OCRv4 reads the small CLO/Bloom tags best (93.6%) but is weaker on labels.
 - Tesseract preprocessing (grayscale/normalise/upscale) did not help.
 - Targets (QUALITY.md: splitting ≥ 98%) are far away on photos; digital PDF/DOCX input is a separate, easier path.
+
+## Hybrid experiment (20 photos: every 2nd of the 50)
+Pipeline: auto-rotate (try 0/90/180/270 with Windows OCR, keep the most English-looking) -> Windows OCR
+rows for text and labels -> PaddleOCR v4 only for CLO/CO/PO/Bloom tags, merged onto the nearest row by vertical position.
+
+| Setup (20 photos) | Label F1 | Tag recall | Tag precision | Split F1 |
+|---|---|---|---|---|
+| Windows OCR rows + rotation fix | 72.5 | 44.9 | 100 | 49.6 |
+| **Hybrid (above + PaddleOCR v4 tags)** | 72.5 | **91.3** | 94.0 | 49.3 |
+| PaddleOCR v6 small alone | 71.1 | 74.6 | 100 | 48.6 |
+| Tesseract (app today) | 65.2 | 58.0 | 98.8 | 36.4 |
+
+- The hybrid fixes tags (45% -> 91%) and the one rotated photo, but labels and splitting do not improve.
+- The remaining split errors are partly the splitter: zero-padded numbers (`01.` -> `Q01`) and a line-by-line
+  fallback when no question marker is found (continuation pages, paragraph questions).

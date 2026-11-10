@@ -15,6 +15,9 @@ const DIR = path.join(ROOT, 'eval/data/private/ocr-bakeoff');
 const { splitQuestions } = require(path.join(ROOT, 'src/modules/blooms/clo-mapper-fast'));
 
 const gold = fs.readFileSync(path.join(DIR, 'gold.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(g => !g.skip);
+const onlyFile = process.env.ONLY;
+const only = onlyFile ? new Set(JSON.parse(fs.readFileSync(onlyFile, 'utf8'))) : null;
+if (only) for (let i = gold.length - 1; i >= 0; i--) if (!only.has(gold[i].file)) gold.splice(i, 1);
 const engines = fs.readdirSync(path.join(DIR, 'out')).filter(e => fs.statSync(path.join(DIR, 'out', e)).isDirectory()).sort();
 
 // ── label extraction ────────────────────────────────────────────────────────
