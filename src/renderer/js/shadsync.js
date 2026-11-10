@@ -48,6 +48,12 @@ const ShadSyncModule = (() => {
     
     // BAETE Export
     document.getElementById('btn-shadsync-report')?.addEventListener('click', exportBaete);
+
+    // Marks sheet import
+    document.getElementById('btn-shadsync-import')?.addEventListener('click', () => document.getElementById('ss-import-file')?.click());
+    document.getElementById('ss-import-file')?.addEventListener('change', onImportFileChosen);
+    document.getElementById('btn-ss-import-cancel')?.addEventListener('click', closeImport);
+    document.getElementById('btn-ss-import-confirm')?.addEventListener('click', confirmImport);
   }
 
   async function loadCourses() {
@@ -56,14 +62,17 @@ const ShadSyncModule = (() => {
     if(res.ok) {
        const uniqueCourses = [];
        const seen = new Set();
-       res.data.forEach(cls => {
-         if (cls.course_id && !seen.has(cls.course_id)) {
-           seen.add(cls.course_id);
-           uniqueCourses.push({ id: (cls.course_code || '').toUpperCase() });
-         }
-       });
+       const add = (code) => {
+         const id = String(code || '').toUpperCase();
+         if (id && !seen.has(id)) { seen.add(id); uniqueCourses.push({ id }); }
+       };
+       res.data.forEach(cls => { if (cls.course_id) add(cls.course_code); });
+       try {
+         const all = await window.api.diu.courses();
+         if (all && all.ok) all.courses.forEach(c => add(c.code));
+       } catch (_) {}
        courseSel.innerHTML = uniqueCourses.length 
-         ? uniqueCourses.map(c => `<option value="${c.id}">${c.id}</option>`).join('')
+         ? uniqueCourses.map(c => `<option value="${esc(c.id)}">${esc(c.id)}</option>`).join('')
          : '<option value="">No courses available</option>';
        
        // Force ICE301 if it's there
@@ -111,7 +120,8 @@ const ShadSyncModule = (() => {
         </div>
       `;
     }).join('');
-    document.getElementById('shadsync-clo-list').innerHTML = cloHtml;
+    document.getElementById('shadsync-clo-list').innerHTML = cloHtml ||
+      '<div style="color:var(--text-secondary);font-size:13px">No CLOs for this course. Its marks sheet maps assessments to COs directly; see CO &amp; PO attainment.</div>';
 
     // Animate progress bars on mount
     requestAnimationFrame(() => {
@@ -141,16 +151,20 @@ const ShadSyncModule = (() => {
     document.getElementById('shadsync-po-list').innerHTML = poHtml;
     
     // At-Risk
-    const atRiskHtml = Object.entries(data.clo).map(([code, clo]) => {
-       if(!clo.below_threshold) return '';
-       const topFail = clo.students_below.slice(0, 5).map(s => `${s.name} (${s.pct}%)`).join(', ');
+    const riskRow = (code, o) => {
+       const topFail = o.students_below.slice(0, 5).map(s => `${esc(s.name)} (${s.pct}%)`).join(', ');
        return `
          <div class="at-risk-row">
-            <strong>${code} (${clo.avg}%)</strong> — ${clo.below_count} students critically below threshold.
+            <strong>${esc(code)} (${o.avg}%)</strong> — ${o.below_count} students critically below threshold.
             <span class="at-risk-detail">${topFail}</span>
          </div>
        `;
-    }).filter(x => x).join('') || '<div class="at-risk-empty"><span class="at-risk-check">✓</span> No CLOs broadly failing standard thresholds.</div>';
+    };
+    const atRiskHtml = [
+      ...Object.entries(data.clo).filter(([, clo]) => clo.below_threshold).map(([code, clo]) => riskRow(code, clo)),
+      // COs computed straight from a marks sheet carry their own below-threshold lists
+      ...Object.entries(data.co).filter(([, co]) => co.below_threshold && co.students_below && co.students_below.length).map(([code, co]) => riskRow(code, co)),
+    ].join('') || '<div class="at-risk-empty"><span class="at-risk-check">✓</span> No CLOs broadly failing standard thresholds.</div>';
     
     document.getElementById('shadsync-at-risk').innerHTML = atRiskHtml;
   }
@@ -324,6 +338,134 @@ const ShadSyncModule = (() => {
     
     if(res.ok) alert('✅ Exported successfully to: ' + res.path);
     else alert('Error exporting PDF: ' + res.error);
+  }
+
+  // ── Marks sheet import ──────────────────────────────────────────
+  // Flow: choose file -> dry run (counts + column definitions, no student data) -> confirm -> import.
+  // Everything from the sheet is untrusted text: it is only ever inserted with textContent.
+
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function el(tag, text, style) {
+    const n = document.createElement(tag);
+    if (text != null) n.textContent = text;
+    if (style) n.style.cssText = style;
+    return n;
+  }
+
+  let pendingImport = null; // { data: Uint8Array, fileName, code }
+
+  function closeImport() {
+    document.getElementById('modal-shadsync-import')?.classList.add('hidden');
+    pendingImport = null;
+  }
+
+  function showImportMessage(text, isError) {
+    const body = document.getElementById('ss-import-body');
+    body.replaceChildren(el('p', text, isError ? 'color:var(--danger)' : 'color:var(--text-secondary)'));
+    const confirm = document.getElementById('btn-ss-import-confirm');
+    confirm.disabled = true;
+    confirm.classList.add('hidden'); // messages and results have nothing left to confirm
+    document.getElementById('btn-ss-import-cancel').textContent = 'Close';
+  }
+
+  async function onImportFileChosen(e) {
+    const input = e.target;
+    const file = input.files && input.files[0];
+    input.value = ''; // allow choosing the same file again
+    if (!file) return;
+    const modal = document.getElementById('modal-shadsync-import');
+    modal.classList.remove('hidden');
+    document.getElementById('btn-ss-import-cancel').textContent = 'Cancel';
+    if (!/\.(xls|xlsx)$/i.test(file.name)) return showImportMessage('Choose an .xls or .xlsx marks sheet.', true);
+    if (file.size > 20 * 1024 * 1024) return showImportMessage('That file is larger than 20 MB.', true);
+    showImportMessage('Reading the sheet…');
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      pendingImport = { data, fileName: file.name, code: null };
+      const res = await window.api.shadsync.importMarksSheet({ data, fileName: file.name, dryRun: true });
+      if (!res.ok) { pendingImport = null; return showImportMessage(res.error || 'Could not read that sheet.', true); }
+      renderImportPreview(res.preview);
+    } catch (err) {
+      pendingImport = null;
+      showImportMessage('Could not read that file: ' + err.message, true);
+    }
+  }
+
+  function renderImportPreview(p) {
+    const body = document.getElementById('ss-import-body');
+    document.getElementById('btn-ss-import-cancel').textContent = 'Cancel';
+    const code = p.course.code;
+    const parts = [
+      el('h4', `${p.course.name || 'Course'}${code ? ' (' + code + ')' : ''}`, 'margin:0 0 4px'),
+      el('div', [p.course.section && 'Section ' + p.course.section, p.course.term, `${p.students} students`, `${p.columns.length} assessment columns`, `${p.totalMax} marks in total`]
+        .filter(Boolean).join(' · '), 'color:var(--text-secondary);font-size:13px'),
+    ];
+
+    if (!code) {
+      const row = el('div', null, 'margin-top:10px');
+      row.append(el('label', 'The sheet does not name the course. Course code: ', 'font-size:13px'));
+      const input = document.createElement('input');
+      input.type = 'text'; input.id = 'ss-import-code'; input.placeholder = 'e.g. ICE415'; input.style.cssText = 'width:140px';
+      input.addEventListener('input', () => { document.getElementById('btn-ss-import-confirm').disabled = !input.value.trim(); });
+      row.append(input);
+      parts.push(row);
+    } else {
+      parts.push(el('div', p.existing
+        ? `${code} already exists with ${p.existing.students} students. Importing replaces its assessment marks; students are matched by student ID, nobody is duplicated.`
+        : `A new course ${code} will be created.`,
+        'margin-top:10px;font-size:13px'));
+    }
+
+    const table = el('table', null, 'width:100%;border-collapse:collapse;margin-top:12px;font-size:13px');
+    const head = el('tr');
+    ['Column', 'Max', 'CO', 'PO'].forEach(h => head.append(el('th', h, 'text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)')));
+    table.append(head);
+    p.columns.forEach(c => {
+      const tr = el('tr');
+      [c.key, String(c.max), c.co.join(', ') || '–', c.po.join(', ') || '–'].forEach(t => tr.append(el('td', t, 'padding:3px 8px;border-bottom:1px solid var(--border-light)')));
+      table.append(tr);
+    });
+    parts.push(table);
+
+    if (p.blanks) parts.push(el('div', `${p.blanks} blank cell${p.blanks === 1 ? '' : 's'} will be kept as "not graded" (not zero).`, 'margin-top:10px;font-size:13px;color:var(--text-secondary)'));
+    if (p.warnings && p.warnings.length) {
+      const w = el('div', null, 'margin-top:10px;font-size:13px;color:var(--warning)');
+      w.append(el('strong', `${p.warnings.length} warning${p.warnings.length > 1 ? 's' : ''}:`));
+      p.warnings.slice(0, 5).forEach(t => w.append(el('div', '• ' + t)));
+      if (p.warnings.length > 5) w.append(el('div', `…and ${p.warnings.length - 5} more`));
+      parts.push(w);
+    }
+    parts.push(el('div', 'Names and student IDs are encrypted when saved. This preview shows no student data.', 'margin-top:12px;font-size:12px;color:var(--text-secondary)'));
+
+    body.replaceChildren(...parts);
+    pendingImport.code = code;
+    const confirm = document.getElementById('btn-ss-import-confirm');
+    confirm.textContent = 'Import';
+    confirm.classList.remove('hidden');
+    confirm.disabled = !code; // with no code in the sheet the teacher must type one first
+  }
+
+  async function confirmImport() {
+    if (!pendingImport) return;
+    const confirm = document.getElementById('btn-ss-import-confirm');
+    const codeInput = document.getElementById('ss-import-code');
+    const courseCode = (codeInput ? codeInput.value : pendingImport.code || '').trim();
+    if (!courseCode) return;
+    confirm.disabled = true;
+    confirm.textContent = 'Importing…';
+    const res = await window.api.shadsync.importMarksSheet({ data: pendingImport.data, fileName: pendingImport.fileName, courseCode });
+    confirm.textContent = 'Import';
+    if (!res.ok) return showImportMessage(res.error || 'The import failed. Nothing was changed.', true);
+    const r = res.result;
+    pendingImport = null;
+    showImportMessage(`Imported ${r.courseCode}: ${r.students.total} students (${r.students.created} new, ${r.students.matched} matched), ${r.columns} columns, ${r.marksWritten} marks.${r.blanks ? ' ' + r.blanks + ' blank cell' + (r.blanks === 1 ? '' : 's') + ' kept as not graded.' : ''}`, false);
+    await loadCourses();
+    const opt = [...courseSel.options].find(o => o.value.toUpperCase() === String(r.courseCode).toUpperCase());
+    if (opt) courseSel.value = opt.value;
+    if (courseSel.value) loadAttainment(courseSel.value);
   }
 
   window.ShadSyncModule = { init, renderDataForm };

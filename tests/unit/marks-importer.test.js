@@ -123,6 +123,14 @@ describe('marks sheet: import into the database', () => {
     assert.equal(db.prepare('SELECT COUNT(*) n FROM courses').get().n, before);
   });
 
+  test('a course code typed by the teacher is normalised, and markup is refused', () => {
+    const { db } = h.freshDb();
+    const parsed = importer.parseMarksSheet(sheet());
+    assert.throws(() => importer.importMarksSheet(db, parsed, { courseCode: '<img src=x onerror=alert(1)>' }), /does not look like a course code/);
+    const r = importer.importMarksSheet(db, parsed, { courseCode: 'tst 415' });
+    assert.equal(r.courseCode, 'TST415');
+  });
+
   test('a failed import writes nothing (one transaction)', () => {
     const { db } = h.freshDb();
     const parsed = importer.parseMarksSheet(sheet());

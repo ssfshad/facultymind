@@ -878,7 +878,16 @@ function setupIpcHandlers() {
       if (buf.length > 20 * 1024 * 1024) return { ok: false, error: 'The file is larger than 20 MB.' };
       const importer = require('../modules/shadsync/marks-importer');
       const parsed = importer.parseMarksSheet(buf);
-      if (dryRun) return { ok: true, preview: importer.previewMarksSheet(parsed) };
+      if (dryRun) {
+        const preview = importer.previewMarksSheet(parsed);
+        const code = String(courseCode || parsed.course.code || '').trim();
+        const existing = code ? resolveCourse(code) : null;
+        preview.existing = existing ? {
+          students: dbHandle.prepare('SELECT COUNT(*) n FROM students WHERE course_id=?').get(existing.id).n,
+          columns: dbHandle.prepare('SELECT COUNT(*) n FROM assessment_columns WHERE course_id=?').get(existing.id).n,
+        } : null;
+        return { ok: true, preview };
+      }
       return { ok: true, result: importer.importMarksSheet(dbHandle, parsed, { courseCode }) };
     } catch (e) {
       return { ok: false, error: e.message };

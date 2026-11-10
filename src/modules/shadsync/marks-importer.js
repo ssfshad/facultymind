@@ -148,8 +148,12 @@ function previewMarksSheet(parsed) {
  * the existing student rows (matched by real student ID), so tokens stay stable.
  */
 function importMarksSheet(db, parsed, { courseCode } = {}) {
-  const code = String(courseCode || parsed.course.code || '').trim();
-  if (!code) throw new Error('The course code is not in the sheet. Tell me which course this is.');
+  // normalise "ICE 415" / "ice-415" -> ICE415; refuse anything that is not a plain course code
+  // (the code is shown in the UI and typed by the teacher when the sheet does not name the course)
+  const raw = String(courseCode || parsed.course.code || '').trim();
+  if (!raw) throw new Error('The course code is not in the sheet. Tell me which course this is.');
+  const code = raw.replace(/[\s-]+/g, '').toUpperCase();
+  if (!/^[A-Z]{2,}\d+[A-Z]?$/.test(code)) throw new Error(`"${raw.slice(0, 30)}" does not look like a course code (e.g. ICE415).`);
   if (!studentCrypto.isReady()) throw new Error('Student data key is not loaded — marks cannot be imported.');
 
   const run = db.transaction(() => {

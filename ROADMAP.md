@@ -39,7 +39,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] Multi-course ShadSync (B4, SH1, SH2), SC1
 
 ### Day 4 — Nov 2: eval suite (`npm run eval`)
-- [~] Deterministic parts first. `npm run eval` (`eval/`, frozen 70/30 split, `eval/REPORT.md`): ShadSync math PASS 100% (63 checks); **marks-sheet import PASS 100% cell-exact (858 cells; new flexible `assessment_columns`/`assessment_marks` tables, migration 007, `marks-importer.js`, IPC `shadsync:import-marks-sheet` with dry run)**; question extraction PASS 99.2% on synthetic papers (real phone photos: best 64% end-to-end, see `eval/OCR-BAKEOFF.md`). Intent router: needs a 100-command set and Ollama.
+- [~] Deterministic parts first. `npm run eval` (`eval/`, frozen 70/30 split, `eval/REPORT.md`): ShadSync math PASS 100% (63 checks); **marks-sheet import PASS 100% cell-exact (858 cells; new flexible `assessment_columns`/`assessment_marks` tables, migration 007, `marks-importer.js`, IPC `shadsync:import-marks-sheet` with dry run)**; question extraction PASS 99.2% on synthetic papers (real phone photos: best 64% end-to-end, see `eval/OCR-BAKEOFF.md`). Intent router: needs a 100-command set and Ollama. **ShadSync screen now has an "Import marks sheet" button** (file picker -> counts-only preview -> confirm -> result; imported courses appear in the dropdown whether or not they are scheduled; CO-only courses show CO/PO and an at-risk list). Driven and checked in the running app on a throwaway profile.
 - [ ] Bloom's/CLO harness (confidence, dev/test split, ambiguity)
 - [ ] Fix failing mapper tests (ice2345, clo-mapper-fast Q3a); all test scripts exit non-zero on failure
 

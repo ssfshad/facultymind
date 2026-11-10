@@ -125,6 +125,7 @@ describe('IPC: marks sheet import', () => {
     const r = await h.invoke('shadsync:import-marks-sheet', { data, fileName: 'sheet.xlsx', dryRun: true });
     assert.equal(r.ok, true, r.error);
     assert.equal(r.preview.students, 2);
+    assert.equal(r.preview.existing, null, 'course does not exist yet');
     assert.ok(!JSON.stringify(r).includes('Ipc Student'), 'preview must not contain student names');
     assert.equal((await h.invoke('diu:courses')).courses.length, before);
   });
@@ -137,6 +138,12 @@ describe('IPC: marks sheet import', () => {
     const a = await h.invoke('shadsync:attainment', 'IPC501');
     assert.equal(a.ok, true, a.error);
     assert.equal(a.data.co.CO1.avg, 70); // (100 + 40) / 2
+  });
+
+  test('a second dry run says the course already exists (counts only)', async () => {
+    const r = await h.invoke('shadsync:import-marks-sheet', { data, fileName: 'sheet.xlsx', dryRun: true });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.preview.existing, { students: 2, columns: 1 });
   });
 
   test('wrong file types are refused', async () => {

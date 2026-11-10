@@ -330,6 +330,8 @@
             <select id="shadsync-course-sel" class="course-select"></select>
             <button class="btn-primary" id="btn-shadsync-refresh">Refresh Data</button>
             <button class="btn-secondary" id="btn-shadsync-manage" onclick="document.getElementById('modal-shadsync-data').classList.remove('hidden'); if(window.ShadSyncModule && window.ShadSyncModule.renderDataForm) window.ShadSyncModule.renderDataForm()">Manage Data</button>
+            <button class="btn-secondary" id="btn-shadsync-import" title="Import a marks sheet (.xls / .xlsx)">Import marks sheet</button>
+            <input type="file" id="ss-import-file" accept=".xls,.xlsx" style="display:none" />
             <button class="btn-secondary" id="btn-shadsync-report">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Export BAETE
@@ -372,6 +374,18 @@
               At-Risk Students
             </h3>
             <div id="shadsync-at-risk"></div>
+          </div>
+        </div>
+
+        <!-- Import marks sheet modal -->
+        <div id="modal-shadsync-import" class="modal hidden">
+          <div class="modal-card" style="width:600px;max-width:92vw">
+            <h3>Import marks sheet</h3>
+            <div id="ss-import-body" style="max-height:60vh;overflow:auto;margin-top:8px"></div>
+            <div class="modal-actions" style="margin-top:16px">
+              <button class="btn-ghost" id="btn-ss-import-cancel">Cancel</button>
+              <button class="btn-primary" id="btn-ss-import-confirm" disabled>Import</button>
+            </div>
           </div>
         </div>
 
