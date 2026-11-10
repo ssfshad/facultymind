@@ -1,0 +1,49 @@
+{
+  "question-split": {
+    "seed": 20261029,
+    "dev": [
+      "paper-02",
+      "paper-03",
+      "paper-04",
+      "paper-05",
+      "paper-06",
+      "paper-08",
+      "paper-09",
+      "paper-12",
+      "paper-13",
+      "paper-14",
+      "paper-15",
+      "paper-17",
+      "paper-20",
+      "paper-24",
+      "paper-25",
+      "paper-26",
+      "paper-27",
+      "paper-28",
+      "paper-29",
+      "paper-30",
+      "paper-31",
+      "paper-32",
+      "paper-34",
+      "paper-36",
+      "paper-37",
+      "paper-38",
+      "paper-39",
+      "paper-40"
+    ],
+    "test": [
+      "paper-01",
+      "paper-07",
+      "paper-10",
+      "paper-11",
+      "paper-16",
+      "paper-18",
+      "paper-19",
+      "paper-21",
+      "paper-22",
+      "paper-23",
+      "paper-33",
+      "paper-35"
+    ]
+  }
+}

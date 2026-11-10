@@ -12,7 +12,8 @@
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
     "test": "node tests/run.js",
-    "bench": "node bench/run.js"
+    "bench": "node bench/run.js",
+    "eval": "node eval/run.js"
   },
   "keywords": [],
   "dependencies": {

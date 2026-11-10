@@ -1,0 +1,1414 @@
+[
+ {
+  "id": "paper-01",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQuestion 1. Implement a stack using an array and show push and pop operations. [CLO4]\n\n\n\nQuestion 2.\n\n(a) Apply Kirchhoff voltage law to find the loop current in the given circuit. [CLO1]\n\n(b) Discuss the advantages of normalization in relational database design. [CLO1]\n\n(c) Compare series and parallel resonant circuits in terms of bandwidth. [CLO1]\n\n\n\nQuestion 3. Design a class hierarchy for a library management system and justify your choices. [CLO2]\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3",
+    "stem": "Design a class hierarchy for a"
+   }
+  ]
+ },
+ {
+  "id": "paper-02",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\nQuestion 1.\na) Define encapsulation and explain why it matters in object oriented design. (CLO1)\nb) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. (CLO4)\n\nQuestion 2. Summarize the main differences between TCP and UDP. (CLO4)\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q2",
+    "stem": "Summarize the main differences"
+   }
+  ]
+ },
+ {
+  "id": "paper-03",
+  "text": "Department of ICE\nClass Test 2\nTime: 30 minutes   Marks: 20\n\nQ1. Answer the following.\n(a) Differentiate between compile time and run time polymorphism. CLO4\n(b) Summarize the main differences between TCP and UDP. CLO4\n(c) Differentiate between compile time and run time polymorphism. CLO4\n\nQ2.\n(a) Justify the use of design patterns in large software systems. CLO4\n(b) Discuss the advantages of normalization in relational database design. CLO4\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Discuss the advantages of norm"
+   }
+  ]
+ },
+ {
+  "id": "paper-04",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n1. Construct an ER diagram for a university registration system. [7 Marks]\n\n2. Answer the following.\na) Analyze the time complexity of merge sort and state the recurrence relation. [9 Marks]\nb) Define encapsulation and explain why it matters in object oriented design. [7 Marks]\nc) Summarize the main differences between TCP and UDP. [2 Marks]\n\n3.\na) Analyze the time complexity of merge sort and state the recurrence relation. [2 Marks]\nb) List the four pillars of object oriented programming. [8 Marks]\nc) State Ohm law and write its mathematical form. [10 Marks]\n\n4. Draw the state diagram of a finite automaton that accepts binary strings ending in 01. [6 Marks]\n\n5.\na) Design a class hierarchy for a library management system and justify your choices. [8 Marks]\nb) Explain the difference between an abstract class and an interface with examples. [5 Marks]\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q4",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Explain the difference between"
+   }
+  ]
+ },
+ {
+  "id": "paper-05",
+  "text": "Daffodil International University\nDepartment of Computer Science and Engineering\nFinal Examination, Spring 2026\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\nQuestion 1. Analyze the time complexity of merge sort and state the recurrence relation. [2] CLO1\n\nQuestion 2.\na) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [3] CLO2\nb) Compare series and parallel resonant circuits in terms of bandwidth. [4] CLO1\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Compare series and parallel re"
+   }
+  ]
+ },
+ {
+  "id": "paper-06",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\nQ1:\na) Write a Java program to reverse a string without using built-in functions. (6 marks) CLO2\nb) Analyze the time complexity of merge sort and state the recurrence relation. (2 marks) CLO4\nc) Summarize the main differences between TCP and UDP. (3 marks) CLO3\n\nQ2:\na) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. (3 marks) CLO3\nb) Design a class hierarchy for a library management system and justify your choices. (8 marks) CLO4\n\nQ3: Summarize the main differences between TCP and UDP. (3 marks) CLO1\n\nQ4: Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. (9 marks) CLO1\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q3",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q4",
+    "stem": "Evaluate the suitability of a "
+   }
+  ]
+ },
+ {
+  "id": "paper-07",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQ.1 Justify the use of design patterns in large software systems. [4] (CLO4)\n\n\n\nQ.2\n\n(a) Apply Kirchhoff voltage law to find the loop current in the given circuit. [4] (CLO3)\n\n(b) Discuss the advantages of normalization in relational database design. [7] (CLO1)\n\n(c) Apply Kirchhoff voltage law to find the loop current in the given circuit. [7] (CLO3)\n\n\n\nQ.3 Compare series and parallel resonant circuits in terms of bandwidth. [6] (CLO4)\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q3",
+    "stem": "Compare series and parallel re"
+   }
+  ]
+ },
+ {
+  "id": "paper-08",
+  "text": "Daffodil International University\nDepartment of Computer Science and Engineering\nFinal Examination, Spring 2026\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\n1) Implement a stack using an array and show push and pop operations. [CLO1]\n\n2) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [CLO2]\n\n3) Compare series and parallel resonant circuits in terms of bandwidth. [CLO3]\n\n4)\na) Define encapsulation and explain why it matters in object oriented design. [CLO2]\nb) Describe the role of the operating system scheduler in a multitasking environment. [CLO3]\nc) Justify the use of design patterns in large software systems. [CLO2]\n\n5) Analyze the time complexity of merge sort and state the recurrence relation. [CLO3]\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q2",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q3",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q5",
+    "stem": "Analyze the time complexity of"
+   }
+  ]
+ },
+ {
+  "id": "paper-09",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\n1)\n\na) Justify the use of design patterns in large software systems. (4 marks) (CLO2)\n\nb) Discuss the advantages of normalization in relational database design. (3 marks) (CLO2)\n\n\n\n2) Analyze the time complexity of merge sort and state the recurrence relation. (4 marks) (CLO4)\n\n\n\n3) Answer the following.\n\na) Analyze the time complexity of merge sort and state the recurrence relation. (8 marks) (CLO4)\n\nb) Define encapsulation and explain why it matters in object oriented design. (6 marks) (CLO2)\n\n\n\n4)\n\na) List the four pillars of object oriented programming. (5 marks) (CLO3)\n\nb) Implement a stack using an array and show push and pop operations. (4 marks) (CLO3)\n\nc) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. (6 marks) (CLO1)\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Calculate the cutoff frequency"
+   }
+  ]
+ },
+ {
+  "id": "paper-10",
+  "text": "Daffodil International University\n\nDepartment of Computer Science and Engineering\n\nFinal Examination, Spring 2026\n\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\n\n\nQuestion 1.\n\na) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. [2]\n\nb) Compare series and parallel resonant circuits in terms of bandwidth. [4]\n\n\n\nQuestion 2. Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [3]\n\n\n\nQuestion 3. Construct an ER diagram for a university registration system. [5]\n\n\n\nQuestion 4. Answer the following.\n\na) Write a Java program to reverse a string without using built-in functions. [4]\n\nb) Implement a stack using an array and show push and pop operations. [5]\n\nc) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. [2]\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q2",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q3",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Calculate the cutoff frequency"
+   }
+  ]
+ },
+ {
+  "id": "paper-11",
+  "text": "| Department of ICE |\n| Class Test 2 |\n| Time: 30 minutes   Marks: 20 |\n\n| Q.1 Differentiate between compile time and run time polymorphism. [4 Marks] CLO2 |\n\n| Q.2 |\n| a) Differentiate between compile time and run time polymorphism. [9 Marks] CLO3 |\n| b) Implement a stack using an array and show push and pop operations. [7 Marks] CLO1 |\n\n| Q.3 Implement a stack using an array and show push and pop operations. [2 Marks] CLO4 |\n\n| Q.4 Define encapsulation and explain why it matters in object oriented design. [10 Marks] CLO2 |\n\n| Q.5 Answer the following. |\n| a) Compare series and parallel resonant circuits in terms of bandwidth. [10 Marks] CLO2 |\n| b) Write a Java program to reverse a string without using built-in functions. [4 Marks] CLO1 |\n| c) Discuss the advantages of normalization in relational database design. [10 Marks] CLO2 |\n\n| Q.6 |\n| a) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [6 Marks] CLO3 |\n| b) Analyze the time complexity of merge sort and state the recurrence relation. [4 Marks] CLO1 |\n| c) Analyze the time complexity of merge sort and state the recurrence relation. [7 Marks] CLO4 |\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q3",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q4",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q6(a)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q6(b)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q6(c)",
+    "stem": "Analyze the time complexity of"
+   }
+  ]
+ },
+ {
+  "id": "paper-12",
+  "text": "| Department of ICE |\n\n| Class Test 2 |\n\n| Time: 30 minutes   Marks: 20 |\n\n\n\n| Q.1 Compare series and parallel resonant circuits in terms of bandwidth. (7 marks) |\n\n\n\n| Q.2 |\n\n| (a) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. (10 marks) |\n\n| (b) Design a class hierarchy for a library management system and justify your choices. (2 marks) |\n\n| (c) Define encapsulation and explain why it matters in object oriented design. (10 marks) |\n\n\n\n| Q.3 Construct an ER diagram for a university registration system. (9 marks) |\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q3",
+    "stem": "Construct an ER diagram for a "
+   }
+  ]
+ },
+ {
+  "id": "paper-13",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\nQuestion 1: Discuss the advantages of normalization in relational database design. CLO4\n\nQuestion 2: Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. CLO4\n\nQuestion 3: Draw the state diagram of a finite automaton that accepts binary strings ending in 01. CLO4\n\nQuestion 4: Identify the critical path in the given project network diagram. CLO1\n\nQuestion 5:\n(a) Identify the critical path in the given project network diagram. CLO2\n(b) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. CLO3\n(c) Differentiate between compile time and run time polymorphism. CLO1\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q3",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q4",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Differentiate between compile "
+   }
+  ]
+ },
+ {
+  "id": "paper-14",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQuestion 1. Design a class hierarchy for a library management system and justify your choices. [2]\n\n\n\nQuestion 2.\n\na) State Ohm law and write its mathematical form. [5]\n\nb) Discuss the advantages of normalization in relational database design. [7]\n\nc) Define encapsulation and explain why it matters in object oriented design. [5]\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Define encapsulation and expla"
+   }
+  ]
+ },
+ {
+  "id": "paper-15",
+  "text": "Daffodil International University\nDepartment of Computer Science and Engineering\nFinal Examination, Spring 2026\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\nQ.1\n(a) Describe the role of the operating system scheduler in a multitasking environment. [5 Marks] (CLO1)\n(b) Identify the critical path in the given project network diagram. [7 Marks] (CLO2)\n\nQ.2\n(a) Identify the critical path in the given project network diagram. [2 Marks] (CLO2)\n(b) State Ohm law and write its mathematical form. [5 Marks] (CLO4)\n\nQ.3 Identify the critical path in the given project network diagram. [2 Marks] (CLO4)\n\nQ.4\n(a) Compare series and parallel resonant circuits in terms of bandwidth. [6 Marks] (CLO3)\n(b) Describe the role of the operating system scheduler in a multitasking environment. [7 Marks] (CLO1)\n(c) Compare series and parallel resonant circuits in terms of bandwidth. [5 Marks] (CLO2)\n\nQ.5\n(a) Construct an ER diagram for a university registration system. [2 Marks] (CLO1)\n(b) Differentiate between compile time and run time polymorphism. [2 Marks] (CLO2)\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q3",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Differentiate between compile "
+   }
+  ]
+ },
+ {
+  "id": "paper-16",
+  "text": "Department of ICE\nClass Test 2\nTime: 30 minutes   Marks: 20\n\nQ.1 Answer the following.\n(a) Design a class hierarchy for a library management system and justify your choices. [5 Marks] (CLO2)\n(b) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. [3 Marks] (CLO1)\n\nQ.2 Answer the following.\n(a) Identify the critical path in the given project network diagram. [7 Marks] (CLO2)\n(b) Construct an ER diagram for a university registration system. [6 Marks] (CLO2)\n\nQ.3\n(a) Compare series and parallel resonant circuits in terms of bandwidth. [7 Marks] (CLO3)\n(b) Compare series and parallel resonant circuits in terms of bandwidth. [10 Marks] (CLO2)\n(c) List the four pillars of object oriented programming. [7 Marks] (CLO4)\n\nQ.4\n(a) Justify the use of design patterns in large software systems. [5 Marks] (CLO2)\n(b) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. [2 Marks] (CLO2)\n\nQ.5 Explain the difference between an abstract class and an interface with examples. [2 Marks] (CLO3)\n\nQ.6 Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [7 Marks] (CLO4)\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q6",
+    "stem": "Evaluate the suitability of a "
+   }
+  ]
+ },
+ {
+  "id": "paper-17",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQ1: Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. 9 marks CLO4\n\n\n\nQ2: Identify the critical path in the given project network diagram. 8 marks CLO2\n\n\n\nQ3: Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 8 marks CLO2\n\n\n\nQ4:\n\n(a) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 8 marks CLO4\n\n(b) Explain the difference between an abstract class and an interface with examples. 6 marks CLO2\n\n\n\nQ5: Compare series and parallel resonant circuits in terms of bandwidth. 10 marks CLO4\n\n\n\nQ6: Differentiate between compile time and run time polymorphism. 4 marks CLO1\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q2",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q3",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q5",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q6",
+    "stem": "Differentiate between compile "
+   }
+  ]
+ },
+ {
+  "id": "paper-18",
+  "text": "Department of ICE\nClass Test 2\nTime: 30 minutes   Marks: 20\n\n1) Discuss the advantages of normalization in relational database design.\n\n2) Analyze the time complexity of merge sort and state the recurrence relation.\n\n3) Answer the following.\na) State Ohm law and write its mathematical form.\nb) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF.\nc) Explain the difference between an abstract class and an interface with examples.\n\n4) Differentiate between compile time and run time polymorphism.\n\n5) Implement a stack using an array and show push and pop operations.\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q4",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q5",
+    "stem": "Implement a stack using an arr"
+   }
+  ]
+ },
+ {
+  "id": "paper-19",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\n1)\n\na) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. (2 marks) CLO4\n\nb) Apply Kirchhoff voltage law to find the loop current in the given circuit. (2 marks) CLO1\n\n\n\n2) Identify the critical path in the given project network diagram. (3 marks) CLO3\n\n\n\n3) Answer the following.\n\na) Implement a stack using an array and show push and pop operations. (5 marks) CLO3\n\nb) Implement a stack using an array and show push and pop operations. (6 marks) CLO4\n\nc) Define encapsulation and explain why it matters in object oriented design. (3 marks) CLO1\n\n\n\n4) Construct an ER diagram for a university registration system. (10 marks) CLO3\n\n\n\n5) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. (7 marks) CLO2\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q2",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q4",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5",
+    "stem": "Draw the state diagram of a fi"
+   }
+  ]
+ },
+ {
+  "id": "paper-20",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQuestion 1.\n\n(a) Summarize the main differences between TCP and UDP. [5] [CLO1]\n\n(b) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [7] [CLO3]\n\n\n\nQuestion 2. Answer the following.\n\n(a) Design a class hierarchy for a library management system and justify your choices. [10] [CLO1]\n\n(b) Compare series and parallel resonant circuits in terms of bandwidth. [4] [CLO4]\n\n(c) Analyze the time complexity of merge sort and state the recurrence relation. [7] [CLO3]\n\n\n\nQuestion 3. Identify the critical path in the given project network diagram. [2] [CLO3]\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q3",
+    "stem": "Identify the critical path in "
+   }
+  ]
+ },
+ {
+  "id": "paper-21",
+  "text": "| Department of ICE |\n\n| Class Test 2 |\n\n| Time: 30 minutes   Marks: 20 |\n\n\n\n| 1. Define encapsulation and explain why it matters in object oriented design. CLO3 |\n\n\n\n| 2. Summarize the main differences between TCP and UDP. CLO4 |\n\n\n\n| 3. Explain the difference between an abstract class and an interface with examples. CLO2 |\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q2",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q3",
+    "stem": "Explain the difference between"
+   }
+  ]
+ },
+ {
+  "id": "paper-22",
+  "text": "| DAFFODIL INTERNATIONAL UNIVERSITY |\n\n| Mid Term Examination |\n\n| Course Title: Object Oriented Programming |\n\n| Answer any THREE questions. Figures in the right margin indicate full marks. |\n\n\n\n| 1. Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. |\n\n\n\n| 2. Compare series and parallel resonant circuits in terms of bandwidth. |\n\n\n\n| 3. Differentiate between compile time and run time polymorphism. |\n\n\n\n| 4. Answer the following. |\n\n| (a) Discuss the advantages of normalization in relational database design. |\n\n| (b) Construct an ER diagram for a university registration system. |\n\n\n\n| 5. |\n\n| (a) Implement a stack using an array and show push and pop operations. |\n\n| (b) Explain the difference between an abstract class and an interface with examples. |\n\n| (c) Write a Java program to reverse a string without using built-in functions. |\n\n\n\n| 6. Draw the state diagram of a finite automaton that accepts binary strings ending in 01. |\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q2",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q6",
+    "stem": "Draw the state diagram of a fi"
+   }
+  ]
+ },
+ {
+  "id": "paper-23",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\nQ1. Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 8 marks (CLO3)\n\n\n\nQ2. Write a Java program to reverse a string without using built-in functions. 8 marks (CLO1)\n\n\n\nQ3.\n\na) State Ohm law and write its mathematical form. 3 marks (CLO4)\n\nb) Explain the difference between an abstract class and an interface with examples. 6 marks (CLO4)\n\n\n\nQ4. Answer the following.\n\na) Identify the critical path in the given project network diagram. 5 marks (CLO1)\n\nb) Identify the critical path in the given project network diagram. 2 marks (CLO3)\n\nc) Construct an ER diagram for a university registration system. 3 marks (CLO1)\n\n\n\nQ5.\n\na) List the four pillars of object oriented programming. 2 marks (CLO1)\n\nb) Design a class hierarchy for a library management system and justify your choices. 6 marks (CLO1)\n\nc) Design a class hierarchy for a library management system and justify your choices. 7 marks (CLO2)\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q2",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Design a class hierarchy for a"
+   }
+  ]
+ },
+ {
+  "id": "paper-24",
+  "text": "Daffodil International University\nDepartment of Computer Science and Engineering\nFinal Examination, Spring 2026\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\n1. State Ohm law and write its mathematical form. (CLO3)\n\n2.\n(a) Analyze the time complexity of merge sort and state the recurrence relation. (CLO4)\n(b) Write a Java program to reverse a string without using built-in functions. (CLO3)\n\n3.\n(a) Compare series and parallel resonant circuits in terms of bandwidth. (CLO4)\n(b) State Ohm law and write its mathematical form. (CLO3)\n(c) Apply Kirchhoff voltage law to find the loop current in the given circuit. (CLO3)\n\n4. Answer the following.\n(a) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. (CLO4)\n(b) Write a Java program to reverse a string without using built-in functions. (CLO2)\n(c) Write a Java program to reverse a string without using built-in functions. (CLO3)\n\n5. Draw the state diagram of a finite automaton that accepts binary strings ending in 01. (CLO2)\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q5",
+    "stem": "Draw the state diagram of a fi"
+   }
+  ]
+ },
+ {
+  "id": "paper-25",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\nQuestion 1. Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 5 marks\n\n\n\nQuestion 2.\n\na) Summarize the main differences between TCP and UDP. 8 marks\n\nb) Identify the critical path in the given project network diagram. 3 marks\n\nc) Summarize the main differences between TCP and UDP. 3 marks\n\n\n\nQuestion 3. Answer the following.\n\na) Justify the use of design patterns in large software systems. 6 marks\n\nb) Describe the role of the operating system scheduler in a multitasking environment. 7 marks\n\n\n\nQuestion 4. Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 8 marks\n\n\n\nQuestion 5.\n\na) Implement a stack using an array and show push and pop operations. 9 marks\n\nb) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 2 marks\n\nc) Compare series and parallel resonant circuits in terms of bandwidth. 9 marks\n\n\n\nQuestion 6.\n\na) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. 10 marks\n\nb) Construct an ER diagram for a university registration system. 6 marks\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q4",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q6(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q6(b)",
+    "stem": "Construct an ER diagram for a "
+   }
+  ]
+ },
+ {
+  "id": "paper-26",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\n1) Identify the critical path in the given project network diagram.\n\n\n\n2) Answer the following.\n\na) Implement a stack using an array and show push and pop operations.\n\nb) Summarize the main differences between TCP and UDP.\n\nc) Justify the use of design patterns in large software systems.\n\n\n\n3) Implement a stack using an array and show push and pop operations.\n\n\n\n4) Construct an ER diagram for a university registration system.\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q3",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q4",
+    "stem": "Construct an ER diagram for a "
+   }
+  ]
+ },
+ {
+  "id": "paper-27",
+  "text": "Department of ICE\nClass Test 2\nTime: 30 minutes   Marks: 20\n\n1. Identify the critical path in the given project network diagram. CLO4\n\n2. Answer the following.\n(a) List the four pillars of object oriented programming. CLO1\n(b) Compare series and parallel resonant circuits in terms of bandwidth. CLO2\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Compare series and parallel re"
+   }
+  ]
+ },
+ {
+  "id": "paper-28",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQ.1\n\n(a) Design a class hierarchy for a library management system and justify your choices. 2 marks CLO3\n\n(b) Describe the role of the operating system scheduler in a multitasking environment. 9 marks CLO1\n\n\n\nQ.2 Describe the role of the operating system scheduler in a multitasking environment. 5 marks CLO2\n\n\n\nQ.3 Summarize the main differences between TCP and UDP. 3 marks CLO4\n\n\n\nQ.4\n\n(a) Compare series and parallel resonant circuits in terms of bandwidth. 6 marks CLO4\n\n(b) Discuss the advantages of normalization in relational database design. 4 marks CLO3\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q2",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q3",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Discuss the advantages of norm"
+   }
+  ]
+ },
+ {
+  "id": "paper-29",
+  "text": "| DAFFODIL INTERNATIONAL UNIVERSITY |\n\n| Mid Term Examination |\n\n| Course Title: Object Oriented Programming |\n\n| Answer any THREE questions. Figures in the right margin indicate full marks. |\n\n\n\n| 1) |\n\n| (a) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. [CLO1] |\n\n| (b) Explain the difference between an abstract class and an interface with examples. [CLO4] |\n\n| (c) Justify the use of design patterns in large software systems. [CLO2] |\n\n\n\n| 2) Answer the following. |\n\n| (a) Summarize the main differences between TCP and UDP. [CLO4] |\n\n| (b) Implement a stack using an array and show push and pop operations. [CLO2] |\n\n\n\n| 3) Discuss the advantages of normalization in relational database design. [CLO1] |\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q3",
+    "stem": "Discuss the advantages of norm"
+   }
+  ]
+ },
+ {
+  "id": "paper-30",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\nQ1.\n\na) Design a class hierarchy for a library management system and justify your choices. 7 marks\n\nb) Write a Java program to reverse a string without using built-in functions. 7 marks\n\n\n\nQ2.\n\na) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. 7 marks\n\nb) Explain the difference between an abstract class and an interface with examples. 5 marks\n\n\n\nQ3. Answer the following.\n\na) Construct an ER diagram for a university registration system. 3 marks\n\nb) Explain the difference between an abstract class and an interface with examples. 8 marks\n\nc) Identify the critical path in the given project network diagram. 3 marks\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Identify the critical path in "
+   }
+  ]
+ },
+ {
+  "id": "paper-31",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\n1. Design a class hierarchy for a library management system and justify your choices. [8]\n\n\n\n2. List the four pillars of object oriented programming. [10]\n\n\n\n3.\n\n(a) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. [2]\n\n(b) Summarize the main differences between TCP and UDP. [4]\n\n\n\n4.\n\n(a) Describe the role of the operating system scheduler in a multitasking environment. [9]\n\n(b) Construct an ER diagram for a university registration system. [8]\n\n\n\n5. Summarize the main differences between TCP and UDP. [4]\n\n\n\n6. Explain the difference between an abstract class and an interface with examples. [3]\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q2",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q6",
+    "stem": "Explain the difference between"
+   }
+  ]
+ },
+ {
+  "id": "paper-32",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\nQuestion 1. Analyze the time complexity of merge sort and state the recurrence relation. [8] (CLO2)\n\nQuestion 2.\n(a) Define encapsulation and explain why it matters in object oriented design. [5] (CLO1)\n(b) Identify the critical path in the given project network diagram. [6] (CLO2)\n(c) Write a Java program to reverse a string without using built-in functions. [4] (CLO3)\n\nQuestion 3. Summarize the main differences between TCP and UDP. [10] (CLO2)\n\nQuestion 4. Analyze the time complexity of merge sort and state the recurrence relation. [4] (CLO2)\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q3",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q4",
+    "stem": "Analyze the time complexity of"
+   }
+  ]
+ },
+ {
+  "id": "paper-33",
+  "text": "Daffodil International University\n\nDepartment of Computer Science and Engineering\n\nFinal Examination, Spring 2026\n\nCourse Code: ICE301    Time: 2 Hours    Total Marks: 50\n\n\n\nQ.1\n\n(a) Implement a stack using an array and show push and pop operations. 2 marks [CLO1]\n\n(b) Differentiate between compile time and run time polymorphism. 10 marks [CLO2]\n\n(c) Explain the difference between an abstract class and an interface with examples. 9 marks [CLO4]\n\n\n\nQ.2\n\n(a) Design a class hierarchy for a library management system and justify your choices. 8 marks [CLO1]\n\n(b) List the four pillars of object oriented programming. 5 marks [CLO1]\n\n(c) Compare series and parallel resonant circuits in terms of bandwidth. 5 marks [CLO4]\n\n\n\nQ.3 Write a Java program to reverse a string without using built-in functions. 5 marks [CLO2]\n\n\n\nQ.4 Answer the following.\n\n(a) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 3 marks [CLO3]\n\n(b) Summarize the main differences between TCP and UDP. 7 marks [CLO4]\n\n(c) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 3 marks [CLO2]\n\n\n\nQ.5 Apply Kirchhoff voltage law to find the loop current in the given circuit. 2 marks [CLO3]\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Differentiate between compile "
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q2(c)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q5",
+    "stem": "Apply Kirchhoff voltage law to"
+   }
+  ]
+ },
+ {
+  "id": "paper-34",
+  "text": "Department of ICE\nClass Test 2\nTime: 30 minutes   Marks: 20\n\nQuestion 1:\n(a) Define encapsulation and explain why it matters in object oriented design. [8 Marks] [CLO4]\n(b) Define encapsulation and explain why it matters in object oriented design. [3 Marks] [CLO4]\n\nQuestion 2: Answer the following.\n(a) Describe the role of the operating system scheduler in a multitasking environment. [5 Marks] [CLO4]\n(b) Construct an ER diagram for a university registration system. [9 Marks] [CLO2]\n\nQuestion 3:\n(a) Identify the critical path in the given project network diagram. [8 Marks] [CLO1]\n(b) Construct an ER diagram for a university registration system. [2 Marks] [CLO4]\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Construct an ER diagram for a "
+   }
+  ]
+ },
+ {
+  "id": "paper-35",
+  "text": "Department of ICE\n\nClass Test 2\n\nTime: 30 minutes   Marks: 20\n\n\n\nQ1. Answer the following.\n\na) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. 9 marks (CLO3)\n\nb) Identify the critical path in the given project network diagram. 5 marks (CLO2)\n\nc) Implement a stack using an array and show push and pop operations. 3 marks (CLO1)\n\n\n\nQ2. Describe the role of the operating system scheduler in a multitasking environment. 2 marks (CLO3)\n\n\n\nQ3.\n\na) Justify the use of design patterns in large software systems. 9 marks (CLO2)\n\nb) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 9 marks (CLO2)\n\nc) Write a Java program to reverse a string without using built-in functions. 9 marks (CLO3)\n\n\n\nQ4.\n\na) Define encapsulation and explain why it matters in object oriented design. 3 marks (CLO1)\n\nb) Analyze the time complexity of merge sort and state the recurrence relation. 7 marks (CLO4)\n\nc) Define encapsulation and explain why it matters in object oriented design. 8 marks (CLO2)\n\n\n\nQ5.\n\na) State Ohm law and write its mathematical form. 4 marks (CLO1)\n\nb) Apply Kirchhoff voltage law to find the loop current in the given circuit. 6 marks (CLO1)\n\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q2",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Apply Kirchhoff voltage law to"
+   }
+  ]
+ },
+ {
+  "id": "paper-36",
+  "text": "| DAFFODIL INTERNATIONAL UNIVERSITY |\n| Mid Term Examination |\n| Course Title: Object Oriented Programming |\n| Answer any THREE questions. Figures in the right margin indicate full marks. |\n\n| Question 1. State Ohm law and write its mathematical form. (CLO4) |\n\n| Question 2. Answer the following. |\n| (a) Implement a stack using an array and show push and pop operations. (CLO2) |\n| (b) Calculate the cutoff frequency of an RC low-pass filter with R = 1 kOhm and C = 100 nF. (CLO2) |\n\n| Question 3. Apply Kirchhoff voltage law to find the loop current in the given circuit. (CLO1) |\n\n| Question 4. Compare series and parallel resonant circuits in terms of bandwidth. (CLO3) |\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Implement a stack using an arr"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Calculate the cutoff frequency"
+   },
+   {
+    "id": "Q3",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q4",
+    "stem": "Compare series and parallel re"
+   }
+  ]
+ },
+ {
+  "id": "paper-37",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n1.\n(a) Identify the critical path in the given project network diagram. 8 marks\n(b) Define encapsulation and explain why it matters in object oriented design. 9 marks\n\n2. List the four pillars of object oriented programming. 4 marks\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q2",
+    "stem": "List the four pillars of objec"
+   }
+  ]
+ },
+ {
+  "id": "paper-38",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\nMid Term Examination\nCourse Title: Object Oriented Programming\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\nQ1: Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 4 marks\n\nQ2:\na) Discuss the advantages of normalization in relational database design. 2 marks\nb) Summarize the main differences between TCP and UDP. 7 marks\n\nQ3:\na) Compare series and parallel resonant circuits in terms of bandwidth. 2 marks\nb) State Ohm law and write its mathematical form. 5 marks\nc) Describe the role of the operating system scheduler in a multitasking environment. 10 marks\n\nQ4: Construct an ER diagram for a university registration system. 4 marks\n\nQ5:\na) Draw the state diagram of a finite automaton that accepts binary strings ending in 01. 8 marks\nb) Analyze the time complexity of merge sort and state the recurrence relation. 6 marks\nc) Describe the role of the operating system scheduler in a multitasking environment. 6 marks\n\nQ6: Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. 6 marks\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "State Ohm law and write its ma"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q4",
+    "stem": "Construct an ER diagram for a "
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Draw the state diagram of a fi"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Analyze the time complexity of"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Describe the role of the opera"
+   },
+   {
+    "id": "Q6",
+    "stem": "Evaluate the suitability of a "
+   }
+  ]
+ },
+ {
+  "id": "paper-39",
+  "text": "DAFFODIL INTERNATIONAL UNIVERSITY\n\nMid Term Examination\n\nCourse Title: Object Oriented Programming\n\nAnswer any THREE questions. Figures in the right margin indicate full marks.\n\n\n\nQ1: Discuss the advantages of normalization in relational database design. [8 Marks] [CLO3]\n\n\n\nQ2:\n\n(a) Justify the use of design patterns in large software systems. [3 Marks] [CLO1]\n\n(b) Apply Kirchhoff voltage law to find the loop current in the given circuit. [3 Marks] [CLO1]\n\n\n\nQ3:\n\n(a) Discuss the advantages of normalization in relational database design. [6 Marks] [CLO1]\n\n(b) Explain the difference between an abstract class and an interface with examples. [7 Marks] [CLO3]\n\n(c) Discuss the advantages of normalization in relational database design. [9 Marks] [CLO2]\n\n\n\nQ4: Answer the following.\n\n(a) Justify the use of design patterns in large software systems. [3 Marks] [CLO3]\n\n(b) Identify the critical path in the given project network diagram. [3 Marks] [CLO4]\n\n(c) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [2 Marks] [CLO1]\n\n\n\nQ5: Define encapsulation and explain why it matters in object oriented design. [9 Marks] [CLO3]\n\n\n\nQ6:\n\n(a) Compare series and parallel resonant circuits in terms of bandwidth. [6 Marks] [CLO3]\n\n(b) Define encapsulation and explain why it matters in object oriented design. [5 Marks] [CLO1]\n\n(c) Discuss the advantages of normalization in relational database design. [7 Marks] [CLO1]\n\n",
+  "gold": [
+   {
+    "id": "Q1",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q2(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q2(b)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Explain the difference between"
+   },
+   {
+    "id": "Q3(c)",
+    "stem": "Discuss the advantages of norm"
+   },
+   {
+    "id": "Q4(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q4(b)",
+    "stem": "Identify the critical path in "
+   },
+   {
+    "id": "Q4(c)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q5",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q6(a)",
+    "stem": "Compare series and parallel re"
+   },
+   {
+    "id": "Q6(b)",
+    "stem": "Define encapsulation and expla"
+   },
+   {
+    "id": "Q6(c)",
+    "stem": "Discuss the advantages of norm"
+   }
+  ]
+ },
+ {
+  "id": "paper-40",
+  "text": "| Department of ICE |\n| Class Test 2 |\n| Time: 30 minutes   Marks: 20 |\n\n| 1) |\n| (a) Justify the use of design patterns in large software systems. [5 Marks] [CLO4] |\n| (b) Design a class hierarchy for a library management system and justify your choices. [2 Marks] [CLO1] |\n| (c) List the four pillars of object oriented programming. [2 Marks] [CLO1] |\n\n| 2) Summarize the main differences between TCP and UDP. [5 Marks] [CLO3] |\n\n| 3) |\n| (a) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [4 Marks] [CLO2] |\n| (b) Apply Kirchhoff voltage law to find the loop current in the given circuit. [5 Marks] [CLO4] |\n\n| 4) Evaluate the suitability of a hash table versus a balanced tree for a dictionary application. [8 Marks] [CLO4] |\n\n| 5) |\n| (a) Apply Kirchhoff voltage law to find the loop current in the given circuit. [4 Marks] [CLO1] |\n| (b) Write a Java program to reverse a string without using built-in functions. [3 Marks] [CLO3] |\n| (c) Summarize the main differences between TCP and UDP. [8 Marks] [CLO2] |\n",
+  "gold": [
+   {
+    "id": "Q1(a)",
+    "stem": "Justify the use of design patt"
+   },
+   {
+    "id": "Q1(b)",
+    "stem": "Design a class hierarchy for a"
+   },
+   {
+    "id": "Q1(c)",
+    "stem": "List the four pillars of objec"
+   },
+   {
+    "id": "Q2",
+    "stem": "Summarize the main differences"
+   },
+   {
+    "id": "Q3(a)",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q3(b)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q4",
+    "stem": "Evaluate the suitability of a "
+   },
+   {
+    "id": "Q5(a)",
+    "stem": "Apply Kirchhoff voltage law to"
+   },
+   {
+    "id": "Q5(b)",
+    "stem": "Write a Java program to revers"
+   },
+   {
+    "id": "Q5(c)",
+    "stem": "Summarize the main differences"
+   }
+  ]
+ }
+]
