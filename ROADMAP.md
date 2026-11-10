@@ -8,7 +8,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 1. **Day 4: eval suite (`npm run eval`)** — see the Day 4 list below. Day 3 is done (B2/B3/B8, X1, B4/SH1/SH2, SC1).
 2. **Follow-ups from Day 2:** remove `'unsafe-inline'` from the CSP (convert 18 inline handlers); check pre-V1 vault titles for leaked passwords (real-data step, needs Shad's OK).
-3. **Real ICE415 sheet (READY, waiting for Shad's OK):** the importer parses the real sheet cleanly (31 students, 11 columns, 341 marks, no warnings). Rule 2: run the import on a COPY of the real DB first, show Shad before/after row counts and one sample decrypted row, then wait for his OK before touching the real DB; then Shad moves the original out of the project folder. Multi-course ShadSync is done, but the ICE415 assessment definition (`ice415_assessment_meta`) must exist first or it shows no CLOs. Real-data step: copy first, show Shad counts, wait for his OK.
+3. ~~Real ICE415 sheet~~ **DONE 2026-11-11 (Shad approved after a copy run):** imported into the real DB (31 students encrypted, 11 columns, 341 marks, cell-exact; ICE301 demo unchanged). Backup: `%APPDATA%acultymindackups\pre-ice415-2026-11-10T22-34-25-687Z`. Shad moves the original `.xls` out of `docs/` himself (it is gitignored, never committed).
 
 ---
 
