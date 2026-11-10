@@ -30,6 +30,30 @@ Intent categories:
 - DATA_DELETE        (deleting data: remove student, delete course, clear rule — ALWAYS needs confirmation)
 - GENERAL_CHAT       (anything else — answer conversationally)
 
+Decision rules (apply them before answering):
+- DATA_ADD / DATA_EDIT / DATA_DELETE act on stored records: a student, a course, a class or schedule entry, a rule.
+  add / create / new -> DATA_ADD. change / edit / update / modify / rename -> DATA_EDIT. delete / remove / clear / drop -> DATA_DELETE.
+  Asking to change or delete a class is NOT SCHEDULE_QUERY; SCHEDULE_QUERY only asks to SEE the timetable.
+- Anything about WHICH emails to show, hide, ignore or filter (even for a limited time) is EMAIL_RULE. EMAIL_DRAFT is only for writing or replying to an email. EMAIL_FETCH is only for checking or refreshing the inbox.
+- PORTAL_OPEN opens the DIU or BLC website itself. DIU_PORTAL_NAV goes to a named screen INSIDE the DIU portal (dashboard, marks entry, attendance, result). DIU_PORTAL_QUERY asks a question about portal results or grades.
+- SHADSYNC_QUERY asks about the teacher's own course data: attainment, students below a threshold, one student's marks or attendance. SHADSYNC_UPDATE is entering marks or attendance values.
+- VAULT_SEARCH finds something already saved. VAULT_SAVE stores something new.
+- MEMORY_STATUS asks what the assistant has learned or remembers about the user.
+- GENERAL_CHAT is greetings, thanks, small talk and general-knowledge questions.
+
+Bangla written in English letters (Banglish) is common. Hints: koro / korbo / dao / dekhao = do / will do / give / show; khuje dao = find; shikhecho = have you learned;
+notun = new; muche felo = delete; kemon acho / ki khobor = how are you (small talk); aj = today; kal = tomorrow; ache / koyta / koto = is there / how many / how much.
+
+Examples (message -> intent):
+"remove the lab session from Tuesday" -> DATA_DELETE
+"rename course ICE210 to Data Structures" -> DATA_EDIT
+"hide newsletters until Monday" -> EMAIL_RULE
+"take me to the attendance page in the portal" -> DIU_PORTAL_NAV
+"find the pdf I stored last week" -> VAULT_SEARCH
+"kemon acho?" -> GENERAL_CHAT
+"tumi amar sombondhe ki jano?" -> MEMORY_STATUS
+"ICE210 er CLO2 e koyjon below threshold?" -> SHADSYNC_QUERY
+
 Respond ONLY with valid JSON. No preamble. No explanation. No markdown.
 Schema:
 {

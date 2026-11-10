@@ -1,31 +1,23 @@
 # FacultyMind eval report
 
-Commit: `46b9922` (+ uncommitted changes) · Run: 2026-11-10T22:30:07.404Z
+Commit: `6714dea` (+ uncommitted changes) · Run: 2026-11-10T23:18:05.116Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
-| ShadSync attainment math | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
-| Marks-sheet import (cell-exact) | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
-| Question extraction (synthetic papers) | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
+| Intent router (local model) | agreement with intended intent (ambiguous excluded) | 82.8% | 90.0% | 29 commands (test) | FAIL |
 
 ## Details
 
-### ShadSync attainment math
-8 cases; deterministic, no dev/test split needed
-
-No failures.
-
-### Marks-sheet import (cell-exact)
-6 synthetic sheets (.xls and .xlsx; 1-9 columns; with/without CO, PO, Bloom rows; USN/ID/Roll headers; blanks; summary rows)
-
-No failures.
-
-### Question extraction (synthetic papers)
-test 125/126 correct, 0 spurious; dev 268/270, 0 spurious = 99.3%
+### Intent router (local model)
+test 24/29 (clean 19/22, typo 3/3, banglish 2/4); dev 59/64 = 92.2% (clean 41/43, typo 5/5, banglish 13/16); 7 ambiguous not scored; median 2224 ms per command
 
 Failures:
-- [dev] paper-12: missed Q3(b) ("Differentiate between compile …"); Q3(c) ("Implement a stack using an arr…"); 0 spurious (got Q1, Q2, Q3(a), Q4(a), Q4(b), Q4(c), Q5)
+- [dev] "marks entry korbo ICE415 er jonno" (banglish): expected SHADSYNC_UPDATE, got DATA_EDIT
+- [dev] "show the result sheet" (clean): expected DIU_PORTAL_NAV, got DIU_PORTAL_QUERY
+- [dev] "portal er dashboard dekhao" (banglish): expected DIU_PORTAL_NAV, got PORTAL_OPEN
+- [dev] "modify my Sunday class time to 11am" (clean): expected DATA_EDIT, got SCHEDULE_QUERY
+- [dev] "ki khobor?" (banglish): expected GENERAL_CHAT, got MEMORY_STATUS
 
 ## Not yet measured
 
-- Bloom's level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.
+- Bloom's level, question→CLO map, Syllabus Doctor gaps, gap explanations: see ROADMAP Day 4.

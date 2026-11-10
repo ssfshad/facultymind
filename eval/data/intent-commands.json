@@ -1,0 +1,609 @@
+[
+ {
+  "id": "cmd-001",
+  "text": "What classes do I have today?",
+  "intent": "SCHEDULE_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-002",
+  "text": "show me my timetable for tomorrow",
+  "intent": "SCHEDULE_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-003",
+  "text": "wat is my next class",
+  "intent": "SCHEDULE_QUERY",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-004",
+  "text": "aj amar koyta class ache?",
+  "intent": "SCHEDULE_QUERY",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-005",
+  "text": "when is my ICE301 class this week",
+  "intent": "SCHEDULE_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-006",
+  "text": "Remind me to submit the marks sheet by Thursday",
+  "intent": "REMINDER_SET",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-007",
+  "text": "set a reminder for the faculty meeting at 3pm",
+  "intent": "REMINDER_SET",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-008",
+  "text": "remind me tmrw to bring the question papers",
+  "intent": "REMINDER_SET",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-009",
+  "text": "amake kal sokal 9 tay quiz er kotha mone koriye dio",
+  "intent": "REMINDER_SET",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-010",
+  "text": "notify me 10 minutes before my next lecture",
+  "intent": "REMINDER_SET",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-011",
+  "text": "Generate a lesson plan from this PDF",
+  "intent": "BLOOM_GENERATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-012",
+  "text": "make a quiz from the uploaded chapter",
+  "intent": "BLOOM_GENERATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-013",
+  "text": "genrate quiz questions from the syllabus pdf",
+  "intent": "BLOOM_GENERATE",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-014",
+  "text": "ei pdf theke ekta lesson plan banao",
+  "intent": "BLOOM_GENERATE",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-015",
+  "text": "create a 10 question test from my lecture notes file",
+  "intent": "BLOOM_GENERATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-016",
+  "text": "Map my CLOs to Bloom's levels",
+  "intent": "BLOOM_CLO_MAP",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-017",
+  "text": "which bloom level is CLO3: Design a database schema",
+  "intent": "BLOOM_CLO_MAP",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-018",
+  "text": "suggest action verbs for my course outcomes",
+  "intent": "BLOOM_CLO_MAP",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-019",
+  "text": "analize these CLOs and tell me if they match blooms taxonomy",
+  "intent": "BLOOM_CLO_MAP",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-020",
+  "text": "amar CLO gula Bloom level e map koro",
+  "intent": "BLOOM_CLO_MAP",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-021",
+  "text": "What is the CLO attainment for ICE301?",
+  "intent": "SHADSYNC_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-022",
+  "text": "show PO attainment of ICE415",
+  "intent": "SHADSYNC_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-023",
+  "text": "how many students are below 60% in CLO3",
+  "intent": "SHADSYNC_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-024",
+  "text": "attendence of student Karim in ICE301",
+  "intent": "SHADSYNC_QUERY",
+  "tag": "typo",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-025",
+  "text": "ICE301 er CO2 attainment koto?",
+  "intent": "SHADSYNC_QUERY",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-026",
+  "text": "Enter marks for ICE301 midterm",
+  "intent": "SHADSYNC_UPDATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-027",
+  "text": "update attendance for today's class",
+  "intent": "SHADSYNC_UPDATE",
+  "tag": "clean",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-028",
+  "text": "i want to input quiz marks for section A",
+  "intent": "SHADSYNC_UPDATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-029",
+  "text": "marks entry korbo ICE415 er jonno",
+  "intent": "SHADSYNC_UPDATE",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-030",
+  "text": "record absent students for ICE301 lecture 5",
+  "intent": "SHADSYNC_UPDATE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-031",
+  "text": "Any new emails?",
+  "intent": "EMAIL_FETCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-032",
+  "text": "check my inbox",
+  "intent": "EMAIL_FETCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-033",
+  "text": "refersh my emails",
+  "intent": "EMAIL_FETCH",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-034",
+  "text": "email gula ekbar check koro",
+  "intent": "EMAIL_FETCH",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-035",
+  "text": "sync emails",
+  "intent": "EMAIL_FETCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-036",
+  "text": "Today only show me emails from the dean",
+  "intent": "EMAIL_RULE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-037",
+  "text": "ignore all emails from advertisements",
+  "intent": "EMAIL_RULE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-038",
+  "text": "only show student emails for the next hour",
+  "intent": "EMAIL_RULE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-039",
+  "text": "promotional email gula ignore koro",
+  "intent": "EMAIL_RULE",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-040",
+  "text": "hide OTP emails from now on",
+  "intent": "EMAIL_RULE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-041",
+  "text": "Draft a reply to the last email from the department head",
+  "intent": "EMAIL_DRAFT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-042",
+  "text": "write an email to students about the quiz postponement",
+  "intent": "EMAIL_DRAFT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-043",
+  "text": "reply to this mail saying i will attend",
+  "intent": "EMAIL_DRAFT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-044",
+  "text": "drfat a polite email to decline the meeting",
+  "intent": "EMAIL_DRAFT",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-045",
+  "text": "head er email er ekta reply likhe dao",
+  "intent": "EMAIL_DRAFT",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-046",
+  "text": "Save this link: https://blc.example.edu",
+  "intent": "VAULT_SAVE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-047",
+  "text": "store my wifi password in the vault",
+  "intent": "VAULT_SAVE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-048",
+  "text": "save a note: midterm questions due Friday",
+  "intent": "VAULT_SAVE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-049",
+  "text": "ei file ta vault e save koro",
+  "intent": "VAULT_SAVE",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-050",
+  "text": "add this document to my vault",
+  "intent": "VAULT_SAVE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-051",
+  "text": "Find my saved notes about the midterm",
+  "intent": "VAULT_SEARCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-052",
+  "text": "search the vault for the wifi password",
+  "intent": "VAULT_SEARCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-053",
+  "text": "wher is the syllabus file i saved",
+  "intent": "VAULT_SEARCH",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-054",
+  "text": "vault e amar notes khuje dao",
+  "intent": "VAULT_SEARCH",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-055",
+  "text": "look up the link i saved for BLC",
+  "intent": "VAULT_SEARCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-056",
+  "text": "Open the DIU portal",
+  "intent": "PORTAL_OPEN",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-057",
+  "text": "open BLC",
+  "intent": "PORTAL_OPEN",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-058",
+  "text": "take me to the BLC website",
+  "intent": "PORTAL_OPEN",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-059",
+  "text": "diu portal ta open koro",
+  "intent": "PORTAL_OPEN",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-060",
+  "text": "launch the university portal",
+  "intent": "PORTAL_OPEN",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-061",
+  "text": "Who failed in ICE301 in the portal results?",
+  "intent": "DIU_PORTAL_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-062",
+  "text": "what is the grade distribution of my course",
+  "intent": "DIU_PORTAL_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-063",
+  "text": "show the average CT score",
+  "intent": "DIU_PORTAL_QUERY",
+  "tag": "clean",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-064",
+  "text": "how many students passed this semester",
+  "intent": "DIU_PORTAL_QUERY",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-065",
+  "text": "result e ke ke fail korse?",
+  "intent": "DIU_PORTAL_QUERY",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-066",
+  "text": "Open marks entry",
+  "intent": "DIU_PORTAL_NAV",
+  "tag": "clean",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-067",
+  "text": "go to attendance in the portal",
+  "intent": "DIU_PORTAL_NAV",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-068",
+  "text": "show the result sheet",
+  "intent": "DIU_PORTAL_NAV",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-069",
+  "text": "open course registration",
+  "intent": "DIU_PORTAL_NAV",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-070",
+  "text": "portal er dashboard dekhao",
+  "intent": "DIU_PORTAL_NAV",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-071",
+  "text": "Switch to Gemini",
+  "intent": "MODEL_SWITCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-072",
+  "text": "use GPT-4o from now on",
+  "intent": "MODEL_SWITCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-073",
+  "text": "change the AI model to Claude",
+  "intent": "MODEL_SWITCH",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-074",
+  "text": "swtich to the local model",
+  "intent": "MODEL_SWITCH",
+  "tag": "typo"
+ },
+ {
+  "id": "cmd-075",
+  "text": "model ta gemini te change koro",
+  "intent": "MODEL_SWITCH",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-076",
+  "text": "How much have you learned about me?",
+  "intent": "MEMORY_STATUS",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-077",
+  "text": "what have you learned so far",
+  "intent": "MEMORY_STATUS",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-078",
+  "text": "show your memory stats",
+  "intent": "MEMORY_STATUS",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-079",
+  "text": "tumi ki ki shikhecho?",
+  "intent": "MEMORY_STATUS",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-080",
+  "text": "how's your self learning going",
+  "intent": "MEMORY_STATUS",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-081",
+  "text": "Add a new student Rahim to ICE301",
+  "intent": "DATA_ADD",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-082",
+  "text": "create a new course ICE450",
+  "intent": "DATA_ADD",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-083",
+  "text": "add a class on Sunday 10am for ICE301",
+  "intent": "DATA_ADD",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-084",
+  "text": "notun student add koro Karim",
+  "intent": "DATA_ADD",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-085",
+  "text": "add a new rule to ignore spam emails",
+  "intent": "DATA_ADD",
+  "tag": "clean",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-086",
+  "text": "Change the name of student S004 to Rahman",
+  "intent": "DATA_EDIT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-087",
+  "text": "modify my Sunday class time to 11am",
+  "intent": "DATA_EDIT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-088",
+  "text": "updte the marks of Karim in midterm to 18",
+  "intent": "DATA_EDIT",
+  "tag": "typo",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-089",
+  "text": "student er naam ta change kore dao",
+  "intent": "DATA_EDIT",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-090",
+  "text": "edit the ICE301 section to B",
+  "intent": "DATA_EDIT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-091",
+  "text": "Delete student Rahim from ICE301",
+  "intent": "DATA_DELETE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-092",
+  "text": "remove the course ICE205",
+  "intent": "DATA_DELETE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-093",
+  "text": "clear the spam email rule",
+  "intent": "DATA_DELETE",
+  "tag": "clean",
+  "ambiguous": true
+ },
+ {
+  "id": "cmd-094",
+  "text": "student ta delete kore dao",
+  "intent": "DATA_DELETE",
+  "tag": "banglish"
+ },
+ {
+  "id": "cmd-095",
+  "text": "delete my Sunday class",
+  "intent": "DATA_DELETE",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-096",
+  "text": "Hello, how are you?",
+  "intent": "GENERAL_CHAT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-097",
+  "text": "explain what Bloom's taxonomy is",
+  "intent": "GENERAL_CHAT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-098",
+  "text": "what is the capital of Bangladesh",
+  "intent": "GENERAL_CHAT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-099",
+  "text": "thanks for your help",
+  "intent": "GENERAL_CHAT",
+  "tag": "clean"
+ },
+ {
+  "id": "cmd-100",
+  "text": "ki khobor?",
+  "intent": "GENERAL_CHAT",
+  "tag": "banglish"
+ }
+]

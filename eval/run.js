@@ -25,7 +25,7 @@ if (process.env.FM_EVAL_CHILD !== '1') {
   process.exit(res.status ?? 1);
 }
 
-const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split'];
+const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'intent-router'];
 
 function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch (_) { return 'unknown'; } }
 
@@ -39,7 +39,7 @@ function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encodin
       console.log = console.warn = console.error = () => {}; // silence module chatter
       const r = await require(`./components/${name}`)();
       Object.assign(console, quiet);
-      results.push({ id: name, ...r, pass: r.value >= r.target });
+      results.push({ id: name, ...r, pass: r.skipped ? null : r.value >= r.target });
     } catch (e) {
       Object.assign(console, quiet);
       results.push({ id: name, name, metric: 'run failed', target: 1, value: 0, n: 0, unit: '', note: e.message, failures: [e.stack], pass: false });
@@ -53,16 +53,16 @@ function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encodin
     '# FacultyMind eval report', '',
     `Commit: \`${commit}\`${dirty} · Run: ${new Date().toISOString()}`, '',
     '| Component | Metric | Result | Target | n | Status |', '|---|---|---|---|---|---|',
-    ...results.map(r => `| ${r.name} | ${r.metric} | ${pct(r.value)} | ${pct(r.target)} | ${r.n} ${r.unit} | ${r.pass ? 'PASS' : 'FAIL'} |`),
+    ...results.map(r => `| ${r.name} | ${r.metric} | ${pct(r.value)} | ${pct(r.target)} | ${r.n} ${r.unit} | ${r.pass === null ? 'SKIPPED' : r.pass ? 'PASS' : 'FAIL'} |`),
     '', '## Details', '',
     ...results.flatMap(r => [`### ${r.name}`, r.note ? `${r.note}` : '', '',
       ...(r.failures.length ? ['Failures:', ...r.failures.slice(0, 40).map(f => `- ${f}`)] : ['No failures.']), '']),
     '## Not yet measured', '',
-    '- Bloom\'s level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.', '',
+    '- Bloom\'s level, question→CLO map, Syllabus Doctor gaps, gap explanations: see ROADMAP Day 4.', '',
   ];
   fs.writeFileSync(path.join(__dirname, 'REPORT.md'), lines.join('\n'));
 
-  for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}: ${pct(r.value)} (target ${pct(r.target)}, n=${r.n})`);
+  for (const r of results) console.log(r.pass === null ? `SKIP  ${r.name}: ${r.note}` : `${r.pass ? 'PASS' : 'FAIL'}  ${r.name}: ${pct(r.value)} (target ${pct(r.target)}, n=${r.n})`);
   console.log('Report: eval/REPORT.md');
-  process.exit(results.every(r => r.pass) ? 0 : 1);
+  process.exit(results.every(r => r.pass !== false) ? 0 : 1);
 })();
