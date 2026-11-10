@@ -1604,8 +1604,9 @@ function setupIpcHandlers() {
     if (!dbHandle || !scheduleManager) return { ok: false, error: 'Not available' };
     try {
       const { saveCourse, getAllCourses } = require('../database/queries');
-      // Upsert course by code — reuse if already exists
-      let course = getAllCourses(dbHandle).find(c => c.code === entry.course_code);
+      // Upsert course by code — reuse if already exists (case/space-insensitive: "ICE301" = "ice301")
+      const norm = (v) => String(v ?? '').trim().toLowerCase();
+      let course = getAllCourses(dbHandle).find(c => norm(c.code) === norm(entry.course_code));
       if (!course) {
         const cid = saveCourse(dbHandle, {
           code: entry.course_code,

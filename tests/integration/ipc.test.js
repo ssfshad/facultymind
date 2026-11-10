@@ -203,7 +203,7 @@ describe('IPC: bugs', () => {
     assert.ok(r.ok === false || now.midterm === 22, `ok=${r.ok}, midterm now ${now.midterm}`);
   });
 
-  test('BUG-SC1: schedule:save is case-sensitive and duplicates the course', { todo: 'BUG-SC1' }, async () => {
+  test('BUG-SC1: schedule:save is case-sensitive and duplicates the course', async () => {
     const before = (await h.invoke('diu:courses')).courses.length;
     const { id } = await h.invoke('schedule:save', { course_code: 'ICE301', day_of_week: 3, start_time: '08:30', end_time: '10:00' });
     const after = (await h.invoke('diu:courses')).courses.length;
