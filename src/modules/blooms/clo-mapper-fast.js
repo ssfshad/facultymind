@@ -310,6 +310,11 @@ function splitQuestions(rawText) {
     .replace(/\(\s*CO\s*\d+\s*\)/gi, ' ')                            // "(CO2)"
     .replace(/[ \t]+/g, ' ');
 
+  // Step D (moved up): strip N.B. / Note: lines first. They are instructions, not questions,
+  // and often mention "Question 3" ("Only any one from Question 3"), which Step B would
+  // otherwise break onto its own line and mistake for a question marker.
+  text = text.replace(/^n\.?b\.?:.*$/gim, '').replace(/^note:.*$/gim, '').trim();
+
   // Step B: insert a newline before every "Question N" marker so the splitter
   // can find them even when the entire paper is pasted as one long line.
   // This handles: "...across the app.Question 2 [5 Marks]GestureDetector..."
@@ -318,8 +323,6 @@ function splitQuestions(rawText) {
   // Step C: re-normalize whitespace after all substitutions
   text = text.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
 
-  // Step D: strip N.B. / Note: lines — they're instructions, not questions
-  text = text.replace(/^n\.?b\.?:.*$/gim, '').replace(/^note:.*$/gim, '').trim();
 
   // ── 3. Pass 1: find main question markers ─────────────────────────────
   // Two styles are accepted, and we run two regexes then merge:
@@ -329,10 +332,15 @@ function splitQuestions(rawText) {
   //                                  but ANY non-alphanum boundary is OK — including
   //                                  "]" from "[5]" marks brackets in table rows.
   // Both capture: (1) main number, (2) optional inline sub-letter
-  const Q_STYLE = /(?:^|[^A-Za-z0-9])Q(?:uestion)?\.?\s*(\d{1,2})(?:\s*\(([a-h])\))?[.)]?\s+(?=[A-Za-z(])/gi;
+  // The word may be "Q", "Question", "Ques", or a typo such as "Questrion"; the number may be
+  // followed by ".", ")", ":" (e.g. "Question-1:", "Q.2", "Q3)").
+  const Q_STYLE = /(?:^|[^A-Za-z0-9])Q(?:u[a-z]{2,9})?[-.\s]*(\d{1,2})(?:\s*\(([a-h])\))?\s*[.):]?\s+(?=[A-Za-z(])/gi;
   // N_STYLE: bare number must be at start of line (after optional whitespace).
   // This prevents "divisible by 5." from being treated as question marker "5."
-  const N_STYLE = /(?:^|\n)\s*(\d{1,2})(?:\s*\(([a-h])\))?\s*[.)]\s+(?=[A-Za-z(])/g;
+  // Also accepts a bare number alone on its own line ("4") when text / a sub-part follows.
+  const N_STYLE = /(?:^|\n)[ \t]*(\d{1,2})(?:[ \t]*\(([a-h])\))?(?:[ \t]*[.):][ \t]+(?=[A-Za-z(])|[ \t]*(?=\n[ \t]*[A-Za-z(])|[ \t]+(?=\(?[a-h][.)][ \t]+[A-Za-z])|[ \t]+(?=[A-Z][a-z]+[ \t]+\S+[ \t]+\S+))/g;
+  // (last alternative: "3 Represent the number ..." - a number cell directly followed by a
+  //  sentence of 3+ words, as in a table row with an empty sub-letter cell; "2 Hours" is not)
 
   const markers = [];
   let m;

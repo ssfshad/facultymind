@@ -39,7 +39,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] Multi-course ShadSync (B4, SH1, SH2), SC1
 
 ### Day 4 — Nov 2: eval suite (`npm run eval`)
-- [~] Deterministic parts first. `npm run eval` exists (`eval/`, frozen 70/30 split, `eval/REPORT.md`). ShadSync math: PASS 100% (63 checks). Question extraction: FAIL, 90.9% on test vs 98% target (sub-parts on their own lines after `Q1:` / `Question 5:` are split as main questions; pipe-table layout loses sub-parts). Marks-sheet import: no importer exists yet. Intent router: needs a 100-command set and Ollama.
+- [~] Deterministic parts first. `npm run eval` exists (`eval/`, frozen 70/30 split, `eval/REPORT.md`). ShadSync math: PASS 100% (63 checks). Question extraction: PASS 99.2% on test (target 98%) on synthetic papers modelled on real DIU layouts (table rows, `Question-N:` headers, bare numbers, scenario + Requirement); NOT yet measured on real OCR output from the photographed papers. Marks-sheet import: no importer yet (needs flexible marks table, awaiting Shad's OK). Intent router: needs a 100-command set and Ollama.
 - [ ] Bloom's/CLO harness (confidence, dev/test split, ambiguity)
 - [ ] Fix failing mapper tests (ice2345, clo-mapper-fast Q3a); all test scripts exit non-zero on failure
 
