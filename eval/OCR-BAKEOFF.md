@@ -43,3 +43,18 @@ rows for text and labels -> PaddleOCR v4 only for CLO/CO/PO/Bloom tags, merged o
 - The hybrid fixes tags (45% -> 91%) and the one rotated photo, but labels and splitting do not improve.
 - The remaining split errors are partly the splitter: zero-padded numbers (`01.` -> `Q01`) and a line-by-line
   fallback when no question marker is found (continuation pages, paragraph questions).
+
+## After the splitter fixes (zero-padded numbers, "Q.I" OCR slip, no-marker fallback)
+End-to-end split F1 (the app's `splitQuestions` on each engine's text), same photos and engines:
+
+| Setup | Before | After |
+|---|---|---|
+| Hybrid, 20 photos | 49.3 | **64.5** |
+| Windows OCR rows + rotation fix, 20 photos | 49.6 | 64.2 |
+| PaddleOCR v6 small, 49 photos | 47.3 | **56.7** |
+| Windows OCR rows, 49 photos | 41.9 | 52.6 |
+| PaddleOCR v6 medium, 49 photos | 44.0 | 50.5 |
+| Tesseract (app today), 49 photos | 33.0 | 40.7 |
+
+Synthetic-paper eval unchanged (99.2% on test). Still far from target on photos; remaining errors are
+OCR misreads of the labels themselves and the splitter's regex approach on messy tables.

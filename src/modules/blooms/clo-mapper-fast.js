@@ -346,13 +346,21 @@ function splitQuestions(rawText) {
   let m;
   Q_STYLE.lastIndex = 0;
   while ((m = Q_STYLE.exec(text)) !== null) {
-    markers.push({ idx: m.index, len: m[0].length, num: m[1], sub: m[2] || null });
+    markers.push({ idx: m.index, len: m[0].length, num: String(parseInt(m[1], 10)), sub: m[2] || null });
     if (Q_STYLE.lastIndex === m.index) Q_STYLE.lastIndex++;
   }
   N_STYLE.lastIndex = 0;
   while ((m = N_STYLE.exec(text)) !== null) {
-    markers.push({ idx: m.index, len: m[0].length, num: m[1], sub: m[2] || null });
+    markers.push({ idx: m.index, len: m[0].length, num: String(parseInt(m[1], 10)), sub: m[2] || null });
     if (N_STYLE.lastIndex === m.index) N_STYLE.lastIndex++;
+  }
+
+  // OCR often reads the digit 1 as a capital I or lower-case l ("Q.I", "Q-l"). Accept that only with an
+  // explicit "Q." / "Q-" prefix and a capitalised word after it, so ordinary text is not affected.
+  const Q_OCR = /(?:^|[^A-Za-z0-9])Q[-.][ \t]*([Il])[.):]?[ \t]+(?=[A-Z])/g;
+  Q_OCR.lastIndex = 0;
+  while ((m = Q_OCR.exec(text)) !== null) {
+    markers.push({ idx: m.index, len: m[0].length, num: '1', sub: null });
   }
 
   // Sort and de-dupe overlapping matches (Q-style and N-style can overlap)
@@ -474,7 +482,16 @@ function splitQuestions(rawText) {
   if (out.length > 0) return out;
 
   // ── 5. Fallback: line-based split if no markers were detected ─────────
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 15);
+  // Page-header / instruction lines are not questions; a line that starts in lower case continues the
+  // previous line (OCR output wraps one sentence over several lines).
+  const HEADER_LINE = /\b(university|department|faculty|course\s+(code|title|teacher)|section|semester|level\s*&|full\s+marks|total\s+marks|time\s*:|examination|answer\s+(all|any))\b/i;
+  const joined = [];
+  for (const l of text.split('\n').map(x => x.trim()).filter(Boolean)) {
+    if (HEADER_LINE.test(l) && l.length < 120) continue;
+    if (joined.length && /^[a-z]/.test(l)) joined[joined.length - 1] += ' ' + l;
+    else joined.push(l);
+  }
+  const lines = joined.filter(l => l.length > 15);
   return lines.map((l, i) => ({ id: `Q${i + 1}`, text: l, marks: null }));
 }
 

@@ -104,3 +104,39 @@ Week 3: Design of RC and RLC filters with frequency response`;
     assert.equal(r.summary.overallHealth, 'EXTRACTION_FAILED');
   });
 });
+
+describe('splitQuestions: real-paper layouts and OCR quirks', () => {
+  const ids = (t) => fast.splitQuestions(t).map(q => q.id);
+
+  test('zero-padded numbers (01. 02.) become Q1 Q2', () => {
+    const t = '01. Find the resultant of the displacement.\n   a. Graphically\n   b. Analytically\n02. Find whether these four vectors can form a parallelogram.';
+    assert.deepEqual(ids(t), ['Q1(a)', 'Q1(b)', 'Q2']);
+  });
+
+  test('"Question-1:" header with typo and a)/b) lines underneath', () => {
+    const t = 'Question-1:\na) List the four pillars of object oriented programming. (9)\nb) Apply Kirchhoff voltage law to the circuit. (2)\nQuestrion-2:\na) Explain the scheduler in detail. (4)';
+    assert.deepEqual(ids(t), ['Q1(a)', 'Q1(b)', 'Q2(a)']);
+  });
+
+  test('a bare question number alone on its own line', () => {
+    const t = '1\na. Design a class hierarchy for a library system.\nb. Differentiate compile time and run time polymorphism.\n2\na. Write a program to reverse a string.';
+    assert.deepEqual(ids(t), ['Q1(a)', 'Q1(b)', 'Q2(a)']);
+  });
+
+  test('OCR reads "Q.1" as "Q.I" (capital I): still question 1', () => {
+    const t = 'Q.I A team is working on a project to develop a new bridge in an urban area. Describe the steps you would take.';
+    assert.deepEqual(ids(t), ['Q1']);
+  });
+
+  test('"Question 3" inside an N.B. line is not a question', () => {
+    const t = 'N.B: Answer all the questions (Only any one from Question 3)\nQ1. Define encapsulation and explain why it matters.\nQ2. Explain the difference between an interface and an abstract class.';
+    assert.deepEqual(ids(t), ['Q1', 'Q2']);
+  });
+
+  test('no marker at all: page headers are skipped and wrapped lines are joined', () => {
+    const t = 'Daffodil International University\nDepartment of Information Engineering\nDescribe the steps a project manager would take to prioritise risks and\nmanage them effectively over the project timeline.';
+    const out = fast.splitQuestions(t);
+    assert.equal(out.length, 1);
+    assert.ok(out[0].text.includes('manage them effectively'));
+  });
+});

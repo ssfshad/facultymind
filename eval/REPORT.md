@@ -1,6 +1,6 @@
 # FacultyMind eval report
 
-Commit: `8a31e24` (+ uncommitted changes) · Run: 2026-11-10T21:01:33.260Z
+Commit: `45bca59` (+ uncommitted changes) · Run: 2026-11-10T22:16:39.890Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
