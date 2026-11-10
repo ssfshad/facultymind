@@ -1,0 +1,30 @@
+# OCR bake-off (2026-11-11)
+
+50 phone photos of real DIU exam papers (stratified sample of 1,172; photos and the hand-made
+answer key live in `eval/data/private/`, gitignored). Tools: `eval/tools/ocr-bakeoff/`.
+All engines run offline on CPU. Seconds/photo are approximate (several engines ran at the same time).
+
+Metrics (micro-averaged, 49 scored photos; 1 ambiguous screenshot excluded):
+- **Label F1**: question/sub-question labels (`1`, `a`, `b`, `2`...) in reading order.
+- **Tag recall / precision**: CLO/CO/PO/PLO and Bloom (C1-C6) tags printed next to questions.
+- **Split F1**: `splitQuestions()` on the OCR text vs the ids derived from the answer key
+  (44 photos that start at a numbered question).
+
+| Engine | Label F1 | Tag recall | Tag precision | Split F1 | s/photo |
+|---|---|---|---|---|---|
+| ppu-small (PaddleOCR PP-OCRv6 small) | 72.7 | 77.8 | 99.6 | 47.3 | 2.2 |
+| ppu-medium (PP-OCRv6 medium) | 70.0 | 78.9 | 99.6 | 44.0 | 7.3 |
+| winocr-rows (Windows OCR + rebuilt rows) | 69.1 | 45.8 | 99.4 | 41.9 | 0.35 |
+| ppu-small-unwarp | 67.4 | 56.9 | 98.6 | 33.5 | 1.7 |
+| tess-raw (Tesseract, what the app uses) | 64.7 | 62.8 | 98.3 | 33.0 | 2.7 |
+| tess-pre (Tesseract + grayscale/normalise/2x) | 63.9 | 63.9 | 97.5 | 31.3 | 4.1 |
+| gutenye-v4 (PaddleOCR PP-OCRv4 ONNX) | 55.7 | **93.6** | 99.4 | 24.1 | 2.8 |
+| winocr (raw, column order) | 39.7 | 45.8 | 99.4 | 14.1 | 0.28 |
+
+Findings
+- No engine is good enough on raw phone photos: the best reaches ≥ 90 label-F1 on only 18 of 49 photos.
+- Two of 49 photos are rotated 90 degrees and every engine fails them: orientation fix needed.
+- Windows OCR returns column-by-column text; rebuilding rows from word boxes took it from 14% to 42% split F1.
+- Gutenye/PP-OCRv4 reads the small CLO/Bloom tags best (93.6%) but is weaker on labels.
+- Tesseract preprocessing (grayscale/normalise/upscale) did not help.
+- Targets (QUALITY.md: splitting ≥ 98%) are far away on photos; digital PDF/DOCX input is a separate, easier path.
