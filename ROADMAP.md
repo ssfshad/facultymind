@@ -8,7 +8,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 1. **Day 4: eval suite (`npm run eval`)** — see the Day 4 list below. Day 3 is done (B2/B3/B8, X1, B4/SH1/SH2, SC1).
 2. **Follow-ups from Day 2:** remove `'unsafe-inline'` from the CSP (convert 18 inline handlers); check pre-V1 vault titles for leaked passwords (real-data step, needs Shad's OK).
-3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Multi-course ShadSync is done, but the ICE415 assessment definition (`ice415_assessment_meta`) must exist first or it shows no CLOs. Real-data step: copy first, show Shad counts, wait for his OK.
+3. **Real ICE415 sheet (READY, waiting for Shad's OK):** the importer parses the real sheet cleanly (31 students, 11 columns, 341 marks, no warnings). Rule 2: run the import on a COPY of the real DB first, show Shad before/after row counts and one sample decrypted row, then wait for his OK before touching the real DB; then Shad moves the original out of the project folder. Multi-course ShadSync is done, but the ICE415 assessment definition (`ice415_assessment_meta`) must exist first or it shows no CLOs. Real-data step: copy first, show Shad counts, wait for his OK.
 
 ---
 
@@ -39,7 +39,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] Multi-course ShadSync (B4, SH1, SH2), SC1
 
 ### Day 4 — Nov 2: eval suite (`npm run eval`)
-- [~] Deterministic parts first. `npm run eval` exists (`eval/`, frozen 70/30 split, `eval/REPORT.md`). ShadSync math: PASS 100% (63 checks). Question extraction: PASS 99.2% on test (target 98%) on synthetic papers modelled on real DIU layouts (table rows, `Question-N:` headers, bare numbers, scenario + Requirement); NOT yet measured on real OCR output from the photographed papers. Marks-sheet import: no importer yet (needs flexible marks table, awaiting Shad's OK). Intent router: needs a 100-command set and Ollama.
+- [~] Deterministic parts first. `npm run eval` (`eval/`, frozen 70/30 split, `eval/REPORT.md`): ShadSync math PASS 100% (63 checks); **marks-sheet import PASS 100% cell-exact (858 cells; new flexible `assessment_columns`/`assessment_marks` tables, migration 007, `marks-importer.js`, IPC `shadsync:import-marks-sheet` with dry run)**; question extraction PASS 99.2% on synthetic papers (real phone photos: best 64% end-to-end, see `eval/OCR-BAKEOFF.md`). Intent router: needs a 100-command set and Ollama.
 - [ ] Bloom's/CLO harness (confidence, dev/test split, ambiguity)
 - [ ] Fix failing mapper tests (ice2345, clo-mapper-fast Q3a); all test scripts exit non-zero on failure
 

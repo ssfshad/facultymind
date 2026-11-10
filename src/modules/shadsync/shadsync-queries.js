@@ -19,7 +19,29 @@ function getCourseData(db, courseId) {
   const coPoMap = db.prepare("SELECT * FROM co_po_map").all();
 
   const students = db.prepare("SELECT * FROM students WHERE course_id=?").all(courseId);
-  const marks = db.prepare("SELECT * FROM marks WHERE course_id=?").all(courseId);
+  let marks = db.prepare("SELECT * FROM marks WHERE course_id=?").all(courseId);
+
+  // A course imported from a marks sheet has its own assessment columns (migration 007): they replace the
+  // six fixed legacy columns. Rows look like { student_id, <col_key>: value|null }; null = blank cell.
+  const cols = db.prepare("SELECT * FROM assessment_columns WHERE course_id=? ORDER BY position").all(courseId);
+  if (cols.length) {
+    const byId = new Map(cols.map(c => [c.id, c]));
+    const rows = new Map();
+    for (const m of db.prepare(`SELECT m.student_id, m.column_id, m.value FROM assessment_marks m
+                                JOIN assessment_columns c ON c.id = m.column_id WHERE c.course_id=?`).all(courseId)) {
+      if (!rows.has(m.student_id)) rows.set(m.student_id, { student_id: m.student_id });
+      rows.get(m.student_id)[byId.get(m.column_id).col_key] = m.value;
+    }
+    marks = [...rows.values()];
+    assessmentMeta.max_marks = Object.fromEntries(cols.map(c => [c.col_key, c.max_marks]));
+    assessmentMeta.clo_map = assessmentMeta.clo_map || {};
+    // each column counts once toward every CO it is mapped to
+    assessmentMeta.co_map = {};
+    for (const c of cols) for (const co of JSON.parse(c.co_codes || '[]')) {
+      (assessmentMeta.co_map[co] = assessmentMeta.co_map[co] || {})[c.col_key] = 1;
+    }
+    assessmentMeta.flexible = true;
+  }
   
   // decrypt names/ids
   const decryptedStudents = students.map(s => {

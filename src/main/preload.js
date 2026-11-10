@@ -124,6 +124,7 @@ contextBridge.exposeInMainWorld('api', {
     saveClo:        (p) => ipcRenderer.invoke('shadsync:saveClo', p),
     saveCo:         (p) => ipcRenderer.invoke('shadsync:saveCo', p),
     savePo:         (p) => ipcRenderer.invoke('shadsync:savePo', p),
+    importMarksSheet: (p) => ipcRenderer.invoke('shadsync:import-marks-sheet', p),
     exportPdf:      (html) => ipcRenderer.invoke('shadsync:export-pdf', html),
   },
 

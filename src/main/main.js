@@ -869,6 +869,22 @@ function setupIpcHandlers() {
     });
   });
 
+  // Marks sheet (.xls/.xlsx) -> ShadSync. dryRun:true only parses and returns counts (no names/IDs, nothing written).
+  ipcMain.handle('shadsync:import-marks-sheet', (_, { data, fileName, courseCode, dryRun } = {}) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      if (!data || !/\.(xls|xlsx)$/i.test(String(fileName || ''))) return { ok: false, error: 'Choose an .xls or .xlsx marks sheet.' };
+      const buf = Buffer.from(data);
+      if (buf.length > 20 * 1024 * 1024) return { ok: false, error: 'The file is larger than 20 MB.' };
+      const importer = require('../modules/shadsync/marks-importer');
+      const parsed = importer.parseMarksSheet(buf);
+      if (dryRun) return { ok: true, preview: importer.previewMarksSheet(parsed) };
+      return { ok: true, result: importer.importMarksSheet(dbHandle, parsed, { courseCode }) };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
   // BAETE PDF Export
   ipcMain.handle('shadsync:export-pdf', async (event, htmlContent) => {
     try {

@@ -25,7 +25,7 @@ if (process.env.FM_EVAL_CHILD !== '1') {
   process.exit(res.status ?? 1);
 }
 
-const COMPONENTS = ['shadsync-math', 'question-split'];
+const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split'];
 
 function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch (_) { return 'unknown'; } }
 
@@ -58,7 +58,7 @@ function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encodin
     ...results.flatMap(r => [`### ${r.name}`, r.note ? `${r.note}` : '', '',
       ...(r.failures.length ? ['Failures:', ...r.failures.slice(0, 40).map(f => `- ${f}`)] : ['No failures.']), '']),
     '## Not yet measured', '',
-    '- Marks-sheet import (no importer exists yet), Bloom\'s level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.', '',
+    '- Bloom\'s level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.', '',
   ];
   fs.writeFileSync(path.join(__dirname, 'REPORT.md'), lines.join('\n'));
 

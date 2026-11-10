@@ -1,5 +1,32 @@
 const queries = require('./shadsync-queries');
 
+/**
+ * Attainment of one outcome from the assessment columns mapped to it ({ column: weight }).
+ * In a marks-sheet course a student counts only if they have at least one non-blank mark in a mapped
+ * column (a blank counts as 0 for students who do). Returns null when no scored assessment is mapped.
+ */
+function attainmentFor(map, meta, marks, students, threshold) {
+  let totalMaxMarks = 0;
+  for (const [asmnt, weight] of Object.entries(map)) totalMaxMarks += (meta.max_marks[asmnt] || 0) * weight;
+  if (!(totalMaxMarks > 0)) return null;
+
+  let sum = 0, graded = 0;
+  const belowList = [];
+  for (const row of marks) {
+    if (meta.flexible && !Object.keys(map).some(k => row[k] != null)) continue;
+    let studentSum = 0;
+    for (const [asmnt, weight] of Object.entries(map)) studentSum += (row[asmnt] || 0) * weight;
+    const pct = (studentSum / totalMaxMarks) * 100;
+    sum += pct; graded++;
+    if (pct < threshold) {
+      const st = students.find(s => s.id === row.student_id);
+      belowList.push({ name: st ? st.realName : 'Unknown', pct: Number(pct.toFixed(1)) });
+    }
+  }
+  belowList.sort((x, y) => x.pct - y.pct); // lowest marks first
+  return { avg: graded > 0 ? sum / graded : 0, graded, belowList };
+}
+
 function calculateCourseAttainment(db, courseId) {
   const data = queries.getCourseData(db, courseId);
   const { meta, clos, cos, pos, coCloMap, coPoMap, students, marks } = data;
@@ -14,34 +41,10 @@ function calculateCourseAttainment(db, courseId) {
     const map = meta.clo_map[clo.code];
     if(!map) return;
     
-    let totalMaxMarks = 0;
-    for(const [asmnt, weight] of Object.entries(map)) {
-       totalMaxMarks += (meta.max_marks[asmnt] || 0) * weight;
-    }
-    if(!(totalMaxMarks > 0)) return; // CLO mapped to no scored assessment: no data
-    
-    let sumAttainments = 0;
-    const belowList = [];
-    
-    marks.forEach(markRow => {
-      let studentSum = 0;
-      for(const [asmnt, weight] of Object.entries(map)) {
-         studentSum += (markRow[asmnt] || 0) * weight;
-      }
-      
-      const pct = (studentSum / totalMaxMarks) * 100;
-      sumAttainments += pct;
-      
-      if(pct < threshold) {
-         const st = students.find(s => s.id === markRow.student_id);
-         belowList.push({ name: st ? st.realName : 'Unknown', pct: Number(pct.toFixed(1)) });
-      }
-    });
-    
+    const att = attainmentFor(map, meta, marks, students, threshold);
+    if(!att) return; // CLO mapped to no scored assessment: no data
+    const { avg, graded, belowList } = att;
     // Average over students who have a marks row (SH2: enrolled-but-ungraded students don't count)
-    const graded = marks.length;
-    const avg = graded > 0 ? (sumAttainments / graded) : 0;
-    belowList.sort((a,b) => a.pct - b.pct); // Lowest marks first
     
     cloAttainment[clo.code] = {
       avg: Number(avg.toFixed(1)),
@@ -54,6 +57,15 @@ function calculateCourseAttainment(db, courseId) {
   // 2. CO Attainment
   const coAttainment = {}; // co.code -> { avg: %, below_threshold: bool }
   cos.forEach(co => {
+    // CO mapped straight to assessment columns (marks-sheet courses): no CLO in between
+    const directMap = meta.co_map && meta.co_map[co.code];
+    if (directMap) {
+      const att = attainmentFor(directMap, meta, marks, students, threshold);
+      if (att) {
+        coAttainment[co.code] = { avg: Number(att.avg.toFixed(1)), below_threshold: att.avg < threshold, below_count: att.belowList.length, students_below: att.belowList };
+        return;
+      }
+    }
     const mappings = coCloMap.filter(m => m.co_id === co.id);
     let coSum = 0;
     let totalWeight = 0;

@@ -109,6 +109,42 @@ describe('IPC: core flows (safety net)', () => {
   });
 });
 
+describe('IPC: marks sheet import', () => {
+  const XLSX = require(require('path').join(h.ROOT, 'node_modules', 'xlsx'));
+  const rows = [
+    ['Course', 'IPC Test Course (IPC501)'], ['Section', 'A'],
+    ['Indicators', null, null, 'Quiz (10M)'], ['Description', null, null, '1 (10.00M)'], ['CO Mapping', null, null, 'CO1'],
+    ['SL No.', 'Student USN', 'Student Name', '1 (10.00M)'],
+    [1, '900-00-001', 'Ipc Student One', 10], [2, '900-00-002', 'Ipc Student Two', 4],
+  ];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'S');
+  const data = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+
+  test('dry run returns counts only and writes nothing', async () => {
+    const before = (await h.invoke('diu:courses')).courses.length;
+    const r = await h.invoke('shadsync:import-marks-sheet', { data, fileName: 'sheet.xlsx', dryRun: true });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.preview.students, 2);
+    assert.ok(!JSON.stringify(r).includes('Ipc Student'), 'preview must not contain student names');
+    assert.equal((await h.invoke('diu:courses')).courses.length, before);
+  });
+
+  test('import creates the course, then ShadSync reports CO attainment (and names never come back in the summary)', async () => {
+    const r = await h.invoke('shadsync:import-marks-sheet', { data, fileName: 'sheet.xlsx' });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.result.students.created, 2);
+    assert.ok(!JSON.stringify(r).includes('Ipc Student'));
+    const a = await h.invoke('shadsync:attainment', 'IPC501');
+    assert.equal(a.ok, true, a.error);
+    assert.equal(a.data.co.CO1.avg, 70); // (100 + 40) / 2
+  });
+
+  test('wrong file types are refused', async () => {
+    const r = await h.invoke('shadsync:import-marks-sheet', { data, fileName: 'sheet.pdf' });
+    assert.equal(r.ok, false);
+  });
+});
+
 describe('IPC: bugs', () => {
   test('BUG-B2: GPT-4o is unusable — key saved as "openai", looked up as "gpt4o"', async () => {
     await h.invoke('keys:save', { service: 'openai', key: 'sk-openai-test' }); // exactly what Settings does

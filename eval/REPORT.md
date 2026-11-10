@@ -1,16 +1,22 @@
 # FacultyMind eval report
 
-Commit: `45bca59` (+ uncommitted changes) · Run: 2026-11-10T22:16:39.890Z
+Commit: `46b9922` (+ uncommitted changes) · Run: 2026-11-10T22:30:07.404Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
 | ShadSync attainment math | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
+| Marks-sheet import (cell-exact) | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
 | Question extraction (synthetic papers) | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
 
 ## Details
 
 ### ShadSync attainment math
 8 cases; deterministic, no dev/test split needed
+
+No failures.
+
+### Marks-sheet import (cell-exact)
+6 synthetic sheets (.xls and .xlsx; 1-9 columns; with/without CO, PO, Bloom rows; USN/ID/Roll headers; blanks; summary rows)
 
 No failures.
 
@@ -22,4 +28,4 @@ Failures:
 
 ## Not yet measured
 
-- Marks-sheet import (no importer exists yet), Bloom's level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.
+- Bloom's level, question→CLO map, Syllabus Doctor gaps, gap explanations, intent router: see ROADMAP Day 4.
