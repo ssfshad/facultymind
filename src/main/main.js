@@ -95,11 +95,7 @@ function loadModules() {
 
           if (ollamaAvailable && activeModel !== 'ollama') {
             // Check if the current active model has a key
-            let hasKey = false;
-            try {
-              const key = await Promise.resolve(activeKeystore.getKey(activeModel));
-              hasKey = !!key;
-            } catch (_) {}
+            const hasKey = !!(await require('../modules/ai/api-key').getApiKey(activeKeystore, activeModel));
 
             if (!hasKey) {
               // No cloud key set — auto-switch to local Ollama
@@ -114,7 +110,7 @@ function loadModules() {
           }
 
           // Standard fallback: if active model has no key, try openrouter
-          const key = await Promise.resolve(activeKeystore.getKey(activeModel)).catch(() => null);
+          const key = await require('../modules/ai/api-key').getApiKey(activeKeystore, activeModel);
           if (!key && activeModel !== 'openrouter' && activeModel !== 'ollama') {
             const orKey = await Promise.resolve(activeKeystore.getKey('openrouter')).catch(() => null);
             if (orKey) {
@@ -213,9 +209,9 @@ function createWindow() {
       // 2. Run daily training if needed (async, non-blocking)
       if (dbHandle && aiRouter && activeKeystore) {
         const activeModel = aiRouter.getActiveModel();
-        let apiKey = null;
-        try { apiKey = await Promise.resolve(activeKeystore.getKey(activeModel)); } catch(_) {}
-        if (apiKey) runDailyTraining(dbHandle, aiRouter, apiKey, activeModel).catch(() => {});
+        const { getApiKey, isUsable } = require('../modules/ai/api-key');
+        const apiKey = await getApiKey(activeKeystore, activeModel);
+        if (isUsable(activeModel, apiKey)) runDailyTraining(dbHandle, aiRouter, apiKey, activeModel).catch(() => {});
       }
 
       // 3. Proactive greeting with full context
@@ -356,8 +352,9 @@ app.on('window-all-closed', async () => {
      const keychainModule = require('../modules/security/keychain');
      const { storeReflection } = require('../modules/memory/memory-manager');
      const activeModel = aiRouter.getActiveModel();
-     const apiKey = await keychainModule.getKey(activeModel);
-     if (apiKey && dbModule) {
+     const { getApiKey, isUsable } = require('../modules/ai/api-key');
+     const apiKey = await getApiKey(keychain || portableConfig, activeModel);
+     if (isUsable(activeModel, apiKey) && dbModule) {
          // Create daily synthesis
          const response = await aiRouter.send("Synthesize today's activity, interactions, and any newly established rules. What should you remember for tomorrow?", {}, { apiKey, model: activeModel, systemPrompt: "You are the AI concluding the day. Reflect and store lessons learned. Respond only with the raw text.", maxTokens: 300 });
          storeReflection(response.text);
@@ -602,8 +599,7 @@ function setupIpcHandlers() {
 
       // Ollama runs locally — no API key needed
       if (activeModel !== 'ollama') {
-        if (keychain) apiKey = await keychain.getKey(activeModel);
-        else if (portableConfig) apiKey = portableConfig.getKey(activeModel);
+        apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
         if (!apiKey) return { ok: false, error: `No API key set for ${activeModel}. Go to Settings to add your key.` };
       }
 
@@ -796,8 +792,9 @@ function setupIpcHandlers() {
       // Perform AI categorization on the fetched batch
       if (aiRouter && emails.length > 0) {
         const activeModel = aiRouter.getActiveModel();
-        const apiKey = await activeKeystore.getKey(activeModel);
-        if (apiKey) {
+        const { getApiKey, isUsable } = require('../modules/ai/api-key');
+        const apiKey = await getApiKey(activeKeystore, activeModel);
+        if (isUsable(activeModel, apiKey)) {
            emails = await classifyBatch(aiRouter, emails, apiKey, activeModel);
         }
       }
@@ -1134,12 +1131,8 @@ function setupIpcHandlers() {
 
       // Ollama runs locally — no API key needed
       if (activeModel !== 'ollama') {
-        const activeKeystore = keychain || portableConfig;
-        if (activeKeystore) {
-          try { gApiKey = await Promise.resolve(activeKeystore.getKey(activeModel)); } catch (_) {}
-          if (!gApiKey) try { gApiKey = await Promise.resolve(activeKeystore.getKey('openai')); } catch (_) {}
-          if (!gApiKey) try { gApiKey = await Promise.resolve(activeKeystore.getKey('anthropic')); } catch (_) {}
-        }
+        // B8: only the active provider's own key — never another provider's
+        gApiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
         if (!gApiKey) return { ok: false, error: 'No API key available. Set one in Settings.' };
       }
 
@@ -1228,12 +1221,8 @@ function setupIpcHandlers() {
       let apiKey = null;
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
       if (activeModel !== 'ollama') {
-        const activeKeystore = keychain || portableConfig;
-        if (activeKeystore) {
-          try { apiKey = await Promise.resolve(activeKeystore.getKey(activeModel)); } catch (_) {}
-          if (!apiKey) try { apiKey = await Promise.resolve(activeKeystore.getKey('openai')); } catch (_) {}
-          if (!apiKey) try { apiKey = await Promise.resolve(activeKeystore.getKey('anthropic')); } catch (_) {}
-        }
+        // B8: only the active provider's own key — never another provider's
+        apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
       }
 
       // Always try to fetch the OpenRouter key separately — even when active
@@ -1359,8 +1348,7 @@ function setupIpcHandlers() {
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
       let apiKey = null;
       if (activeModel !== 'ollama') {
-        const ks = keychain || portableConfig;
-        if (ks) { try { apiKey = await ks.getKey(activeModel); } catch (_) {} }
+        apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
       }
       const { bloomsCloParserPrompt } = require('../prompts/templates/blooms-clo-parser');
       const total = imageBuffers.length;
@@ -1866,9 +1854,9 @@ function setupIpcHandlers() {
       } else if (text && aiRouter && activeKeystore) {
         // Natural language rule (from chat) — AI parses it
         const activeModel = aiRouter.getActiveModel();
-        let apiKey = null;
-        try { apiKey = await Promise.resolve(activeKeystore.getKey(activeModel)); } catch(_) {}
-        if (apiKey) {
+        const { getApiKey, isUsable } = require('../modules/ai/api-key');
+        const apiKey = await getApiKey(activeKeystore, activeModel);
+        if (isUsable(activeModel, apiKey)) {
           id = await rulesEngine.parseAndSaveRule(dbHandle, text, aiRouter, apiKey, activeModel);
         } else {
           id = rulesEngine.addRule(dbHandle, 'general', text, { raw: text }, 'explicit');

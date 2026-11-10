@@ -46,7 +46,7 @@ describe('cortex proactive engine', () => {
     assert.deepEqual(r.buttons, [{ label: 'Show emails', action: 'nav:email' }]);
   });
 
-  test('BUG-B3: with Ollama active, Cortex never calls the AI', { todo: 'BUG-B3 requires a key for the active model' }, async () => {
+  test('BUG-B3: with Ollama active, Cortex never calls the AI', async () => {
     const pe = freshProactive();
     const db = quietDb();
     const ai = h.fakeAiRouter({ active: 'ollama', reply: 'Good afternoon.' });
@@ -125,7 +125,7 @@ describe('email monitor', () => {
     assert.equal(forW3, 1, 'second important email was silently dropped (no chat alert, no OS notification)');
   });
 
-  test('BUG-B3: with Ollama active, emails are never classified', { todo: 'BUG-B3 requires a key for the active model' }, async () => {
+  test('BUG-B3: with Ollama active, emails are never classified', async () => {
     h.sentToRenderer.length = 0;
     const n = loadNotificationsWith(async () => [email('x1')]);
     const ai = h.fakeAiRouter({ active: 'ollama', reply: JSON.stringify([{ id: 'x1', category: 'Work', priority: 'HIGH', summary: 's' }]) });

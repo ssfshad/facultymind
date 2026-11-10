@@ -34,7 +34,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 - [x] D1 attendance wipe, D3 failed import closes DB
 
 ### Day 3 — Nov 1: hero flow works for any course, on Ollama
-- [ ] `getApiKey` helper (B2, B3, B8)
+- [x] `getApiKey` helper (B2, B3, B8)
 - [ ] X1 pdf-parse v2 fallback
 - [ ] Multi-course ShadSync (B4, SH1, SH2), SC1
 

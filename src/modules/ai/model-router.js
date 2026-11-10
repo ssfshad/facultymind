@@ -821,8 +821,10 @@ ${snippet}
 ---`;
 
   try {
+    const apiKey = await require('./api-key').getApiKey(keychainConfig, _activeModel);
     const resp = await send(prompt, {}, {
       model: _activeModel,
+      apiKey,
       systemPrompt: 'You are an intelligent document router. Output only valid JSON.',
       isJson: true,
       // Dropped spreadsheets, rosters and marks sheets never go to a cloud model

@@ -35,8 +35,9 @@ async function syncEmails() {
 
     if (_aiRouter) {
       const activeModel = _aiRouter.getActiveModel();
-      const apiKey = await Promise.resolve(_keychain.getKey(activeModel));
-      if (apiKey) {
+      const { getApiKey, isUsable } = require('../ai/api-key');
+      const apiKey = await getApiKey(_keychain, activeModel);
+      if (isUsable(activeModel, apiKey)) {
         const { classifyBatch } = require('./email-classifier');
         emails = await classifyBatch(_aiRouter, emails, apiKey, activeModel);
       }

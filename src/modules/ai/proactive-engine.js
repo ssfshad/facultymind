@@ -74,11 +74,9 @@ function markFired(triggerType) {
 
 async function callAI(db, aiRouter, keystore, triggerInstruction, extras = {}) {
   const activeModel = aiRouter.getActiveModel();
-  let apiKey = null;
-  try {
-    apiKey = await Promise.resolve(keystore.getKey(activeModel));
-  } catch (_) {}
-  if (!apiKey) return null;
+  const { getApiKey, isUsable } = require('./api-key');
+  const apiKey = await getApiKey(keystore, activeModel);
+  if (!isUsable(activeModel, apiKey)) return null; // cloud model without a key; local needs none
 
   const context = buildFullContext(db, extras);
   const systemPrompt = `${BASE_SYSTEM}\n\n${context}`;

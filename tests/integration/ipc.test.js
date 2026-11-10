@@ -110,7 +110,7 @@ describe('IPC: core flows (safety net)', () => {
 });
 
 describe('IPC: bugs', () => {
-  test('BUG-B2: GPT-4o is unusable — key saved as "openai", looked up as "gpt4o"', { todo: 'BUG-B2' }, async () => {
+  test('BUG-B2: GPT-4o is unusable — key saved as "openai", looked up as "gpt4o"', async () => {
     await h.invoke('keys:save', { service: 'openai', key: 'sk-openai-test' }); // exactly what Settings does
     await h.invoke('ai:model-switch', 'gpt4o');
     const r = await h.invoke('ai:send', { message: 'hello', context: {}, options: {} });
