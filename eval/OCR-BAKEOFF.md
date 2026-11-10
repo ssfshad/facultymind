@@ -58,3 +58,18 @@ End-to-end split F1 (the app's `splitQuestions` on each engine's text), same pho
 
 Synthetic-paper eval unchanged (99.2% on test). Still far from target on photos; remaining errors are
 OCR misreads of the labels themselves and the splitter's regex approach on messy tables.
+
+## Shipped in the app (2026-11-11): Windows OCR first, Tesseract as fallback
+`src/modules/blooms/win-ocr.js` (+ `win-ocr.ps1`) is now the first-choice engine for images and scanned PDF pages
+(rows rebuilt from word boxes, 90/180/270 rotation retry when the page does not read like English).
+Tesseract remains for macOS, for a failed Windows OCR call, and for pages where Windows OCR finds < 20 characters.
+The app's own code path (`recognizeImageBuffer`) on the same photos:
+
+| | Split F1 (49 photos) | Split F1 (20-photo subset) | s/photo |
+|---|---|---|---|
+| Tesseract (before) | 40.7 | 46.5 | 2.67 |
+| **App OCR now** | **54.7** | **65.7** | **0.68** |
+| Experimental hybrid (+ PaddleOCR v4 tags) | n/a | 64.5 | ~3 |
+
+Both 90-degree-rotated photos, which Tesseract read as garbage, now read correctly. The hybrid's extra tag pass is not
+shipped: it adds a second engine for about the same splitting score.

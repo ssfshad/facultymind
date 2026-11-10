@@ -104,6 +104,26 @@ async function renderPdfToImages(pdfBuffer) {
   return images;
 }
 
+/** Pages with fewer non-space characters than this are treated as "no text found" by Windows OCR. */
+const MIN_USEFUL_CHARS = 20;
+
+/**
+ * Windows built-in OCR first (faster and better on phone photos; see eval/OCR-BAKEOFF.md).
+ * Returns one text per image ('' where it found too little) or null when Windows OCR is unavailable
+ * or failed, in which case the caller uses Tesseract.
+ */
+async function windowsFirst(buffers) {
+  try {
+    const winOcr = require('./win-ocr');
+    if (!(await winOcr.isAvailable())) return null;
+    const texts = await winOcr.recognizeImages(buffers);
+    return texts.map(t => (t.replace(/\s+/g, '').length >= MIN_USEFUL_CHARS ? t : ''));
+  } catch (e) {
+    console.warn('[OCR] Windows OCR unavailable, using Tesseract:', e.message);
+    return null;
+  }
+}
+
 /**
  * Run OCR directly on an image buffer (PNG, JPG, WEBP, BMP).
  * No PDF rendering needed — Tesseract accepts image buffers directly.
@@ -113,10 +133,12 @@ async function renderPdfToImages(pdfBuffer) {
  * @returns {Promise<string>} extracted text
  */
 async function recognizeImageBuffer(imageBuffer, onProgress) {
-  const worker = await getWorker();
   if (onProgress) {
     try { onProgress(1, 1); } catch (_) {}
   }
+  const win = await windowsFirst([imageBuffer]);
+  if (win && win[0]) return win[0];
+  const worker = await getWorker();
   const { data: { text } } = await worker.recognize(imageBuffer);
   return text ? text.trim() : '';
 }
@@ -129,10 +151,11 @@ async function recognizeImageBuffer(imageBuffer, onProgress) {
  * @returns {Promise<string>} extracted text from all pages
  */
 async function recognizePdfBuffer(pdfBuffer, onProgress) {
-  const worker = await getWorker();
   const images = await renderPdfToImages(pdfBuffer);
   const total  = images.length;
   const texts  = [];
+  const win    = await windowsFirst(images);   // null when unavailable -> Tesseract for every page
+  let worker   = null;
 
   for (let i = 0; i < images.length; i++) {
     const pageNum = i + 1;
@@ -141,6 +164,8 @@ async function recognizePdfBuffer(pdfBuffer, onProgress) {
     }
 
     try {
+      if (win && win[i]) { texts.push(win[i]); continue; }
+      worker = worker || await getWorker();
       const { data: { text } } = await worker.recognize(images[i]);
       const pageText = text ? text.trim() : '';
       if (pageText) texts.push(pageText);
