@@ -6,9 +6,9 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-1. **Day 3: hero flow works for any course, on Ollama:** `getApiKey` helper (B2, B3, B8; includes dropped-file routing never getting a key), X1 pdf-parse v2 fallback, multi-course ShadSync (B4, SH1, SH2), SC1.
+1. **Day 4: eval suite (`npm run eval`)** — see the Day 4 list below. Day 3 is done (B2/B3/B8, X1, B4/SH1/SH2, SC1).
 2. **Follow-ups from Day 2:** remove `'unsafe-inline'` from the CSP (convert 18 inline handlers); check pre-V1 vault titles for leaked passwords (real-data step, needs Shad's OK).
-3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Don't import it before then.
+3. **Real ICE415 sheet:** import the real ICE415 sheet through the app (encrypted) once Day 3 multi-course ShadSync is done; then Shad moves the original out of the project folder. Multi-course ShadSync is done, but the ICE415 assessment definition (`ice415_assessment_meta`) must exist first or it shows no CLOs. Real-data step: copy first, show Shad counts, wait for his OK.
 
 ---
 
@@ -35,8 +35,8 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ### Day 3 — Nov 1: hero flow works for any course, on Ollama
 - [x] `getApiKey` helper (B2, B3, B8)
-- [ ] X1 pdf-parse v2 fallback
-- [ ] Multi-course ShadSync (B4, SH1, SH2), SC1
+- [x] X1 pdf-parse v2 fallback
+- [x] Multi-course ShadSync (B4, SH1, SH2), SC1
 
 ### Day 4 — Nov 2: eval suite (`npm run eval`)
 - [ ] Deterministic parts first: ShadSync math, marks import, extraction, intent router
