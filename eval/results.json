@@ -7,17 +7,20 @@
   "value": 0.9908536585365854,
   "n": 328,
   "unit": "commands (test)",
-  "note": "TEST: model only 81.7%; rules decide 316/328 = 96.3% (256/328 = 78.0% instant, the rest with the model filling details) with precision 316/316 = 100.0%; combined 325/328 = 99.1%; by tag: clean 163/163, typo 79/81, banglish 83/84. DEV: model only 82.9%; rules decide 717/765 = 93.7% (585/765 = 76.5% instant, the rest with the model filling details) with precision 717/717 = 100.0%; combined 760/765 = 99.3%; by tag: clean 360/361, typo 221/225, banglish 179/179. The 100 hand-written natural commands (all splits): combined 93/93 = 100.0%, model only 83/93 = 89.2%. 7 ambiguous not scored. Median latency 0 ms combined vs 2380 ms model-only.",
+  "note": "TEST: model only 81.4%; rules decide 316/328 = 96.3% (256/328 = 78.0% instant, the rest with the model filling details) with precision 316/316 = 100.0%; combined 325/328 = 99.1%; by tag: clean 163/163, typo 79/81, banglish 83/84. DEV: model-only baseline: test split only; rules decide 717/765 = 93.7% (585/765 = 76.5% instant, the rest with the model filling details) with precision 717/717 = 100.0%; combined 757/765 = 99.0%; by tag: clean 360/361, typo 218/225, banglish 179/179. The 100 hand-written natural commands (all splits): combined 38/38 = 100.0%, model only 34/38 = 89.5%. 7 ambiguous not scored. Median latency 0 ms combined vs 2441 ms model-only.",
   "failures": [
    "[dev][LLM] \"brig up the DIU portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
-   "[dev][LLM] \"store my router password in the vault\" (clean): expected VAULT_SAVE, got GENERAL_CHAT",
+   "[dev][LLM] \"can you help me uderstand Ohm's law\" (typo): expected GENERAL_CHAT, got MEMORY_STATUS",
+   "[dev][LLM] \"wrte a short poem about lab server\" (typo): expected GENERAL_CHAT, got VAULT_SAVE",
+   "[dev][LLM] \"wrte a short poem about wifi\" (typo): expected GENERAL_CHAT, got MEMORY_STATUS",
    "[dev][LLM] \"brng up the DIU portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
+   "[dev][LLM] \"what did I save about machine learning\" (clean): expected VAULT_SEARCH, got MEMORY_STATUS",
    "[dev][LLM] \"strt the BLC portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
    "[dev][LLM] \"Who failled ICE205 in the portal results?\" (typo): expected DIU_PORTAL_QUERY, got SHADSYNC_QUERY"
   ],
   "pass": true,
-  "commit": "c9bd05d (+ uncommitted changes)",
-  "at": "2026-11-11T00:29:03.912Z"
+  "commit": "e862d98 (+ uncommitted changes)",
+  "at": "2026-11-11T03:55:24.239Z"
  },
  "shadsync-math": {
   "id": "shadsync-math",

@@ -22,7 +22,7 @@ const MODEL = 'qwen2.5:3b-instruct';
 
 function loadCache() { try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch (_) { return {}; } }
 function saveCache(c) { fs.mkdirSync(CACHE_DIR, { recursive: true }); fs.writeFileSync(CACHE_FILE, JSON.stringify(c)); }
-const keyOf = (text) => crypto.createHash('sha1').update(`${INTENT_SYSTEM_PROMPT}|${MODEL}|${text}`).digest('hex');
+const keyOf = (text) => crypto.createHash('sha1').update(`${INTENT_SYSTEM_PROMPT}|${MODEL}|jsonobject|${text}`).digest('hex');
 
 async function askModel(text) {
   const t0 = Date.now();
@@ -45,12 +45,20 @@ module.exports = async function run() {
   const results = [];
   for (const c of commands) {
     const k = keyOf(c.text);
+    const rule0 = rules.classifyByRules(c.text);
+    // The model is only needed where a rule does not settle the intent, and for the model-alone baseline on the TEST split
+    // (dev baselines are not reported), which keeps a cold run to ~15 minutes instead of ~1 hour.
+    if (!cache[k] && rule0 && !rule0.needsModel && !split.test.includes(c.id)) {
+      results.push({ id: c.id, text: c.text, tag: c.tag, ambiguous: !!c.ambiguous, expected: c.intent, llm: null, ms: 0,
+                     rule: rule0.intent, hinted: false, combined: rule0.intent, combinedMs: 0 });
+      continue;
+    }
     if (!cache[k]) {
       if (!fresh) await askModel('hello'); // warm-up: the first call loads the model into memory
       cache[k] = await askModel(c.text);
       if (++fresh % 25 === 0) saveCache(cache);
     }
-    const rule = rules.classifyByRules(c.text);
+    const rule = rule0;
     results.push({ id: c.id, text: c.text, tag: c.tag, ambiguous: !!c.ambiguous, expected: c.intent,
                    llm: cache[k].got, ms: cache[k].ms, rule: rule ? rule.intent : null, hinted: !!(rule && rule.needsModel),
                    combined: rule ? rule.intent : cache[k].got,
@@ -66,15 +74,15 @@ module.exports = async function run() {
   const frac = (a, b) => (b ? `${a}/${b} = ${(100 * a / b).toFixed(1)}%` : 'n/a');
   const stat = (rs) => {
     const rr = ruled(rs), instant = rr.filter(r => !r.hinted);
-    return `model only ${(100 * acc(rs, r => r.llm)).toFixed(1)}%; rules decide ${frac(rr.length, rs.length)} (${frac(instant.length, rs.length)} instant, the rest with the model filling details) ` +
+    return `${rs.every(r => r.llm !== null) ? `model only ${(100 * acc(rs, r => r.llm)).toFixed(1)}%` : 'model-only baseline: test split only'}; rules decide ${frac(rr.length, rs.length)} (${frac(instant.length, rs.length)} instant, the rest with the model filling details) ` +
            `with precision ${frac(rr.filter(r => r.rule === r.expected).length, rr.length)}; combined ${frac(rs.filter(r => r.combined === r.expected).length, rs.length)}`;
   };
-  const natural = results.filter(r => r.id.startsWith('cmd-') && !r.ambiguous);
+  const natural = results.filter(r => r.id.startsWith('cmd-') && !r.ambiguous && r.llm !== null);
   const byTag = (rs) => ['clean', 'typo', 'banglish'].map(t => {
     const x = rs.filter(r => r.tag === t); return `${t} ${x.filter(r => r.combined === r.expected).length}/${x.length}`;
   }).join(', ');
   const msSorted = results.map(r => r.combinedMs).sort((a, b) => a - b);
-  const llmMs = results.map(r => r.ms).sort((a, b) => a - b);
+  const llmMs = results.filter(r => r.llm !== null).map(r => r.ms).sort((a, b) => a - b);
 
   const failures = [
     ...dev.filter(r => r.rule && r.rule !== r.expected).map(r => `[dev][RULE WRONG] "${r.text}" (${r.tag}): expected ${r.expected}, rule said ${r.rule}`),

@@ -394,10 +394,15 @@ async function sendOllama(userMessage, context, options) {
     messages,
     stream: false,
     think: enableThinking,   // root-level — NOT inside options{}
+    // jsonObject: the caller expects ONE JSON object -> Ollama constrains decoding so the reply is always valid JSON
+    // (small models otherwise slip a stray bracket). Opt-in: some callers expect a JSON array, which this mode rejects.
+    // jsonSchema: a JSON schema the reply must follow exactly (fixed fields, allowed values, array sizes): stronger than 'json'
+    ...(options.jsonSchema ? { format: options.jsonSchema } : options.jsonObject ? { format: 'json' } : {}),
     options: {
       temperature: options.isJson ? 0.0 : 0.2,  // 0.0 for JSON tasks = zero drift
       num_predict: options.maxTokens || 1024,
       num_ctx: options.numCtx || 4096,           // default 4096; callers raise only when needed
+      ...(options.ollamaOptions || {}),          // per-model sampling (e.g. Qwen3.x needs a little randomness to avoid repeat loops)
     },
   });
 
@@ -564,17 +569,20 @@ async function classifyIntent(userMessage, options = {}) {
   // A rule with needsModel is certain of the intent but the handler needs entities only the model extracts
   // (reminder text/time, vault content, CLO text): the model still runs, with the intent as a hint.
   let hint = null;
-  if (!options.skipRules) {
+  if (options.intentHint) {
+    hint = { intent: options.intentHint, entities: {} };      // explicit hint (used by the model comparison eval)
+  } else if (!options.skipRules) {
     const byRule = require('./intent-rules').classifyByRules(userMessage);
     if (byRule && !byRule.needsModel) return byRule;
     hint = byRule;
   }
-  const prompt = intentClassifierPrompt(userMessage, hint ? hint.intent : null);
+  const prompt = intentClassifierPrompt(userMessage, hint ? hint.intent : null, options.now ? new Date(options.now) : new Date());
   try {
     const resp = await send(prompt.user, {}, {
       ...options,
       systemPrompt: prompt.system,
       isJson: true,
+      jsonObject: true,
       // Messages about student records are classified locally (local-only policy)
       localOnly: options.localOnly || piiGuard.isStudentDataText(userMessage),
     });

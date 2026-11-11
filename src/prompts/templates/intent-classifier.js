@@ -62,12 +62,18 @@ Schema:
   "entities": {
     "course_code": "ICE301" | null,
     "student_name": null,
-    "datetime": "ISO string" | null,
-    "reminder_text": "string" | null,
+    "datetime": "ISO 8601 local date-time, e.g. 2026-11-12T15:00:00" | null,
+    "reminder_text": "what to be reminded about, short phrase" | null,
     "model": "claude|gpt4o|gemini" | null,
     "email_category": "PERSONAL|WORK|STUDENT|OTP|ADVERTISEMENT|SPAM" | null,
     "portal": "diu|blc" | null,
-    "clo_text": "raw CLO text if provided inline | null"
+    "clo_text": "raw CLO text if provided inline | null",
+    "content": "text of a note to save in the vault" | null,
+    "url": "link to save in the vault, exactly as written" | null,
+    "password": "password value to save, exactly as written" | null,
+    "username": "username to save" | null,
+    "title": "short title for a vault item" | null,
+    "query": "what the user is searching for in the vault, key words only" | null
   },
   "raw_query": "original user message"
 }`;
@@ -77,15 +83,16 @@ Schema:
  * @param {string|null} [hintIntent] - set when a deterministic rule already decided the intent: the model only
  *   has to extract the entities (reminder text and time, vault content, CLO text ...)
  */
-function intentClassifierPrompt(userMessage, hintIntent = null) {
-  return {
-    system: hintIntent
-      ? `${SYSTEM}
+function intentClassifierPrompt(userMessage, hintIntent = null, now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()];
+  let system = `${SYSTEM}
 
-This message has already been classified as ${hintIntent}. Set "intent" to "${hintIntent}" and fill in the entities.`
-      : SYSTEM,
-    user:   userMessage,
-  };
+Current local date and time: ${day} ${stamp}. Use it to turn relative times ("tomorrow", "Thursday", "at 3pm") into an ISO 8601 "datetime";
+if the message gives a day but no time, use 09:00. Leave "datetime" null when the message names no day or time.`;
+  if (hintIntent) system += `\n\nThis message has already been classified as ${hintIntent}. Set "intent" to "${hintIntent}" and fill in the entities.`;
+  return { system, user: userMessage };
 }
 
 module.exports = { intentClassifierPrompt, INTENT_SYSTEM_PROMPT: SYSTEM };
