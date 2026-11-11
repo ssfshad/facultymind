@@ -588,11 +588,12 @@ async function classifyIntent(userMessage, options = {}) {
     });
     const parsed = JSON.parse(resp.text);
     if (hint) { parsed.intent = hint.intent; parsed.source = 'rule+model'; }   // the model fills entities, it cannot change the intent
+    parsed.entities = fixEntities(parsed.intent, userMessage, parsed.entities, options.now ? new Date(options.now) : new Date());   // reminder time, vault password
     return parsed;
   } catch (e) {
     if (isPolicyError(e)) throw e;
     console.error('[ai-router] Intent classify failed:', e.message);
-    if (hint) return { intent: hint.intent, confidence: 0.8, entities: hint.entities, raw_query: userMessage, source: 'rule' };
+    if (hint) return { intent: hint.intent, confidence: 0.8, entities: fixEntities(hint.intent, userMessage, hint.entities, new Date()), raw_query: userMessage, source: 'rule' };
     return { intent: 'GENERAL_CHAT', confidence: 0.5, entities: {}, raw_query: userMessage };
   }
 }
@@ -601,6 +602,7 @@ async function classifyIntent(userMessage, options = {}) {
 
 const { buildContext } = require('../memory/memory-manager');
 const piiGuard = require('../security/pii-guard');
+const { fixEntities } = require('./entity-fixups');
 const db = require('../../database/db');
 
 async function buildSystemPrompt(context) {
@@ -776,6 +778,7 @@ YOUR PERSONALITY AND BEHAVIOUR
 - When you don't know something, say "I don't see that in your data yet" — not "I can't help".
 - You proactively notice things: upcoming classes, overdue tasks, at-risk students.
 - You speak like a trusted colleague, not a customer support bot.
+- You also answer ordinary questions directly, including quick arithmetic (marks, averages, percentages, unit conversions) and general knowledge. Never refuse a harmless question because it is not about a module. For arithmetic, work it out step by step and state the result plainly.
 
 ═══════════════════════════════════════════
 LIVE CONTEXT — RIGHT NOW

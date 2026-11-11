@@ -22,6 +22,7 @@ describe('intent rules: clear commands', () => {
     ['What classes do I have today?', 'SCHEDULE_QUERY'], ['aj amar koyta class ache?', 'SCHEDULE_QUERY'],
     ['What is the CLO attainment for ICE301?', 'SHADSYNC_QUERY'], ['how many students are below 60% in CLO3', 'SHADSYNC_QUERY'],
     ['How much have you learned about me?', 'MEMORY_STATUS'], ['tumi ki ki shikhecho?', 'MEMORY_STATUS'],
+    ["mark all students present for today's ICE301 class", 'SHADSYNC_UPDATE'], ['mark everyone absent for ICE415 today', 'SHADSYNC_UPDATE'], ['sobai ke present mark koro', 'SHADSYNC_UPDATE'],
     ['Enter marks for ICE301 midterm', 'SHADSYNC_UPDATE'], ['take attendance for my ICE301 class', 'SHADSYNC_UPDATE'], ['marks entry korbo ICE415 er jonno', 'SHADSYNC_UPDATE'],
     ['Who failed ICE301 in the portal results?', 'DIU_PORTAL_QUERY'], ['how many got A+ in ICE329', 'DIU_PORTAL_QUERY'], ['result e ke ke fail korse?', 'DIU_PORTAL_QUERY'],
     ['go to reult sheet in the portal', 'DIU_PORTAL_NAV'],

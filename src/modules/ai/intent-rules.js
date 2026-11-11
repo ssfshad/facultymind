@@ -193,7 +193,8 @@ const RULES = [
     const subject = /\b(marks?|scores?|attendance|absent|absentees|numbers?)\b/.test(t);
     const verb = /\b(enter|input|record|log|type in|key in|take|save|start|let me type)\b/.test(t);
     const bn = /\b(marks? entry (korbo|koro)|attendance nite chai|input dibo|number gula input)\b/.test(t) || (/\babsent\b/.test(t) && /\brecord koro\b/.test(t));
-    if ((verb && subject) || bn) return { intent: 'SHADSYNC_UPDATE' };
+    const markPresent = /\bmark\b.*\b(present|absent)\b|\b(present|absent)\s+mark koro\b/.test(t);   // "mark all students present"
+    if ((verb && subject) || bn || markPresent) return { intent: 'SHADSYNC_UPDATE' };
     return null;
   },
 
