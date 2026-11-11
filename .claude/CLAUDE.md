@@ -11,7 +11,7 @@ Judges value "AI-native, secure, responsible, enterprise-ready", plus validation
 - **Hero flow:** question paper + marks sheet → Bloom's level per question →
   question→CLO map → CLO/CO/PO attainment → gaps → AI explains WHY each CLO is
   weak and WHAT to change → BAETE-ready PDF.
-  Target: **< 60 s end-to-end, fully offline, 8 GB RAM, qwen2.5:3b via Ollama.**
+  Target: **< 60 s end-to-end, fully offline, gemma4:e2b via Ollama (default since 2026-11-11; ~4.6 GB RAM loaded, so an 8 GB laptop is tight — qwen2.5:3b-instruct, ~2.1 GB, is the lighter fallback).**
 - **Local-first AI.** Cloud providers stay optional via config and never receive student identifiers.
 - **Secondary (Labs):** Email, Vault, WhisperFlow, Cortex, DIU Portal. Behind a "Labs"
   feature flag, hidden in the competition build. No new features there.
@@ -100,7 +100,8 @@ is powered by ShadSync. This name appears in the UI and all reports.
 ## Tech Stack (updated 2026-10-29 — local-first)
 Framework:          Electron.js
 Database:           SQLite (better-sqlite3); SQLCipher still blocked (BUG-002)
-AI Default:         LOCAL — Ollama, qwen2.5:3b-instruct (fits 8 GB RAM machines)
+AI Default:         LOCAL — Ollama, gemma4:e2b (Shad, 2026-11-11; see eval/MODEL-COMPARISON.md).
+                    qwen2.5:3b-instruct stays installed as the light fallback for 8 GB machines.
 AI Providers:       Switchable via config, all optional, plugged in through
                     src/modules/ai/model-router.js only:
                       Claude API · OpenAI GPT-4o · Google Gemini · OpenRouter

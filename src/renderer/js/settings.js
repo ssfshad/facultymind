@@ -43,7 +43,7 @@ const SettingsModule = (() => {
         ollamaStatus.innerHTML =
           `<span style="color:#F59E0B;font-weight:600;">🟡 Ollama not detected</span>
            <span style="color:var(--text-dim);font-size:12px;margin-left:8px;">
-             Install Ollama and run <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull qwen2.5:3b</code> to enable local AI.
+             Install Ollama and run <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull gemma4:e2b</code> to enable local AI.
            </span>`;
       }
     }
@@ -52,7 +52,7 @@ const SettingsModule = (() => {
     async function loadSavedModel() {
       if (!modelInput) return;
       const saved = await window.api.ai.getOllamaModel();
-      modelInput.value = saved || 'qwen2.5:3b';
+      modelInput.value = saved || 'gemma4:e2b';
     }
 
     // Show/hide Ollama config panel based on active model

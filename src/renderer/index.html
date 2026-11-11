@@ -873,16 +873,15 @@
             <label class="or-label">Local Model</label>
             <div class="or-model-row">
               <input type="text" id="ollama-model-input" class="or-select"
-                placeholder="e.g. qwen2.5:3b" autocomplete="off" style="flex:1"
+                placeholder="e.g. gemma4:e2b" autocomplete="off" style="flex:1"
                 title="Model name as shown in: ollama list" />
               <button class="btn-ghost small" id="btn-ollama-model-save">Apply</button>
             </div>
             <p class="settings-hint">
-              Recommended for 8 GB RAM: <strong>qwen2.5:3b</strong> &nbsp;|&nbsp;
-              16 GB: <strong>qwen2.5:7b</strong> &nbsp;|&nbsp;
-              32 GB: <strong>qwen2.5:14b</strong> (current)<br/>
+              Default: <strong>gemma4:e2b</strong> (~4.6 GB RAM) &nbsp;|&nbsp;
+              Lighter, for 8 GB machines: <strong>qwen2.5:3b-instruct</strong> (~2.1 GB)<br/>
               Install: <a href="https://ollama.com" style="color:var(--accent)">ollama.com</a>
-              → then run: <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull qwen2.5:14b</code>
+              → then run: <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull gemma4:e2b</code>
             </p>
           </div>
 

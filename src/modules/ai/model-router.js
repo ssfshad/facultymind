@@ -17,7 +17,7 @@ const { intentClassifierPrompt } = require('../../prompts/templates/intent-class
 
 let _activeModel = 'claude';
 let _openrouterModel = 'openai/gpt-4o-mini'; // default OpenRouter sub-model
-let _ollamaModel = 'qwen2.5:3b-instruct';    // default local model — 3B, fits 8GB RAM, non-reasoning
+let _ollamaModel = 'gemma4:e2b';    // default local model (Shad, 2026-11-11) — best eval scores; ~4.6 GB RAM loaded (qwen2.5:3b-instruct ~2.1 GB is the lighter fallback)
 let _ollamaAvailable = null;                  // null=unchecked, true/false after check
 
 // ─── Model Selection ──────────────────────────────────────────────────────────

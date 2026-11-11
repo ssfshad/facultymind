@@ -39,10 +39,10 @@ function loadModules() {
 
       // Restore saved Ollama model preference
       const ollamaRow = dbHandle.prepare(`SELECT value FROM settings WHERE key = 'ollama_model'`).get();
-      const defaultModel = 'qwen2.5:3b-instruct';
+      const defaultModel = 'gemma4:e2b';
       // Migrate away from deepseek-r1:8b — it doesn't fit 8GB RAM target machines
       if (ollamaRow && ollamaRow.value === 'deepseek-r1:8b') {
-        console.log('[main] Migrating Ollama model from deepseek-r1:8b to qwen2.5:3b-instruct (8GB RAM compatibility)');
+        console.log('[main] Migrating Ollama model from deepseek-r1:8b to gemma4:e2b (8GB RAM compatibility)');
         aiRouter.setOllamaModel(defaultModel);
         dbHandle.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('ollama_model', ?)`).run(defaultModel);
       } else if (ollamaRow) {
@@ -55,7 +55,7 @@ function loadModules() {
         try {
           const http = require('http');
           const savedModel = aiRouter.getOllamaModel();
-          const defaultModel = 'qwen2.5:3b-instruct';
+          const defaultModel = 'gemma4:e2b';
           // Check if the saved model is actually available in Ollama
           const modelExists = await new Promise(resolve => {
             const req = http.get('http://localhost:11434/api/tags', { timeout: 2000 }, res => {
@@ -701,10 +701,10 @@ function setupIpcHandlers() {
       if (dbHandle) {
         const row = dbHandle.prepare(`SELECT value FROM settings WHERE key = 'ollama_model'`).get();
         if (row && aiRouter) aiRouter.setOllamaModel(row.value);
-        return row?.value || 'qwen2.5:3b-instruct';
+        return row?.value || 'gemma4:e2b';
       }
-      return aiRouter?.getOllamaModel() || 'qwen2.5:3b-instruct';
-    } catch (_) { return 'qwen2.5:3b-instruct'; }
+      return aiRouter?.getOllamaModel() || 'gemma4:e2b';
+    } catch (_) { return 'gemma4:e2b'; }
   });
 
   ipcMain.handle('ai:check-ollama', async () => {
