@@ -26,12 +26,18 @@ if (process.env.FM_EVAL_CHILD !== '1') {
 }
 
 const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'intent-router'];
+const SLOW = new Set(['intent-router']); // minutes long (runs a local model): only with its name or --all
+const STORE = path.join(__dirname, 'results.json');
 
 function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch (_) { return 'unknown'; } }
 
 (async () => {
-  const only = process.argv.slice(2).filter(a => !a.startsWith('-'));
-  const names = only.length ? COMPONENTS.filter(c => only.includes(c)) : COMPONENTS;
+  const args = process.argv.slice(2);
+  const only = args.filter(a => !a.startsWith('-'));
+  const all = args.includes('--all');
+  const names = only.length ? COMPONENTS.filter(c => only.includes(c)) : COMPONENTS.filter(c => all || !SLOW.has(c));
+  const commit = git(['rev-parse', '--short', 'HEAD']);
+  const dirty = git(['status', '--porcelain']) ? ' (+ uncommitted changes)' : '';
   const results = [];
   const quiet = { log: console.log, warn: console.warn, error: console.error };
   for (const name of names) {
@@ -46,17 +52,23 @@ function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encodin
     }
   }
 
-  const commit = git(['rev-parse', '--short', 'HEAD']);
-  const dirty = git(['status', '--porcelain']) ? ' (+ uncommitted changes)' : '';
+  // keep the latest result of every component, so a slow component's last run stays in the report
+  let store = {};
+  try { store = JSON.parse(fs.readFileSync(STORE, 'utf8')); } catch (_) {}
+  for (const r of results) if (!r.skipped) store[r.id] = { ...r, commit: commit + dirty, at: new Date().toISOString() };
+  fs.writeFileSync(STORE, JSON.stringify(store, null, 1) + '\n');
+  const shown = COMPONENTS.map(c => results.find(r => r.id === c && r.skipped) || store[c]).filter(Boolean);
+
   const pct = (v) => (v * 100).toFixed(1) + '%';
+  const when = (r) => (names.includes(r.id) ? '' : ` _(last run ${String(r.at).slice(0, 10)} on ${r.commit})_`);
   const lines = [
     '# FacultyMind eval report', '',
     `Commit: \`${commit}\`${dirty} · Run: ${new Date().toISOString()}`, '',
     '| Component | Metric | Result | Target | n | Status |', '|---|---|---|---|---|---|',
-    ...results.map(r => `| ${r.name} | ${r.metric} | ${pct(r.value)} | ${pct(r.target)} | ${r.n} ${r.unit} | ${r.pass === null ? 'SKIPPED' : r.pass ? 'PASS' : 'FAIL'} |`),
+    ...shown.map(r => `| ${r.name}${when(r)} | ${r.metric} | ${pct(r.value)} | ${pct(r.target)} | ${r.n} ${r.unit} | ${r.pass === null || r.skipped ? 'SKIPPED' : r.value >= r.target ? 'PASS' : 'FAIL'} |`),
     '', '## Details', '',
-    ...results.flatMap(r => [`### ${r.name}`, r.note ? `${r.note}` : '', '',
-      ...(r.failures.length ? ['Failures:', ...r.failures.slice(0, 40).map(f => `- ${f}`)] : ['No failures.']), '']),
+    ...shown.flatMap(r => [`### ${r.name}`, r.note ? `${r.note}` : '', '',
+      ...((r.failures || []).length ? ['Failures:', ...r.failures.slice(0, 40).map(f => `- ${f}`)] : ['No failures.']), '']),
     '## Not yet measured', '',
     '- Bloom\'s level, question→CLO map, Syllabus Doctor gaps, gap explanations: see ROADMAP Day 4.', '',
   ];

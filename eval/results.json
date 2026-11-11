@@ -1,0 +1,66 @@
+{
+ "intent-router": {
+  "id": "intent-router",
+  "name": "Intent router (rules + local model)",
+  "metric": "agreement with intended intent (ambiguous excluded)",
+  "target": 0.9,
+  "value": 0.9908536585365854,
+  "n": 328,
+  "unit": "commands (test)",
+  "note": "TEST: model only 81.7%; rules decide 316/328 = 96.3% (256/328 = 78.0% instant, the rest with the model filling details) with precision 316/316 = 100.0%; combined 325/328 = 99.1%; by tag: clean 163/163, typo 79/81, banglish 83/84. DEV: model only 82.9%; rules decide 717/765 = 93.7% (585/765 = 76.5% instant, the rest with the model filling details) with precision 717/717 = 100.0%; combined 760/765 = 99.3%; by tag: clean 360/361, typo 221/225, banglish 179/179. The 100 hand-written natural commands (all splits): combined 93/93 = 100.0%, model only 83/93 = 89.2%. 7 ambiguous not scored. Median latency 0 ms combined vs 2380 ms model-only.",
+  "failures": [
+   "[dev][LLM] \"brig up the DIU portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
+   "[dev][LLM] \"store my router password in the vault\" (clean): expected VAULT_SAVE, got GENERAL_CHAT",
+   "[dev][LLM] \"brng up the DIU portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
+   "[dev][LLM] \"strt the BLC portal\" (typo): expected PORTAL_OPEN, got DIU_PORTAL_NAV",
+   "[dev][LLM] \"Who failled ICE205 in the portal results?\" (typo): expected DIU_PORTAL_QUERY, got SHADSYNC_QUERY"
+  ],
+  "pass": true,
+  "commit": "c9bd05d (+ uncommitted changes)",
+  "at": "2026-11-11T00:29:03.912Z"
+ },
+ "shadsync-math": {
+  "id": "shadsync-math",
+  "name": "ShadSync attainment math",
+  "metric": "checks matching hand-computed reference (±0.1%)",
+  "target": 1,
+  "value": 1,
+  "n": 63,
+  "unit": "checks",
+  "note": "8 cases; deterministic, no dev/test split needed",
+  "failures": [],
+  "pass": true,
+  "commit": "c9bd05d (+ uncommitted changes)",
+  "at": "2026-11-11T00:29:03.912Z"
+ },
+ "marks-import": {
+  "id": "marks-import",
+  "name": "Marks-sheet import (cell-exact)",
+  "metric": "cells (marks, blanks, column maxima) identical after import",
+  "target": 1,
+  "value": 1,
+  "n": 858,
+  "unit": "cells",
+  "note": "6 synthetic sheets (.xls and .xlsx; 1-9 columns; with/without CO, PO, Bloom rows; USN/ID/Roll headers; blanks; summary rows)",
+  "failures": [],
+  "pass": true,
+  "commit": "c9bd05d (+ uncommitted changes)",
+  "at": "2026-11-11T00:29:03.912Z"
+ },
+ "question-split": {
+  "id": "question-split",
+  "name": "Question extraction (synthetic papers)",
+  "metric": "questions correctly split (id + text; spurious extras count against)",
+  "target": 0.98,
+  "value": 0.9920634920634921,
+  "n": 126,
+  "unit": "questions (test)",
+  "note": "test 125/126 correct, 0 spurious; dev 268/270, 0 spurious = 99.3%",
+  "failures": [
+   "[dev] paper-12: missed Q3(b) (\"Differentiate between compile …\"); Q3(c) (\"Implement a stack using an arr…\"); 0 spurious (got Q1, Q2, Q3(a), Q4(a), Q4(b), Q4(c), Q5)"
+  ],
+  "pass": true,
+  "commit": "c9bd05d (+ uncommitted changes)",
+  "at": "2026-11-11T00:29:03.912Z"
+ }
+}

@@ -560,7 +560,16 @@ async function sendOpenRouter(userMessage, context, options) {
  * Returns parsed JSON or null on failure.
  */
 async function classifyIntent(userMessage, options = {}) {
-  const prompt = intentClassifierPrompt(userMessage);
+  // Deterministic fast path for clear commands: instant, and nothing is sent to any model.
+  // A rule with needsModel is certain of the intent but the handler needs entities only the model extracts
+  // (reminder text/time, vault content, CLO text): the model still runs, with the intent as a hint.
+  let hint = null;
+  if (!options.skipRules) {
+    const byRule = require('./intent-rules').classifyByRules(userMessage);
+    if (byRule && !byRule.needsModel) return byRule;
+    hint = byRule;
+  }
+  const prompt = intentClassifierPrompt(userMessage, hint ? hint.intent : null);
   try {
     const resp = await send(prompt.user, {}, {
       ...options,
@@ -569,10 +578,13 @@ async function classifyIntent(userMessage, options = {}) {
       // Messages about student records are classified locally (local-only policy)
       localOnly: options.localOnly || piiGuard.isStudentDataText(userMessage),
     });
-    return JSON.parse(resp.text);
+    const parsed = JSON.parse(resp.text);
+    if (hint) { parsed.intent = hint.intent; parsed.source = 'rule+model'; }   // the model fills entities, it cannot change the intent
+    return parsed;
   } catch (e) {
     if (isPolicyError(e)) throw e;
     console.error('[ai-router] Intent classify failed:', e.message);
+    if (hint) return { intent: hint.intent, confidence: 0.8, entities: hint.entities, raw_query: userMessage, source: 'rule' };
     return { intent: 'GENERAL_CHAT', confidence: 0.5, entities: {}, raw_query: userMessage };
   }
 }

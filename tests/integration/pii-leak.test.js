@@ -191,8 +191,12 @@ describe('S2: student-data paths never reach a cloud model (cloud active)', () =
 
   test('Ollama down: data-add, marks, attendance, email, dropped sheets are refused, nothing sent', async () => {
     aiRouter.setActiveModel('claude');
+    // "add student ..." is a clear command: the intent rules classify it without any model call, so the refusal
+    // comes from the add-student handler's local-only check (data.action) instead of from the classifier (error code).
+    // Either way: refused, with the "start Ollama" message, and nothing is sent anywhere.
     const r1 = await h.invoke('ai:send', { message: `add student ${NEW_STUDENT} to ICE301`, context: {} });
-    assert.equal(r1.ok, false); assert.equal(r1.code, 'LOCAL_ONLY_UNAVAILABLE'); assert.match(r1.error, /Start Ollama/);
+    assert.ok((r1.ok === false && r1.code === 'LOCAL_ONLY_UNAVAILABLE') || r1.data?.action === 'local_ai_required', `not refused: ${JSON.stringify(r1).slice(0, 200)}`);
+    assert.match(r1.error || r1.text, /Start Ollama/);
     const r2 = await h.invoke('ai:send', { message: "What are Karim's CT1 marks and attendance?", context: {} });
     assert.equal(r2.code, 'LOCAL_ONLY_UNAVAILABLE');
 
@@ -230,7 +234,9 @@ describe('S2: student-data paths never reach a cloud model (cloud active)', () =
     await aiRouter.smartClassifyDocument(Buffer.from(MARKS_CSV), 'text/csv', 'ICE301_marks.csv', db, null);
     await h.src('modules/email/email-classifier').classifyBatch(aiRouter, [{ id: 'm2', from_name: REAL.name, from_email: 'n@diu.edu.bd',
       subject: 's', body: `I am ${REAL.name}.` }], 'test-key-claude', 'claude');
-    assert.ok(sent.filter(x => x.provider === 'ollama').length >= 4, 'tasks ran on Ollama');
+    // data-add parse + dropped-sheet classification + email classification (the intent classification itself is a
+    // deterministic rule for this command, so it no longer needs a model call)
+    assert.ok(sent.filter(x => x.provider === 'ollama').length >= 3, 'tasks ran on Ollama');
     assert.deepEqual(cloudSent().map(x => x.provider), [], 'no cloud request at all');
   });
 

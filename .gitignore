@@ -26,3 +26,6 @@ bin/*.exe
 .claude/settings.local.json
 # Eval data that contains real student names/IDs (QUALITY.md rule 1)
 eval/data/private/
+
+# eval caches (regenerable)
+eval/.cache/

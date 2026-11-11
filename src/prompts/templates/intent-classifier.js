@@ -72,9 +72,18 @@ Schema:
   "raw_query": "original user message"
 }`;
 
-function intentClassifierPrompt(userMessage) {
+/**
+ * @param {string} userMessage
+ * @param {string|null} [hintIntent] - set when a deterministic rule already decided the intent: the model only
+ *   has to extract the entities (reminder text and time, vault content, CLO text ...)
+ */
+function intentClassifierPrompt(userMessage, hintIntent = null) {
   return {
-    system: SYSTEM,
+    system: hintIntent
+      ? `${SYSTEM}
+
+This message has already been classified as ${hintIntent}. Set "intent" to "${hintIntent}" and fill in the entities.`
+      : SYSTEM,
     user:   userMessage,
   };
 }

@@ -400,10 +400,10 @@ async function handleShadsyncQuery(intent, { db }) {
 
 async function handleModelSwitch(intent, { aiRouter }) {
   const model = intent.entities?.model;
-  const valid = { claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini' };
+  const valid = { claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'the local model (Ollama)' };
 
   if (!model || !valid[model]) {
-    return { text: 'Which AI model would you like to switch to?\n• **Claude** (default)\n• **GPT-4o**\n• **Gemini**' };
+    return { text: 'Which AI model would you like to switch to?\n• **Claude** (default)\n• **GPT-4o**\n• **Gemini**\n• **OpenRouter**\n• **Local (Ollama)**' };
   }
 
   if (aiRouter) aiRouter.setActiveModel(model);
