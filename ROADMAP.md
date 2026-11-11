@@ -6,6 +6,12 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+0. **Local model switched to `gemma4:e2b` (Shad, 2026-11-11; commits `be0396d`, `8032401`).** Bake-off in [eval/MODEL-COMPARISON.md](eval/MODEL-COMPARISON.md): routing 93.6%, entities 96%, explanations 8/8, ~2.5 s/call, but **~4.6 GB RAM loaded** (qwen2.5:3b ~2.1 GB, kept installed as the light fallback). Open:
+   - [ ] **8 GB laptop test** of gemma4:e2b (Windows + Electron already use ~3-4 GB; may swap and break the < 60 s target). If it fails, switch back to qwen2.5:3b-instruct for the competition laptop.
+   - [ ] Shad's saved `ollama_model` setting overrides the code default: he set Gemma in Settings; a fresh install must `ollama pull gemma4:e2b`.
+   - [ ] Run the hero flow live in the app on Gemma (only unit tests and eval scripts so far).
+   - [ ] Decision for Shad: add a small code calculator so arithmetic in chat is exact (Gemma answered 17% of 240 as 40, then corrected to 40.8). Outside the hero flow, so not started.
+   - [ ] Remaining misses from the fresh-50 test: course code not extracted for schedule questions (harmless). Fixed: "mark all present" intent, reminder time ("tomorrow", "ajke 3tay"), vault password (`entity-fixups.js`).
 1. **Day 4: eval suite (`npm run eval`)** — see the Day 4 list below. Day 3 is done (B2/B3/B8, X1, B4/SH1/SH2, SC1).
 2. **Follow-ups from Day 2:** remove `'unsafe-inline'` from the CSP (convert 18 inline handlers); check pre-V1 vault titles for leaked passwords (real-data step, needs Shad's OK).
 3. ~~Real ICE415 sheet~~ **DONE 2026-11-11 (Shad approved after a copy run):** imported into the real DB (31 students encrypted, 11 columns, 341 marks, cell-exact; ICE301 demo unchanged). Backup: `%APPDATA%acultymindackups\pre-ice415-2026-11-10T22-34-25-687Z`. Shad moves the original `.xls` out of `docs/` himself (it is gitignored, never committed).

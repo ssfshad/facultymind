@@ -3,7 +3,7 @@
 **Audit date:** 2026-10-29 (pass 1: exploration · pass 2: tests, benchmarks, reproduced bugs — §11)
 **Audited by:** Claude Code (takeover audit — **no `src/` file has been modified; nothing is fixed yet**)
 **Baseline commit:** `a7a8819` · Tests: `npm test` · Benchmarks: `npm run bench` → [BENCHMARKS.md](BENCHMARKS.md)
-**Environment:** Windows 11 Pro 26100 · Node 22.16.0 · npm 10.9.2 · Electron 32.3.3 · Ollama running locally with `qwen2.5:3b-instruct`
+**Environment:** Windows 11 Pro 26100 · Node 22.16.0 · npm 10.9.2 · Electron 32.3.3 · Ollama running locally with `gemma4:e2b` (default since 2026-11-11; `qwen2.5:3b-instruct` also installed)
 
 > Labels used below: **VERIFIED** = I ran it and saw the result. **READ** = found by reading the code, not executed. **UNVERIFIED** = would need UI click-through, credentials or a clean machine.
 
@@ -14,6 +14,8 @@
 > **Marks sheets (2026-11-11):** flexible assessment columns (migration 007) + `marks-importer.js` read `.xls`/`.xlsx` CIA sheets (columns, max marks, CO/PO/Bloom rows, USN/ID headers) and import them encrypted in one transaction; ShadSync computes CO and PO attainment straight from the sheet's columns (blank cells = not graded). Eval 100% cell-exact. **Imported into the real DB on 2026-11-11 with Shad's OK** (copy run first): ICE415, 31 students, 341 marks; backup in `%APPDATA%acultymindackups\`; migration 007 applied. The Diu portal / exports still read the legacy `marks` table, so an imported course shows attainment but no legacy marks there.
 >
 > **Day 3 (2026-11-11): FIXED B2, B3, B8 (`getApiKey` helper), X1, B4, SH1, SH2, SC1.** 174 tests, 0 fail, 14 todo. Not yet exercised in the running app against Ollama; ICE415 needs an `ice415_assessment_meta` setting before ShadSync shows CLOs; a student added via the app gets an empty marks row and counts as zeros until graded.
+>
+> **Local model (2026-11-11):** default switched to **`gemma4:e2b`** after a bake-off against qwen2.5:3b, qwen3.5:4b and phi4-mini ([eval/MODEL-COMPARISON.md](eval/MODEL-COMPARISON.md)): routing 93.6% (qwen2.5: 82.0%), entities 96% (60%), explanations 8/8, ~2.5 s per call. Cost: ~4.6 GB RAM loaded vs ~2.1 GB, so an **8 GB laptop is untested and likely tight** (qwen2.5:3b-instruct kept as fallback). Fixes in `8032401`: chat prompt answers plain questions, "mark all present/absent" routes to SHADSYNC_UPDATE, `entity-fixups.js` fills reminder time and vault password after the model. Fresh 50-command test (classify only): intent 50/50, entities 19/20 (set written before the fixes). 324 tests, 0 fail, 14 todo. Not yet exercised live in the app.
 >
 > **Follow-ups found on Day 2:** (1) CSP still allows `'unsafe-inline'` scripts: 18 inline `on…=` handlers in the renderer would need converting first. (2) Vault titles saved before V1 may contain a password in plain text; checking them means reading real vault data (needs Shad's OK). (3) `smartClassifyDocument` never passes an API key, so dropped-file routing only works on Ollama (part of B2/B3/B8). 169 tests, 0 fail, 22 todo. Everything else below is still open. Live log: [Claude Doc](https://claude.ai/artifact/KjGEiKrR4kENf1EqXtZifs).
 >
