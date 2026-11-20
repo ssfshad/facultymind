@@ -54,7 +54,10 @@ function score(set) {
 
 const pct = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : 'n/a');
 
-module.exports = async function run() {
+module.exports = run;
+module.exports.predict = predict;
+
+async function run() {
   const split = loadSplit('bloom-level', items.map(i => i.id));
   const dev = score(items.filter(i => split.dev.includes(i.id)));
   const test = score(items.filter(i => split.test.includes(i.id)));
@@ -69,4 +72,4 @@ module.exports = async function run() {
       `Author-labelled data shares an author with the mapper: expect real teacher phrasing to score lower.`,
     failures: dev.fails.map(f => `[dev] ${f}`),
   };
-};
+}

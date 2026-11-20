@@ -25,8 +25,8 @@ if (process.env.FM_EVAL_CHILD !== '1') {
   process.exit(res.status ?? 1);
 }
 
-const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'bloom-level', 'intent-router'];
-const SLOW = new Set(['intent-router']); // minutes long (runs a local model): only with its name or --all
+const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'bloom-level', 'bloom-hybrid', 'intent-router'];
+const SLOW = new Set(['intent-router', 'bloom-hybrid']); // minutes long (runs a local model): only with its name or --all
 const STORE = path.join(__dirname, 'results.json');
 
 function git(args) { try { return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim(); } catch (_) { return 'unknown'; } }

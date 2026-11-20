@@ -81,5 +81,25 @@
   "pass": false,
   "commit": "0837807 (+ uncommitted changes)",
   "at": "2026-11-20T22:32:25.981Z"
+ },
+ "bloom-hybrid": {
+  "id": "bloom-hybrid",
+  "name": "Bloom's level, hybrid (rules high-conf + local model)",
+  "metric": "exact level agreement (test split, unambiguous items)",
+  "target": 0.9,
+  "value": 0.9512195121951219,
+  "n": 41,
+  "unit": "questions (test)",
+  "note": "test: hybrid 39/41 (95.1%) vs rules alone 35/41 vs model alone 39/41. Medium-confidence items: model 19/20, rules 15/20 (bar for 90%: the model must get 17 of the 20 routed items right; got 19). Routed to the model: 20/41; rules-right → model-wrong 1, rules-wrong → model-right 5. Batched 4/call on routed items: 16/20 right. Ambiguous 3/4. Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): 63/154 single-question answers; levels recovered by reading \"bloom_level\" in order. dev: hybrid 99/104 (95.2%), rules 103, model 99. latency (gemma4:e2b, fresh calls only): 1 question/call median 6.2 s (n=154), 4/call median 15.7 s (n=5); a 10-question paper routes ~5 → ~31 s sequential or ~31 s batched.",
+  "failures": [
+   "[dev] b003 expected C2 got C6 (model; rules said C2/medium): Describe the ideal architecture for a large-scale Flutter application that inclu",
+   "[dev] b004 expected C2 got C6 (model; rules said C2/medium): In a large-scale Flutter application handling sensitive user information, determ",
+   "[dev] b042 expected C2 got C4 (model; rules said C2/medium): Classify the given list of sensors into analog and digital types.",
+   "[dev] b059 expected C3 got C6 (model; rules said C3/medium): Write a C program to find the largest of three numbers.",
+   "[dev] b093 expected C4 got C6 (rules; rules said C6/high): Organize the given case study data into a table that exposes the relationship be"
+  ],
+  "pass": true,
+  "commit": "efaac4b (+ uncommitted changes)",
+  "at": "2026-11-20T23:24:06.020Z"
  }
 }

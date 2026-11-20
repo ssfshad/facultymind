@@ -27,6 +27,8 @@ Priority levels:
 
 ## Active Bugs
 
+[OPEN] BUG-BL1 | Blooms | HIGH | blooms-engine.js:282 strict JSON.parse of the local model's Bloom's answer: gemma4:e2b returns malformed JSON (e.g. a missing "]") in 63/154 eval answers, so those questions silently stay unresolved even when the level in the text is right | Found: 2026-11-21 (eval/components/bloom-hybrid.js)
+
 [SUPERSEDED] BUG-020 | Blooms | (2026-10-29: hidden in dev because MarkItDown runs first; the real problem is the pdf-parse v2 API call → see X1 in STATUS.md §11)
   Original: pdf-parse 1.1.4 incompatible with pdfkit-generated PDFs — "bad XRef entry" error on any PDF created by pdfkit
   Priority: MEDIUM — sample PDFs cannot be created with pdfkit; real lecture PDFs from Word/Acrobat parse fine
