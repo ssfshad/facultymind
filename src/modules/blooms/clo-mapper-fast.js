@@ -65,6 +65,18 @@ const VERB_INDEX = (() => {
       if (!idx[v].includes(level)) idx[v].push(level);
     }
   }
+  // Exam-paper verbs missing from the reference lists. Kept here, not in
+  // blooms-verbs.js, because that file is also injected into LLM prompts as the
+  // authoritative dictionary; these only help the rule engine.
+  const EXTRA_VERBS = {
+    mention: 'C1', execute: 'C3',
+    dissect: 'C4', deconstruct: 'C4',
+    architect: 'C6', draft: 'C6',
+  };
+  for (const [v, level] of Object.entries(EXTRA_VERBS)) {
+    if (!idx[v]) idx[v] = [];
+    if (!idx[v].includes(level)) idx[v].push(level);
+  }
   return idx;
 })();
 
@@ -134,7 +146,7 @@ const PSYCHOMOTOR_INDICATORS = [
   { pattern: /\bpolish(?:ing)?\b.{0,40}\b(animation|asset|ui|visual|graphic)\b/i, domain: 'Psychomotor', note: 'fine motor / asset execution' },
   { pattern: /\bmanipulate\b.{0,30}\b(asset|animation|sprite|texture)\b/i,        domain: 'Psychomotor', note: 'physical asset manipulation' },
   { pattern: /\bdemonstrate\b.{0,40}\b(appreciation|aesthetic|interpersonal)\b/i, domain: 'Psychomotor/Affective', note: 'non-cognitive demonstration' },
-  { pattern: /\bdemonstrate\b.{0,50}\b(ownership|professionalism|leadership|attitude|commitment|responsibility)\b/i, domain: 'Affective', note: 'professional attitude (affective)' },
+  { pattern: /\bdemonstrate\b.{0,50}\b(ownership|professionalism|leadership|attitude|commitment|responsibility|ethics|ethical)\b/i, domain: 'Affective', note: 'professional attitude (affective)' },
 ];
 
 /**
@@ -168,6 +180,17 @@ function validateObjective(text) {
   }
 
   // ── Check A: unmeasurable phrases ────────────────────────────────────
+  // Objective written around a state of mind: "Students will know / understand /
+  // learn ...". The single-word avoid verbs are only flagged elsewhere, so a
+  // full objective built on one would otherwise slip through as merely "flag".
+  const stateOfMind = t.match(/\b(?:students?|learners?)\s+(?:will|should|must|can)\s+(?:be\s+able\s+to\s+)?(know|understand|learn|comprehend|realize|believe|appreciate)\b/);
+  if (stateOfMind) {
+    return {
+      valid:  false,
+      reason: 'NON_MEASURABLE',
+      detail: `"${stateOfMind[1]}" describes a state of mind, not an observable action. Rewrite using a measurable action verb (e.g. "explain", "apply", "analyze").`,
+    };
+  }
   for (const phrase of UNMEASURABLE_PHRASES) {
     if (t.includes(phrase.toLowerCase())) {
       return {
@@ -577,6 +600,20 @@ const CONTEXT_OVERRIDES = [
     level: 'C6',
   },
   {
+    verb:  'draw',
+    // "Draw the timing diagram / waveform / state diagram of X" — constructing a
+    // diagram from a given circuit or spec = C3 Apply. A plain "Draw a labelled
+    // diagram of the heart" (reproduce a memorised figure) stays C1.
+    test:  (t) => /\bdraw\b.{0,40}\b(timing\s+diagram|waveforms?|state\s+(?:diagram|table)|truth\s+table|k-?map|karnaugh|circuit\s+(?:for|that|to)|logic\s+circuit|flowchart\s+(?:for|to)|graph\s+of)\b/i.test(t),
+    level: 'C3',
+  },
+  {
+    verb:  'determine',
+    // "Determine whether X is secure / suitable / adequate" — a judgement = C5
+    test:  (t) => /\bdetermine\s+(?:whether|if)\b/i.test(t),
+    level: 'C5',
+  },
+  {
     verb:  'determine',
     // "Determine the essential components" / "Determine the requirements" — listing,
     // not solving. Teachers commonly grade this as C2 Understand.
@@ -641,7 +678,7 @@ function disambiguate(verb, questionText) {
 
     case 'identify':
       // C1 by default; C4 when "identify the differences/components/parts"
-      if (/\b(differences?|components?|parts?|relationships?|patterns?|use\s+cases?|essential|critical|key)\b/.test(t)) return 'C4';
+      if (/\b(differences?|components?|parts?|relationships?|patterns?|use\s+cases?|essential|critical|key|causes?|bottlenecks?|root\s+cause)\b/.test(t)) return 'C4';
       return 'C1';
 
     case 'distinguish':
@@ -666,12 +703,13 @@ function disambiguate(verb, questionText) {
     case 'construct':
     case 'produce':
       // RULE 3: Creating a completely new, whole system from scratch = ALWAYS C6
-      if (/\b(design|new|original|invent|formulate|propose|from\s+scratch|complete|full|entire|whole|end.to.end|fsm|finite\s+state\s+machine|state\s+machine|circuit\s+that|machine\s+that|system\s+that|sequence\s+that|framework\s+that|protocol\s+that|that\s+detects|that\s+performs|that\s+computes|that\s+generates)\b/.test(t)) return 'C6';
+      if (/\b(design|new|original|invent|formulate|propose|prototype|from\s+scratch|complete|full|entire|whole|end.to.end|fsm|finite\s+state\s+machine|state\s+machine|circuit\s+that|machine\s+that|system\s+that|sequence\s+that|framework\s+that|protocol\s+that|that\s+detects|that\s+performs|that\s+computes|that\s+generates)\b/.test(t)) return 'C6';
       return 'C3';
 
     case 'examine':
       // C3 (apply procedure) vs C4 (analyze)
-      if (/\b(parts?|components?|structure|relationships?|differences?)\b/.test(t)) return 'C4';
+      // "Examine the trace and identify the cause" — diagnosing why = C4
+      if (/\b(parts?|components?|structure|relationships?|differences?|causes?|why|bottlenecks?|root\s+cause)\b/.test(t)) return 'C4';
       return 'C3';
 
     case 'extend':
@@ -807,6 +845,7 @@ function classifyQuestion(question) {
   let leadVerb  = null;
   let leadToken = null;
   let firstAvoid = null;
+  let fromScan  = false; // verb found mid-sentence (step 2), not as the leading imperative
 
   // ── Step 1: scan ALL sentences for imperative verbs, pick highest level ──
   // "Define X. Justify Y." has two imperatives. We collect all of them and
@@ -889,6 +928,42 @@ function classifyQuestion(question) {
       };
     }
 
+    // Wh-questions with no imperative verb. Without this, the scan below grabs
+    // any dictionary word mid-sentence ("building blocks" → build → C6,
+    // "Who proposed" → propose → C6). Recall questions (What is / Who / When /
+    // Where / Which) are C1; asking for a reason or mechanism (Why / How does)
+    // is C2. Excluded, and left to the scan below: computed answers ("What is
+    // the output of ... if ...", "How many bits ..."), differences, and
+    // judgement cues ("Which is best ...").
+    // Also skipped when a later clause is an imperative ("When a process requests
+    // memory, explain what the OS does"): the scan below then finds that verb.
+    const wh = cleaned.match(/^\s*(what|who|whom|when|where|which|why|how)\b\s*(\w+)?/i);
+    const laterImperative = cleaned.split(/[,;:]/).slice(1).some(cl => {
+      const first = cl.trim().split(/\s+/)[0];
+      return first && VERB_INDEX[toBaseForm(first)];
+    });
+    if (wh && !laterImperative) {
+      const w = wh[1].toLowerCase();
+      const next = (wh[2] || '').toLowerCase();
+      const computed = /\b(output|value|result|final|total|minimum|maximum|number\s+of|given|if|after|when\s+the\s+input|difference|differences|best|better|most\s+suitable|should|advantages?|disadvantages?)\b/i.test(cleaned)
+        || (w === 'how' && /^(many|much|long|far|fast)$/.test(next));
+      let level = null;
+      if (!computed) {
+        if (w === 'why') level = 'C2';
+        else if (w === 'how' && /^(does|do|did|is|are|can|would|will)$/.test(next)) level = 'C2';
+        else if (w !== 'how') level = 'C1';
+      }
+      if (level) {
+        return {
+          confidence:     'medium',
+          detected_verbs: [w === 'why' || w === 'how' ? 'explain' : 'recall'],
+          matched_token:  wh[1],
+          bloom_level:    level,
+          bloom_name:     BLOOMS_NAMES[level],
+        };
+      }
+    }
+
     const allToks = cleaned.split(/[\s,;:.()\[\]]+/).filter(Boolean);
     for (const tok of allToks) {
       if (SKIP.has(tok.toLowerCase())) continue;
@@ -898,7 +973,7 @@ function classifyQuestion(question) {
         if (!firstAvoid) firstAvoid = { base, raw_token: tok };
         continue;
       }
-      if (VERB_INDEX[base]) { leadVerb = base; leadToken = tok; break; }
+      if (VERB_INDEX[base]) { leadVerb = base; leadToken = tok; fromScan = true; break; }
     }
   }
 
@@ -939,7 +1014,8 @@ function classifyQuestion(question) {
   // Pick HIGHEST level — higher cognitive demand wins for multi-verb questions
   resolved.sort((a, b) => b.level.localeCompare(a.level));
   const winner = resolved[0];
-  const confidence = (resolved.length > 1 || winner.source === 'disambig') ? 'medium' : 'high';
+  // A verb found mid-sentence is a weak signal: never report it as high confidence.
+  const confidence = (fromScan || resolved.length > 1 || winner.source === 'disambig') ? 'medium' : 'high';
 
   return {
     confidence,

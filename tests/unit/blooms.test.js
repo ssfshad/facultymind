@@ -140,3 +140,38 @@ describe('splitQuestions: real-paper layouts and OCR quirks', () => {
     assert.ok(out[0].text.includes('manage them effectively'));
   });
 });
+
+describe('clo-mapper-fast: questions without a leading imperative', () => {
+  const one = (q) => fast.mapDeterministic(`Q1. ${q}`, 'X').clo_mappings[0];
+
+  test('wh-recall questions are C1, not a noun mistaken for a verb', () => {
+    assert.equal(one('What are the basic building blocks of a Flutter user interface?').bloom_level, 'C1'); // not build → C6
+    assert.equal(one('Who proposed the relational model of data?').bloom_level, 'C1');                    // not propose → C6
+  });
+
+  test('why / how-does questions are C2', () => {
+    assert.equal(one('Why is a cache memory faster than main memory?').bloom_level, 'C2');
+    assert.equal(one('How does TCP ensure reliable delivery?').bloom_level, 'C2');
+  });
+
+  test('a later imperative clause beats the wh-word', () => {
+    assert.equal(one('When a process requests memory, explain what the OS does.').bloom_level, 'C2');
+  });
+
+  test('computed wh-questions are left for review, not guessed as C1', () => {
+    assert.notEqual(one('What is the output of the circuit if A=1?').bloom_level, 'C1');
+    assert.notEqual(one('How many bits are needed to address 64 KB?').bloom_level, 'C1');
+  });
+
+  test('a verb found mid-sentence is never high confidence', () => {
+    assert.notEqual(one('The basic building blocks of a Flutter UI.').confidence, 'high');
+  });
+
+  test('"Students will know ..." is rejected as non-measurable', () => {
+    assert.equal(one('Students will know the fundamentals of electronics.').confidence, 'rejected');
+  });
+
+  test('"Differentiate with respect to x" is not rejected', () => {
+    assert.notEqual(one('Differentiate y = x^2 with respect to x.').confidence, 'rejected');
+  });
+});
