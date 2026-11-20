@@ -1,6 +1,6 @@
 # FacultyMind eval report
 
-Commit: `efaac4b` (+ uncommitted changes) · Run: 2026-11-20T23:24:06.020Z
+Commit: `ff37b62` (+ uncommitted changes) · Run: 2026-11-20T23:36:35.830Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Failures:
 - [dev] b093 expected C4 got C6 (high, verbs=organize) [author]: Organize the given case study data into a table that exposes the relationship be
 
 ### Bloom's level, hybrid (rules high-conf + local model)
-test: hybrid 39/41 (95.1%) vs rules alone 35/41 vs model alone 39/41. Medium-confidence items: model 19/20, rules 15/20 (bar for 90%: the model must get 17 of the 20 routed items right; got 19). Routed to the model: 20/41; rules-right → model-wrong 1, rules-wrong → model-right 5. Batched 4/call on routed items: 16/20 right. Ambiguous 3/4. Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): 63/154 single-question answers; levels recovered by reading "bloom_level" in order. dev: hybrid 99/104 (95.2%), rules 103, model 99. latency (gemma4:e2b, fresh calls only): 1 question/call median 6.2 s (n=154), 4/call median 15.7 s (n=5); a 10-question paper routes ~5 → ~31 s sequential or ~31 s batched.
+test: hybrid 39/41 (95.1%) vs rules alone 35/41 vs model alone 39/41. Medium-confidence items: model 19/20, rules 15/20 (bar for 90%: the model must get 17 of the 20 routed items right; got 19). Routed to the model: 20/41; rules-right → model-wrong 1, rules-wrong → model-right 5. Batched 4/call on routed items: 16/20 right. Ambiguous 3/4. Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): 63/154 single-question answers; levels recovered by reading "bloom_level" in order. dev: hybrid 99/104 (95.2%), rules 103, model 99. latency: all answers came from the cache (delete eval/.cache/bloom-llm.json to re-time). LEAN prompt (level + verb only, eval-only): dev routed 45/48 vs verbose 44/48; TEST routed 19/20 vs verbose 19/20, hybrid 39/41 (95.1%); malformed JSON 0/68; median 1.3 s per call (n=20). 
 
 Failures:
 - [dev] b003 expected C2 got C6 (model; rules said C2/medium): Describe the ideal architecture for a large-scale Flutter application that inclu

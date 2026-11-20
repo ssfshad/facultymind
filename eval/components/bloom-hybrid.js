@@ -48,10 +48,21 @@ function parseLevels(text, n) {
 }
 const strictJsonOk = (text) => { try { JSON.parse(String(text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '')); return true; } catch (_) { return false; } };
 
-// texts → { levels: [..], ms } ; cached by (prompt, model, texts)
-async function ask(texts, cache, model) {
-  const list = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
+// LEAN variant (eval-only): the app's compact prompt, same verb list and rules, but the
+// output asks only for level + verb. Most of the ~565 output tokens per answer are
+// suggested_verbs / justification / level_distribution, which the hybrid never uses.
+const LEAN_SCHEMA = `JSON schema (one entry per question, same order, nothing else):
+{"clo_mappings":[{"clo_code":"1","bloom_level":"C1|C2|C3|C4|C5|C6","verb":"string"}]}`;
+function leanPrompt(list) {
   const p = bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
+  const cut = p.system.indexOf('JSON schema:');
+  return { system: (cut > 0 ? p.system.slice(0, cut) : p.system + '\n\n') + LEAN_SCHEMA, user: p.user };
+}
+
+// texts → { levels: [..], ms } ; cached by (prompt, model, texts)
+async function ask(texts, cache, model, lean = false) {
+  const list = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
+  const p = lean ? leanPrompt(list) : bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
   const k = crypto.createHash('sha1').update(`${p.system}|${model}|${p.user}`).digest('hex');
   const parsed = (c) => ({ levels: parseLevels(c.text, texts.length), strict: strictJsonOk(c.text), ms: c.ms });
   if (cache[k] && typeof cache[k].text === 'string') return { ...parsed(cache[k]), cached: true };
@@ -59,7 +70,7 @@ async function ask(texts, cache, model) {
   let text = '';
   try {
     const r = await router.send(p.user, {}, { model: 'ollama', systemPrompt: p.system, isJson: true,
-      maxTokens: 512 + 160 * texts.length, preferLocal: true, numCtx: 8192 });
+      maxTokens: lean ? 64 + 48 * texts.length : 512 + 160 * texts.length, preferLocal: true, numCtx: 8192 });
     text = (r && r.text) || '';
   } catch (e) { text = ''; }
   cache[k] = { text, ms: Date.now() - t0 }; // raw text, so parsing can change without re-running the model
@@ -84,8 +95,29 @@ module.exports = async function run() {
   const warm = async () => { if (!warmed) { warmed = true; await router.send('hello', {}, { model: 'ollama', maxTokens: 8, preferLocal: true }).catch(() => {}); } };
 
   await warm(); // first call loads the model into memory; not timed
-  const singleMs = [];
-  let calls = 0, badJson = 0;
+  const singleMs = [], leanMs = [];
+  let calls = 0, badJson = 0, leanCalls = 0, leanBad = 0;
+  // Lean variant on routed items only (it is only ever used for those). Scored on DEV always;
+  // on TEST only with FM_LEAN_TEST=1, so the prompt is settled on dev before test is seen once.
+  const scoreLean = async (set) => {
+    const s = { routed: 0, ok: 0, verboseOk: 0, single: 0, hybrid: 0 };
+    for (const it of set) {
+      if (it.gold === 'REJECT' || it.ambiguous) continue;
+      const r = predict(it.text);
+      const rulesGot = r.confidence === 'rejected' ? null : r.level;
+      const routed = r.confidence !== 'high' && r.confidence !== 'rejected';
+      s.single++;
+      if (!routed) { if (rulesGot === it.gold) s.hybrid++; continue; }
+      s.routed++;
+      const m = await ask([it.text], cache, model, true);
+      if (!m.cached) leanMs.push(m.ms);
+      leanCalls++; if (!m.strict) leanBad++;
+      if (m.levels[0] === it.gold) { s.ok++; s.hybrid++; }
+      const v = await ask([it.text], cache, model);
+      if (v.levels[0] === it.gold) s.verboseOk++;
+    }
+    return s;
+  };
   const score = async (set) => {
     const s = { single: 0, rules: 0, model: 0, hybrid: 0, med: 0, medRules: 0, medModel: 0, routed: 0, highRight: 0, broke: 0, fixed: 0,
                 ambN: 0, ambOk: 0, fails: [], items: [] };
@@ -130,7 +162,13 @@ module.exports = async function run() {
     if (!m.cached) batchMs.push(m.ms);
     chunk.forEach((x, j) => { if (m.levels[j] === x.it.gold) batchOk++; });
   }
+  const leanDev = await scoreLean(items.filter(i => split.dev.includes(i.id)));
+  const leanTest = process.env.FM_LEAN_TEST === '1' ? await scoreLean(items.filter(i => split.test.includes(i.id))) : null;
   saveCache(cache);
+  const lMed = median(leanMs);
+  const leanNote = `LEAN prompt (level + verb only, eval-only): dev routed ${leanDev.ok}/${leanDev.routed} vs verbose ${leanDev.verboseOk}/${leanDev.routed}` +
+    (leanTest ? `; TEST routed ${leanTest.ok}/${leanTest.routed} vs verbose ${leanTest.verboseOk}/${leanTest.routed}, hybrid ${leanTest.hybrid}/${leanTest.single} (${pct(leanTest.hybrid, leanTest.single)})` : '; test not run (FM_LEAN_TEST=1)') +
+    `; malformed JSON ${leanBad}/${leanCalls}` + (leanMs.length ? `; median ${(lMed / 1000).toFixed(1)} s per call (n=${leanMs.length})` : '') + '. ';
 
   const share = test.routed / Math.max(1, test.single);           // fraction of questions sent to the model
   const perPaper = Math.round(10 * share);                          // routed questions in a 10-question paper
@@ -151,7 +189,7 @@ module.exports = async function run() {
       `Routed to the model: ${test.routed}/${test.single}; rules-right → model-wrong ${test.broke}, rules-wrong → model-right ${test.fixed}. ` +
       `Batched ${BATCH}/call on routed items: ${batchOk}/${routedTest.length} right. Ambiguous ${test.ambOk}/${test.ambN}. ` +
       `Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): ${badJson}/${calls} single-question answers; levels recovered by reading "bloom_level" in order. ` +
-      `dev: hybrid ${dev.hybrid}/${dev.single} (${pct(dev.hybrid, dev.single)}), rules ${dev.rules}, model ${dev.model}. ${latency}`,
+      `dev: hybrid ${dev.hybrid}/${dev.single} (${pct(dev.hybrid, dev.single)}), rules ${dev.rules}, model ${dev.model}. ${latency} ` + leanNote,
     failures: dev.fails.map(f => `[dev] ${f}`),
   };
 };
