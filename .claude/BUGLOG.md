@@ -27,7 +27,7 @@ Priority levels:
 
 ## Active Bugs
 
-[OPEN] BUG-BL1 | Blooms | HIGH | blooms-engine.js:282 strict JSON.parse of the local model's Bloom's answer: gemma4:e2b returns malformed JSON (e.g. a missing "]") in 63/154 eval answers, so those questions silently stay unresolved even when the level in the text is right | Found: 2026-11-21 (eval/components/bloom-hybrid.js)
+[FIXED] BUG-BL1 | Blooms | HIGH | blooms-engine.js low-confidence AI fallback: strict JSON.parse dropped malformed chunks (gemma4:e2b: 63/154 eval answers near-JSON, e.g. unclosed array), AND answers were merged from one flat list in order, so a failed chunk shifted the NEXT chunk's levels onto its questions (wrong levels shown as "Resolved by AI") | Fix: per-chunk merge keyed by question; parseChunkAnswers() aligns by clo_code or count, recovers "bloom_level" values from near-JSON only when exactly one per question, else leaves them low. Probe at product settings (4/chunk, maxTokens 512): 3/3 chunks complete (no truncation), 1/3 malformed | Fixed: 2026-11-21
 
 [SUPERSEDED] BUG-020 | Blooms | (2026-10-29: hidden in dev because MarkItDown runs first; the real problem is the pdf-parse v2 API call → see X1 in STATUS.md §11)
   Original: pdf-parse 1.1.4 incompatible with pdfkit-generated PDFs — "bad XRef entry" error on any PDF created by pdfkit

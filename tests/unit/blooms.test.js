@@ -175,3 +175,55 @@ describe('clo-mapper-fast: questions without a leading imperative', () => {
     assert.notEqual(one('Differentiate y = x^2 with respect to x.').confidence, 'rejected');
   });
 });
+
+describe('blooms-engine: local-model fallback for low-confidence questions', () => {
+  const engine = h.src('modules/blooms/blooms-engine');
+  const mr = h.src('modules/ai/model-router');
+  const PAPER_LOW = [
+    'Q1. Fourier series of a square wave.',
+    'Q2. Nyquist sampling theorem for band-limited signals.',
+    'Q3. Paging versus segmentation in memory systems.',
+    'Q4. Ohm law for a resistive network.',
+    'Q5. A secure voting protocol for campus elections.',
+    'Q6. Hamming distance of a block code.',
+  ].join('\n');
+  const entry = (code, lvl) => `{"clo_code":"${code}","clo_text":"x","bloom_level":"${lvl}","bloom_name":"x","detected_verbs":[],"suggested_verbs":[],"justification":"j"}`;
+  // gemma4:e2b's typical slip: the clo_mappings array is never closed
+  const malformed = (lvls) => `{"course_code":"X","clo_mappings":[${lvls.map((l, i) => entry(i + 1, l)).join(',')},{"level_distribution":{},"recommendations":[]}`;
+  const valid = (lvls) => `{"course_code":"X","clo_mappings":[${lvls.map((l, i) => entry(i + 1, l)).join(',')}],"level_distribution":{},"recommendations":[]}`;
+
+  async function runWith(replies) {
+    const saved = { send: mr.send, avail: mr.isOllamaAvailable };
+    let call = 0;
+    mr.send = async () => ({ text: replies[call++] || '' });
+    mr.isOllamaAvailable = async () => true;
+    try { return await engine.mapCLOsToBlooms(PAPER_LOW, 'X', null, null, 'ollama', null, null); }
+    finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; }
+  }
+  const lowCodes = () => fast.mapDeterministic(PAPER_LOW, 'X').clo_mappings
+    .filter(m => m.confidence === 'low').map(m => m.clo_code);
+
+  test('fixture: at least 5 questions are low confidence (two Ollama chunks)', () => {
+    assert.ok(lowCodes().length >= 5, lowCodes().join(','));
+  });
+
+  test('BUG-BL1: a failed chunk does not shift the next chunk\'s levels onto the wrong questions', async () => {
+    const codes = lowCodes();
+    const firstChunk = codes.slice(0, 4), second = codes.slice(4);
+    // chunk 1 is unusable; chunk 2 answers C6 for each of its questions
+    const r = await runWith(['Sorry, I cannot help with that.', valid(second.map(() => 'C6'))]);
+    const by = Object.fromEntries(r.clo_mappings.map(m => [m.clo_code, m]));
+    for (const c of firstChunk) assert.notEqual(by[c].bloom_level, 'C6', `${c} got chunk 2's answer`);
+    for (const c of second) assert.equal(by[c].bloom_level, 'C6', c);
+  });
+
+  test('BUG-BL1: near-JSON with the right levels is recovered, not dropped', async () => {
+    const codes = lowCodes();
+    const firstChunk = codes.slice(0, 4), second = codes.slice(4);
+    const lv = ['C1', 'C2', 'C3', 'C4'];
+    const r = await runWith([malformed(lv), valid(second.map(() => 'C5'))]);
+    const by = Object.fromEntries(r.clo_mappings.map(m => [m.clo_code, m]));
+    firstChunk.forEach((c, i) => assert.equal(by[c].bloom_level, lv[i], c));
+    for (const c of second) assert.equal(by[c].bloom_level, 'C5', c);
+  });
+});

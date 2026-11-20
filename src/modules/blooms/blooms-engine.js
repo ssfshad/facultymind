@@ -198,6 +198,42 @@ async function processPdfCourseMaterial(buffer, courseCode, db, apiKey, activeMo
  * @param {string} [openrouterApiKey] - OpenRouter key (preferred for accuracy)
  * @returns {Promise<object>} Structured CLO mapping JSON with verified flag
  */
+/**
+ * BUG-BL1: read one chunk's AI answer into an array aligned with the chunk's
+ * questions (index j ↔ question j). Small local models often return near-JSON
+ * (gemma4:e2b leaves the clo_mappings array unclosed in ~40% of answers), so:
+ *   1. strict JSON (fences / surrounding prose stripped); align by clo_code
+ *      "1".."n" when every entry has one, else by position if the count matches;
+ *   2. otherwise recover the "bloom_level" values in order, but only when there
+ *      is exactly one per question — anything else is dropped (left low) rather
+ *      than guessed onto the wrong question.
+ */
+function parseChunkAnswers(text, n) {
+  const LEVEL_NAMES = { C1: 'Remember', C2: 'Understand', C3: 'Apply', C4: 'Analyze', C5: 'Evaluate', C6: 'Create' };
+  const norm = (m) => {
+    const lvl = String((m && m.bloom_level) || '').toUpperCase().match(/C[1-6]/);
+    return lvl ? { ...m, bloom_level: lvl[0], bloom_name: m.bloom_name || LEVEL_NAMES[lvl[0]] } : null;
+  };
+  const out = Array(n).fill(null);
+  let s = String(text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  try {
+    const maps = (JSON.parse(s).clo_mappings || []).filter(m => m && m.bloom_level);
+    const codes = maps.map(m => parseInt(String(m.clo_code || '').replace(/\D/g, ''), 10));
+    if (maps.length && codes.every(c => c >= 1 && c <= n) && new Set(codes).size === codes.length) {
+      maps.forEach((m, i) => { out[codes[i] - 1] = norm(m); });
+    } else if (maps.length === n) {
+      maps.forEach((m, i) => { out[i] = norm(m); });
+    }
+    return out;
+  } catch (_) {
+    const found = [...String(text || '').matchAll(/"bloom_level"\s*:\s*"(C[1-6])/gi)].map(m => m[1].toUpperCase());
+    if (found.length !== n) return out;
+    return found.map(l => ({ bloom_level: l, bloom_name: LEVEL_NAMES[l], justification: 'Resolved by AI (recovered from malformed JSON)' }));
+  }
+}
+
 async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onStep, openrouterApiKey) {
   if (!cloText || cloText.trim().length < 10) {
     throw new Error('Please provide CLO text to analyze. Paste your CLOs or upload a document.');
@@ -255,7 +291,10 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
       const willUseOllama = !openrouterApiKey && (activeModel === 'ollama' || await modelRouter.isOllamaAvailable());
       const CHUNK_SIZE = willUseOllama ? 4 : lowItems.length; // 4 questions/call for 3B
 
-      const aiResolvedMappings = [];
+      // BUG-BL1: answers are kept per chunk (aiByItem, keyed by the item object),
+      // so a failed chunk can never shift a later chunk's levels onto its questions.
+      const aiByItem = new Map();
+      let aiResolvedCount = 0;
       const chunks = chunkArray(lowItems, CHUNK_SIZE);
 
       for (let ci = 0; ci < chunks.length; ci++) {
@@ -276,11 +315,10 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
             ...routingOpts,
           });
 
-          const rawText = pass1Resp.text.trim()
-            .replace(/^```json\s*/i, '').replace(/^```\s*/i, '')
-            .replace(/\s*```$/i, '').trim();
-          const aiResult = JSON.parse(rawText);
-          aiResolvedMappings.push(...(aiResult.clo_mappings || []));
+          const answers = parseChunkAnswers(pass1Resp.text, chunk.length);
+          chunk.forEach((item, j) => {
+            if (answers[j] && answers[j].bloom_level) { aiByItem.set(item, answers[j]); aiResolvedCount++; }
+          });
         } catch (chunkErr) {
           console.warn(`[blooms-engine] Chunk ${ci + 1} AI failed:`, chunkErr.message);
           // Leave those items as low-confidence — don't fail the whole batch
@@ -288,10 +326,9 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
       }
 
       // Merge AI results back into deterministic result
-      let aiIdx = 0;
       for (let i = 0; i < fastResult.clo_mappings.length; i++) {
         if (fastResult.clo_mappings[i].confidence === 'low') {
-          const aiMatch = aiResolvedMappings[aiIdx++];
+          const aiMatch = aiByItem.get(fastResult.clo_mappings[i]);
           if (aiMatch && aiMatch.bloom_level) {
             fastResult.clo_mappings[i] = {
               ...fastResult.clo_mappings[i],
@@ -306,7 +343,7 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
           }
         }
       }
-      step('pass1_done', `AI resolved ${aiResolvedMappings.length} ambiguous question${aiResolvedMappings.length === 1 ? '' : 's'}`);
+      step('pass1_done', `AI resolved ${aiResolvedCount} ambiguous question${aiResolvedCount === 1 ? '' : 's'}`);
 
       fastResult.verified             = true;
       fastResult.improvements_applied = [];
