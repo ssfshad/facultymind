@@ -234,6 +234,101 @@ function parseChunkAnswers(text, n) {
   }
 }
 
+// ── Local hybrid helpers ──────────────────────────────────────────────────────
+const LOCAL_ROUTED = new Set(['medium', 'low', 'flag']);
+const BLOOM_NAMES = { C1: 'Remember', C2: 'Understand', C3: 'Apply', C4: 'Analyze', C5: 'Evaluate', C6: 'Create' };
+
+/** Which rule-engine confidences the local hybrid sends to the model (never high / kb-verified / rejected). */
+function isRoutedLocal(confidence) { return LOCAL_ROUTED.has(confidence); }
+
+/**
+ * The exact local-model request for one question (shared with the eval so it measures this).
+ * numCtx 4096 = the router's chat default: Ollama reloads the model (~15 s) whenever num_ctx
+ * changes, and one lean question is far below 4k tokens. Re-scored live 2026-11-22: same
+ * answers as 8192 (dev 45/48, test 19/20 routed, 0 unparsed, ~1.3 s/call).
+ */
+function leanRequest(text, courseCode) {
+  const p = cloPrompts.bloomsCloMappingPromptLean(`1. ${text}`, courseCode);
+  return { user: p.user, opts: { model: 'ollama', systemPrompt: p.system, isJson: true, maxTokens: 64 + 48, preferLocal: true, numCtx: 4096 } };
+}
+
+/** One question → { bloom_level, bloom_name, verb? } or null. Throws if the call fails. */
+async function resolveQuestionLocal(text, courseCode) {
+  const req = leanRequest(text, courseCode);
+  const r = await modelRouter.send(req.user, {}, req.opts);
+  return parseChunkAnswers(r && r.text, 1)[0];
+}
+
+function recountDistribution(result) {
+  const dist = { C1: 0, C2: 0, C3: 0, C4: 0, C5: 0, C6: 0 };
+  for (const m of result.clo_mappings || []) {
+    if (!m.bloom_level || m.confidence === 'low' || m.confidence === 'flag' || m.confidence === 'rejected') continue;
+    for (const l of (m.bloom_levels && m.bloom_levels.length ? m.bloom_levels : [m.bloom_level])) dist[l] = (dist[l] || 0) + 1;
+  }
+  result.level_distribution = dist;
+}
+
+function finishDeterministic(result, note) {
+  result.verified             = true;
+  result.improvements_applied = [];
+  result.review_quality       = 'high';
+  result._engine              = 'deterministic';
+  result._model_used          = 'deterministic-verb-dict';
+  if (note) result._note = note;
+  return result;
+}
+
+async function resolveHybridLocal(result, routed, courseCode, step) {
+  const model = modelRouter.getOllamaModel();
+  const summary = result.confidence_summary || (result.confidence_summary = { high: 0, medium: 0, low: 0, flagged: 0 });
+  let resolved = 0, changed = 0;
+  for (let k = 0; k < routed.length; k++) {
+    const m = routed[k];
+    step('pass1', `Local AI: question ${k + 1}/${routed.length}…`);
+    let ans = null;
+    try { ans = await resolveQuestionLocal(m.clo_text, courseCode); }
+    catch (e) { console.warn('[blooms-engine] Local AI failed for one question:', e.message); }
+    if (!ans || !ans.bloom_level) continue; // rules' answer stands
+    const i = result.clo_mappings.indexOf(m);
+    const lvl = ans.bloom_level;
+    const verb = ans.verb ? String(ans.verb).slice(0, 40) : null;
+    const rulesLvl = m.bloom_level || null;
+    if (m.confidence === 'medium' && rulesLvl && rulesLvl !== lvl) changed++;
+    const multi = Array.isArray(m.bloom_levels) && m.bloom_levels.length > 1;
+    const levels = multi ? [...new Set([...m.bloom_levels, lvl])].sort() : [lvl];
+    const upd = {
+      ...m,
+      bloom_level:     lvl,
+      bloom_name:      BLOOM_NAMES[lvl],
+      bloom_levels:    levels,
+      bloom_levels_display: levels.join(', '),
+      detected_verbs:  verb ? [verb] : (m.detected_verbs || []),
+      justification:   `Resolved by local AI (${model})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
+                       (rulesLvl && rulesLvl !== lvl ? ` (rule engine said ${rulesLvl}).` : '.'),
+      confidence:      'medium',
+      _engine:         'ai-hybrid',
+      _rules_level:    rulesLvl,
+      _rules_confidence: m.confidence,
+    };
+    if ('blooms_level' in m) upd.blooms_level = lvl;
+    if (m.confidence === 'low') { summary.low--; summary.medium++; }
+    if (m.confidence === 'flag') { summary.flagged--; summary.medium++; }
+    result.clo_mappings[i] = upd;
+    resolved++;
+  }
+  recountDistribution(result);
+  summary.ai_resolved = resolved;
+  step('pass1_done', `Local AI checked ${resolved}/${routed.length} question${routed.length === 1 ? '' : 's'}` +
+                     (changed ? `, changed ${changed} rule-engine answer${changed === 1 ? '' : 's'}` : ''));
+  step('done', `Analysis complete (${result.clo_mappings.length} questions)`);
+  result.verified             = true;
+  result.improvements_applied = [];
+  result.review_quality       = 'medium';
+  result._engine              = 'deterministic+local-hybrid';
+  result._model_used          = `ollama/${model}`;
+  return result;
+}
+
 async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onStep, openrouterApiKey) {
   if (!cloText || cloText.trim().length < 10) {
     throw new Error('Please provide CLO text to analyze. Paste your CLOs or upload a document.');
@@ -259,6 +354,26 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
     fastResult = cloMapperFast.mapDeterministic(truncatedText, courseCode, db);
     const conf = fastResult?.confidence_summary || {};
     step('fast_done', `Resolved ${conf.high || 0} high, ${conf.medium || 0} medium, ${conf.low || 0} low confidence`);
+
+    // ── LOCAL HYBRID (Shad, 2026-11-22) ───────────────────────────────────────
+    // No OpenRouter key: rules keep their high-confidence answers; medium, low and
+    // flag questions go to the local model, one question per call, lean prompt.
+    // Measured in eval/components/bloom-hybrid.js (test 39/41 = 95.1%). If Ollama
+    // is down no call is made and the rules' answers stand. Cloud routes below are
+    // unchanged (low confidence only).
+    if (!openrouterApiKey && (fastResult.clo_mappings || []).length > 0) {
+      const routed = fastResult.clo_mappings.filter(m => isRoutedLocal(m.confidence));
+      if (routed.length === 0) {
+        step('done', `Analysis complete via fast deterministic mapper (${fastResult.clo_mappings.length} questions)`);
+        return finishDeterministic(fastResult);
+      }
+      const ollamaUp = await modelRouter.isOllamaAvailable();
+      if (ollamaUp) return await resolveHybridLocal(fastResult, routed, courseCode, step);
+      if (activeModel === 'ollama') {
+        step('done', `Local model not running: ${routed.length} question${routed.length === 1 ? '' : 's'} left at the rule engine's answer`);
+        return finishDeterministic(fastResult, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');
+      }
+    }
 
     // All questions resolved with high/medium confidence — skip LLM entirely
     if ((conf.low || 0) === 0 && (fastResult.clo_mappings || []).length > 0) {
@@ -536,4 +651,8 @@ module.exports = {
   processPdfCourseMaterial,
   mapCLOsToBlooms,
   extractText,
+  // local hybrid internals, exported so eval/components/bloom-hybrid.js measures the app's code
+  isRoutedLocal,
+  leanRequest,
+  parseChunkAnswers,
 };

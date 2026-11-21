@@ -174,7 +174,25 @@ function bloomsCloMappingPromptForModel(cloText, courseCode, examples = [], useC
     : bloomsCloMappingPrompt(cloText, courseCode, examples);
 }
 
+/**
+ * LEAN prompt for the local-model hybrid (one question per call).
+ * Same verb list and rules as the compact prompt, no few-shot examples, and the
+ * output asks only for level + verb: most of the compact prompt's output tokens
+ * are suggested_verbs / justification / level_distribution, which the hybrid
+ * never uses. Measured in eval/components/bloom-hybrid.js (test 39/41, 0 malformed
+ * JSON, ~1.3 s/call on gemma4:e2b). Keep this text byte-stable: the eval cache
+ * is keyed on it, so any change needs a fresh eval run.
+ */
+const LEAN_SCHEMA = `JSON schema (one entry per question, same order, nothing else):
+{"clo_mappings":[{"clo_code":"1","bloom_level":"C1|C2|C3|C4|C5|C6","verb":"string"}]}`;
+function bloomsCloMappingPromptLean(cloText, courseCode) {
+  const p = bloomsCloMappingPromptCompact(cloText, courseCode, []);
+  const cut = p.system.indexOf('JSON schema:');
+  return { system: (cut > 0 ? p.system.slice(0, cut) : p.system + '\n\n') + LEAN_SCHEMA, user: p.user };
+}
+
 module.exports = {
+  bloomsCloMappingPromptLean,       // lean prompt — local hybrid, 1 question/call
   bloomsCloMappingPrompt,           // full prompt — cloud models
   bloomsCloMappingPromptCompact,    // compact prompt — Ollama 3B
   bloomsCloMappingPromptForModel,   // auto-select based on model

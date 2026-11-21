@@ -176,54 +176,104 @@ describe('clo-mapper-fast: questions without a leading imperative', () => {
   });
 });
 
-describe('blooms-engine: local-model fallback for low-confidence questions', () => {
+describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question/call)', () => {
   const engine = h.src('modules/blooms/blooms-engine');
   const mr = h.src('modules/ai/model-router');
-  const PAPER_LOW = [
-    'Q1. Fourier series of a square wave.',
-    'Q2. Nyquist sampling theorem for band-limited signals.',
-    'Q3. Paging versus segmentation in memory systems.',
-    'Q4. Ohm law for a resistive network.',
-    'Q5. A secure voting protocol for campus elections.',
-    'Q6. Hamming distance of a block code.',
+  // rule engine (probed): Q1 high C1, Q2 medium C2, Q3 flag, Q4 rejected, Q5 low, Q6 high C6
+  const PAPER = [
+    'Q1. Define a deadlock.',
+    'Q2. Explain how paging works.',
+    'Q3. Understand the concept of recursion.',
+    'Q4. Students will know the fundamentals of electronics.',
+    'Q5. Fourier series of a square wave.',
+    'Q6. Design a 4-bit counter.',
   ].join('\n');
-  const entry = (code, lvl) => `{"clo_code":"${code}","clo_text":"x","bloom_level":"${lvl}","bloom_name":"x","detected_verbs":[],"suggested_verbs":[],"justification":"j"}`;
-  // gemma4:e2b's typical slip: the clo_mappings array is never closed
-  const malformed = (lvls) => `{"course_code":"X","clo_mappings":[${lvls.map((l, i) => entry(i + 1, l)).join(',')},{"level_distribution":{},"recommendations":[]}`;
-  const valid = (lvls) => `{"course_code":"X","clo_mappings":[${lvls.map((l, i) => entry(i + 1, l)).join(',')}],"level_distribution":{},"recommendations":[]}`;
+  const lean = (lvl, verb = 'x') => `{"clo_mappings":[{"clo_code":"1","bloom_level":"${lvl}","verb":"${verb}"}]}`;
 
-  async function runWith(replies) {
+  // answer(questionText) → reply text, or throws; replies are keyed by question, never by call order
+  async function runWith(answer, { ollamaUp = true, openrouterKey = null, activeModel = 'ollama' } = {}) {
     const saved = { send: mr.send, avail: mr.isOllamaAvailable };
-    let call = 0;
-    mr.send = async () => ({ text: replies[call++] || '' });
-    mr.isOllamaAvailable = async () => true;
-    try { return await engine.mapCLOsToBlooms(PAPER_LOW, 'X', null, null, 'ollama', null, null); }
+    const calls = [];
+    mr.send = async (user, _ctx, opts) => { calls.push({ user, opts }); return { text: await answer(user) } };
+    mr.isOllamaAvailable = async () => ollamaUp;
+    try { return { r: await engine.mapCLOsToBlooms(PAPER, 'X', null, null, activeModel, null, openrouterKey), calls }; }
     finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; }
   }
-  const lowCodes = () => fast.mapDeterministic(PAPER_LOW, 'X').clo_mappings
-    .filter(m => m.confidence === 'low').map(m => m.clo_code);
+  const byCode = (r) => Object.fromEntries(r.clo_mappings.map(m => [m.clo_code, m]));
+  const has = (user, s) => user.includes(s);
 
-  test('fixture: at least 5 questions are low confidence (two Ollama chunks)', () => {
-    assert.ok(lowCodes().length >= 5, lowCodes().join(','));
+  test('fixture: rule confidences are as the tests assume', () => {
+    const c = fast.mapDeterministic(PAPER, 'X').clo_mappings.map(m => m.confidence);
+    assert.deepEqual(c, ['high', 'medium', 'flag', 'rejected', 'low', 'high']);
   });
 
-  test('BUG-BL1: a failed chunk does not shift the next chunk\'s levels onto the wrong questions', async () => {
-    const codes = lowCodes();
-    const firstChunk = codes.slice(0, 4), second = codes.slice(4);
-    // chunk 1 is unusable; chunk 2 answers C6 for each of its questions
-    const r = await runWith(['Sorry, I cannot help with that.', valid(second.map(() => 'C6'))]);
-    const by = Object.fromEntries(r.clo_mappings.map(m => [m.clo_code, m]));
-    for (const c of firstChunk) assert.notEqual(by[c].bloom_level, 'C6', `${c} got chunk 2's answer`);
-    for (const c of second) assert.equal(by[c].bloom_level, 'C6', c);
+  test('medium, flag and low questions go to the model one per call; high and rejected do not', async () => {
+    const { calls } = await runWith(() => lean('C4'));
+    assert.equal(calls.length, 3);
+    for (const c of calls) {
+      assert.equal((c.user.match(/^\d+\. /gm) || []).length, 1, 'one question per call');
+      assert.equal(c.opts.model, 'ollama'); assert.equal(c.opts.preferLocal, true);
+      assert.ok(c.opts.maxTokens <= 128, 'lean token budget');
+      assert.match(c.opts.systemPrompt, /"verb":"string"/, 'lean prompt');
+    }
+    const sent = calls.map(c => c.user).join('\n');
+    for (const q of ['paging', 'recursion', 'Fourier']) assert.ok(sent.includes(q), q);
+    for (const q of ['deadlock', 'electronics', '4-bit']) assert.ok(!sent.includes(q), q);
   });
 
-  test('BUG-BL1: near-JSON with the right levels is recovered, not dropped', async () => {
-    const codes = lowCodes();
-    const firstChunk = codes.slice(0, 4), second = codes.slice(4);
-    const lv = ['C1', 'C2', 'C3', 'C4'];
-    const r = await runWith([malformed(lv), valid(second.map(() => 'C5'))]);
-    const by = Object.fromEntries(r.clo_mappings.map(m => [m.clo_code, m]));
-    firstChunk.forEach((c, i) => assert.equal(by[c].bloom_level, lv[i], c));
-    for (const c of second) assert.equal(by[c].bloom_level, 'C5', c);
+  test('the model answer replaces medium / low / flag levels; high and rejected are untouched', async () => {
+    const { r } = await runWith(() => lean('C4', 'analyze'));
+    const m = byCode(r);
+    assert.equal(m['CLO-Q1'].bloom_level, 'C1'); assert.equal(m['CLO-Q1'].confidence, 'high');
+    assert.equal(m['CLO-Q6'].bloom_level, 'C6');
+    assert.equal(m['CLO-Q4'].confidence, 'rejected'); assert.equal(m['CLO-Q4'].bloom_level, null);
+    for (const c of ['CLO-Q2', 'CLO-Q3', 'CLO-Q5']) {
+      assert.equal(m[c].bloom_level, 'C4', c); assert.equal(m[c].confidence, 'medium', c); assert.equal(m[c]._engine, 'ai-hybrid', c);
+    }
+    assert.equal(m['CLO-Q2']._rules_level, 'C2');
+    assert.equal(r._engine, 'deterministic+local-hybrid');
+    assert.equal(r.level_distribution.C4, 3);
+  });
+
+  test('a flag question keeps its non-measurable-verb warning after the model gives a level', async () => {
+    const { r } = await runWith(() => lean('C2'));
+    const q3 = byCode(r)['CLO-Q3'];
+    assert.equal(q3.bloom_level, 'C2');
+    assert.equal(q3.alignment_issue, true);
+    assert.match(q3.alignment_note, /understand/i);
+  });
+
+  test('BUG-BL1: a failed call leaves its question at the rules\' answer and moves no answer onto another question', async () => {
+    const { r } = await runWith((u) => {
+      if (has(u, 'paging')) throw new Error('model timeout');
+      if (has(u, 'recursion')) return 'Sorry, I cannot help with that.';
+      return lean('C3');
+    });
+    const m = byCode(r);
+    assert.equal(m['CLO-Q2'].bloom_level, 'C2'); assert.notEqual(m['CLO-Q2']._engine, 'ai-hybrid');
+    assert.equal(m['CLO-Q3'].bloom_level, null); assert.equal(m['CLO-Q3'].confidence, 'flag');
+    assert.equal(m['CLO-Q5'].bloom_level, 'C3');
+    assert.equal(r.confidence_summary.ai_resolved, 1);
+  });
+
+  test('BUG-BL1: near-JSON with one level is recovered; two levels for one question are dropped', async () => {
+    const { r } = await runWith((u) => has(u, 'paging') ? '{"clo_mappings":[{"clo_code":"1","bloom_level":"C4","verb":"x"}'
+      : has(u, 'Fourier') ? '{"clo_mappings":[{"bloom_level":"C1"},{"bloom_level":"C5"}' : lean('C2'));
+    const m = byCode(r);
+    assert.equal(m['CLO-Q2'].bloom_level, 'C4');
+    assert.equal(m['CLO-Q5'].bloom_level, null); assert.equal(m['CLO-Q5'].confidence, 'low');
+  });
+
+  test('Ollama down on the local route: no calls, rules\' answers stand', async () => {
+    const { r, calls } = await runWith(() => lean('C4'), { ollamaUp: false });
+    assert.equal(calls.length, 0);
+    assert.equal(byCode(r)['CLO-Q2'].bloom_level, 'C2');
+    assert.equal(r._engine, 'deterministic');
+  });
+
+  test('with an OpenRouter key the cloud route is unchanged: low-confidence questions only', async () => {
+    const { calls } = await runWith(() => '{"clo_mappings":[]}', { openrouterKey: 'k' });
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].user.includes('Fourier') && !calls[0].user.includes('paging'));
   });
 });

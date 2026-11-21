@@ -17,6 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 const h = require('../../tests/helpers/harness');
 const router = h.src('modules/ai/model-router');
+const engine = h.src('modules/blooms/blooms-engine'); // routing, lean prompt and parser come from the app
 const { bloomsCloMappingPromptForModel } = require('../../src/prompts/templates/blooms-clo-mapping');
 const { predict } = require('./bloom-level');
 const items = require('../data/bloom-questions.json');
@@ -24,7 +25,7 @@ const { loadSplit } = require('../lib/split');
 
 const CACHE_DIR = path.join(__dirname, '..', '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'bloom-llm.json');
-const BATCH = 4; // blooms-engine.js CHUNK_SIZE when routing to Ollama
+const BATCH = 4; // the old app batching (4/call); the app now sends 1/call on the local route, kept here for comparison
 
 function loadCache() { try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch (_) { return {}; } }
 function saveCache(c) { fs.mkdirSync(CACHE_DIR, { recursive: true }); fs.writeFileSync(CACHE_FILE, JSON.stringify(c)); }
@@ -48,29 +49,23 @@ function parseLevels(text, n) {
 }
 const strictJsonOk = (text) => { try { JSON.parse(String(text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '')); return true; } catch (_) { return false; } };
 
-// LEAN variant (eval-only): the app's compact prompt, same verb list and rules, but the
-// output asks only for level + verb. Most of the ~565 output tokens per answer are
-// suggested_verbs / justification / level_distribution, which the hybrid never uses.
-const LEAN_SCHEMA = `JSON schema (one entry per question, same order, nothing else):
-{"clo_mappings":[{"clo_code":"1","bloom_level":"C1|C2|C3|C4|C5|C6","verb":"string"}]}`;
-function leanPrompt(list) {
-  const p = bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
-  const cut = p.system.indexOf('JSON schema:');
-  return { system: (cut > 0 ? p.system.slice(0, cut) : p.system + '\n\n') + LEAN_SCHEMA, user: p.user };
-}
+// LEAN variant: the app's prompt (blooms-clo-mapping.js -> bloomsCloMappingPromptLean via engine.leanRequest).
 
 // texts → { levels: [..], ms } ; cached by (prompt, model, texts)
 async function ask(texts, cache, model, lean = false) {
   const list = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
-  const p = lean ? leanPrompt(list) : bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
+  const req = lean ? engine.leanRequest(texts[0], 'EVAL') : null; // lean is always one question
+  const p = lean ? { system: req.opts.systemPrompt, user: req.user } : bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
   const k = crypto.createHash('sha1').update(`${p.system}|${model}|${p.user}`).digest('hex');
-  const parsed = (c) => ({ levels: parseLevels(c.text, texts.length), strict: strictJsonOk(c.text), ms: c.ms });
+  const parsed = (c) => ({ levels: lean ? [((engine.parseChunkAnswers(c.text, 1)[0]) || {}).bloom_level || null] : parseLevels(c.text, texts.length),
+                          strict: strictJsonOk(c.text), ms: c.ms });
   if (cache[k] && typeof cache[k].text === 'string') return { ...parsed(cache[k]), cached: true };
   const t0 = Date.now();
   let text = '';
   try {
-    const r = await router.send(p.user, {}, { model: 'ollama', systemPrompt: p.system, isJson: true,
-      maxTokens: lean ? 64 + 48 * texts.length : 512 + 160 * texts.length, preferLocal: true, numCtx: 8192 });
+    const r = lean ? await router.send(req.user, {}, req.opts)
+      : await router.send(p.user, {}, { model: 'ollama', systemPrompt: p.system, isJson: true,
+          maxTokens: 512 + 160 * texts.length, preferLocal: true, numCtx: 8192 });
     text = (r && r.text) || '';
   } catch (e) { text = ''; }
   cache[k] = { text, ms: Date.now() - t0 }; // raw text, so parsing can change without re-running the model
@@ -105,7 +100,7 @@ module.exports = async function run() {
       if (it.gold === 'REJECT' || it.ambiguous) continue;
       const r = predict(it.text);
       const rulesGot = r.confidence === 'rejected' ? null : r.level;
-      const routed = r.confidence !== 'high' && r.confidence !== 'rejected';
+      const routed = engine.isRoutedLocal(r.confidence);
       s.single++;
       if (!routed) { if (rulesGot === it.gold) s.hybrid++; continue; }
       s.routed++;
@@ -125,7 +120,7 @@ module.exports = async function run() {
       if (it.gold === 'REJECT') continue; // refusals stay with the rule gate (bloom-level reports them)
       const r = predict(it.text);
       const rulesGot = r.confidence === 'rejected' ? null : r.level;
-      const routed = r.confidence !== 'high' && r.confidence !== 'rejected';
+      const routed = engine.isRoutedLocal(r.confidence);
       const m = await ask([it.text], cache, model);
       if (!m.cached) singleMs.push(m.ms);
       calls++; if (!m.strict) badJson++;
@@ -166,7 +161,7 @@ module.exports = async function run() {
   const leanTest = process.env.FM_LEAN_TEST === '1' ? await scoreLean(items.filter(i => split.test.includes(i.id))) : null;
   saveCache(cache);
   const lMed = median(leanMs);
-  const leanNote = `LEAN prompt (level + verb only, eval-only): dev routed ${leanDev.ok}/${leanDev.routed} vs verbose ${leanDev.verboseOk}/${leanDev.routed}` +
+  const leanNote = `LEAN prompt (level + verb only, the app's hybrid prompt): dev routed ${leanDev.ok}/${leanDev.routed} vs verbose ${leanDev.verboseOk}/${leanDev.routed}` +
     (leanTest ? `; TEST routed ${leanTest.ok}/${leanTest.routed} vs verbose ${leanTest.verboseOk}/${leanTest.routed}, hybrid ${leanTest.hybrid}/${leanTest.single} (${pct(leanTest.hybrid, leanTest.single)})` : '; test not run (FM_LEAN_TEST=1)') +
     `; malformed JSON ${leanBad}/${leanCalls}` + (leanMs.length ? `; median ${(lMed / 1000).toFixed(1)} s per call (n=${leanMs.length})` : '') + '. ';
 
