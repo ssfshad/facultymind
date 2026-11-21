@@ -1,8 +1,9 @@
 'use strict';
-// Bloom's level, HYBRID (eval-only arm, not wired into the app): the rule engine answers its
-// high-confidence questions; every other question (medium / low / flag / none) goes to the local
-// model with the SAME compact prompt the app already uses for its low-confidence residue
-// (blooms-clo-mapping.js → bloomsCloMappingPromptCompact). Rejected objectives stay rejected.
+// Bloom's level, HYBRID (what the app ships since 2026-11-22, blooms-engine.js): the rule engine answers
+// its high-confidence questions; medium / low / flag questions (engine.isRoutedLocal) go to the local
+// model with the engine's own request (engine.leanRequest: lean prompt, 1 question/call, the app's
+// num_ctx) and parser (engine.parseChunkAnswers). The older verbose compact prompt stays as a
+// comparison arm. Rejected objectives stay rejected.
 //
 // Same items and the same frozen split as `bloom-level` (no new split, no peeking: only DEV
 // failures are printed). Reported on TEST:
@@ -56,7 +57,8 @@ async function ask(texts, cache, model, lean = false) {
   const list = texts.map((t, i) => `${i + 1}. ${t}`).join('\n');
   const req = lean ? engine.leanRequest(texts[0], 'EVAL') : null; // lean is always one question
   const p = lean ? { system: req.opts.systemPrompt, user: req.user } : bloomsCloMappingPromptForModel(list, 'EVAL', [], true);
-  const k = crypto.createHash('sha1').update(`${p.system}|${model}|${p.user}`).digest('hex');
+  // lean key also carries num_ctx (the app's setting), so a change there re-runs the model
+  const k = crypto.createHash('sha1').update(`${p.system}|${model}|${p.user}` + (lean ? `|ctx${req.opts.numCtx}` : '')).digest('hex');
   const parsed = (c) => ({ levels: lean ? [((engine.parseChunkAnswers(c.text, 1)[0]) || {}).bloom_level || null] : parseLevels(c.text, texts.length),
                           strict: strictJsonOk(c.text), ms: c.ms });
   if (cache[k] && typeof cache[k].text === 'string') return { ...parsed(cache[k]), cached: true };
@@ -92,30 +94,12 @@ module.exports = async function run() {
   await warm(); // first call loads the model into memory; not timed
   const singleMs = [], leanMs = [];
   let calls = 0, badJson = 0, leanCalls = 0, leanBad = 0;
-  // Lean variant on routed items only (it is only ever used for those). Scored on DEV always;
-  // on TEST only with FM_LEAN_TEST=1, so the prompt is settled on dev before test is seen once.
-  const scoreLean = async (set) => {
-    const s = { routed: 0, ok: 0, verboseOk: 0, single: 0, hybrid: 0 };
-    for (const it of set) {
-      if (it.gold === 'REJECT' || it.ambiguous) continue;
-      const r = predict(it.text);
-      const rulesGot = r.confidence === 'rejected' ? null : r.level;
-      const routed = engine.isRoutedLocal(r.confidence);
-      s.single++;
-      if (!routed) { if (rulesGot === it.gold) s.hybrid++; continue; }
-      s.routed++;
-      const m = await ask([it.text], cache, model, true);
-      if (!m.cached) leanMs.push(m.ms);
-      leanCalls++; if (!m.strict) leanBad++;
-      if (m.levels[0] === it.gold) { s.ok++; s.hybrid++; }
-      const v = await ask([it.text], cache, model);
-      if (v.levels[0] === it.gold) s.verboseOk++;
-    }
-    return s;
-  };
+  // HEADLINE = what the app ships: rules for high confidence, the engine's lean request
+  // (leanRequest + parseChunkAnswers, num_ctx as in the app) for routed items. The verbose
+  // compact prompt is kept as the comparison arm ("model alone", "hybrid with verbose").
   const score = async (set) => {
-    const s = { single: 0, rules: 0, model: 0, hybrid: 0, med: 0, medRules: 0, medModel: 0, routed: 0, highRight: 0, broke: 0, fixed: 0,
-                ambN: 0, ambOk: 0, fails: [], items: [] };
+    const s = { single: 0, rules: 0, model: 0, hybrid: 0, hybridVerbose: 0, med: 0, medRules: 0, medModel: 0, routed: 0, routedLeanOk: 0,
+                highRight: 0, broke: 0, fixed: 0, ambN: 0, ambOk: 0, fails: [], items: [] };
     for (const it of set) {
       if (it.gold === 'REJECT') continue; // refusals stay with the rule gate (bloom-level reports them)
       const r = predict(it.text);
@@ -124,14 +108,25 @@ module.exports = async function run() {
       const m = await ask([it.text], cache, model);
       if (!m.cached) singleMs.push(m.ms);
       calls++; if (!m.strict) badJson++;
-      const modelGot = m.levels[0];
-      const hybridGot = routed ? modelGot : rulesGot;
+      const verboseGot = m.levels[0];
+      let leanGot = null;
+      if (routed) {
+        const l = await ask([it.text], cache, model, true);
+        if (!l.cached) leanMs.push(l.ms);
+        leanCalls++; if (!l.strict) leanBad++;
+        leanGot = l.levels[0];
+      }
+      const modelGot = routed ? leanGot : verboseGot; // the model's answer as the app would use it
+      const hybridGot = routed ? leanGot : rulesGot;
+      const ok0 = (g) => (it.ambiguous ? (it.accept || []).includes(g) : g === it.gold);
+      if (!it.ambiguous && ok0(routed ? verboseGot : rulesGot)) s.hybridVerbose++;
+      if (!it.ambiguous && routed && ok0(leanGot)) s.routedLeanOk++;
       s.items.push({ it, r, routed });
       const ok = (g) => (it.ambiguous ? (it.accept || []).includes(g) : g === it.gold);
       if (it.ambiguous) { s.ambN++; if (ok(hybridGot)) s.ambOk++; continue; }
       s.single++;
       if (ok(rulesGot)) s.rules++;
-      if (ok(modelGot)) s.model++;
+      if (ok(verboseGot)) s.model++; // model alone = verbose prompt on every item
       if (ok(hybridGot)) s.hybrid++;
       if (r.confidence === 'medium') { s.med++; if (ok(rulesGot)) s.medRules++; if (ok(modelGot)) s.medModel++; }
       if (!routed && ok(rulesGot)) s.highRight++;
@@ -157,13 +152,11 @@ module.exports = async function run() {
     if (!m.cached) batchMs.push(m.ms);
     chunk.forEach((x, j) => { if (m.levels[j] === x.it.gold) batchOk++; });
   }
-  const leanDev = await scoreLean(items.filter(i => split.dev.includes(i.id)));
-  const leanTest = process.env.FM_LEAN_TEST === '1' ? await scoreLean(items.filter(i => split.test.includes(i.id))) : null;
   saveCache(cache);
   const lMed = median(leanMs);
-  const leanNote = `LEAN prompt (level + verb only, the app's hybrid prompt): dev routed ${leanDev.ok}/${leanDev.routed} vs verbose ${leanDev.verboseOk}/${leanDev.routed}` +
-    (leanTest ? `; TEST routed ${leanTest.ok}/${leanTest.routed} vs verbose ${leanTest.verboseOk}/${leanTest.routed}, hybrid ${leanTest.hybrid}/${leanTest.single} (${pct(leanTest.hybrid, leanTest.single)})` : '; test not run (FM_LEAN_TEST=1)') +
-    `; malformed JSON ${leanBad}/${leanCalls}` + (leanMs.length ? `; median ${(lMed / 1000).toFixed(1)} s per call (n=${leanMs.length})` : '') + '. ';
+  const leanNote = `App request (lean prompt, engine.leanRequest): routed test ${test.routedLeanOk}/${test.routed}, dev ${dev.routedLeanOk}/${dev.routed}; ` +
+    `malformed JSON ${leanBad}/${leanCalls}` + (leanMs.length ? `; median ${(lMed / 1000).toFixed(1)} s per call (n=${leanMs.length} fresh)` : '; all lean answers from cache') +
+    `. Comparison: hybrid with the verbose prompt ${test.hybridVerbose}/${test.single}. `;
 
   const share = test.routed / Math.max(1, test.single);           // fraction of questions sent to the model
   const perPaper = Math.round(10 * share);                          // routed questions in a 10-question paper
@@ -179,7 +172,7 @@ module.exports = async function run() {
     name: NAME,
     metric: 'exact level agreement (test split, unambiguous items)',
     target: 0.90, value: test.hybrid / test.single, n: test.single, unit: 'questions (test)',
-    note: `test: hybrid ${test.hybrid}/${test.single} (${pct(test.hybrid, test.single)}) vs rules alone ${test.rules}/${test.single} vs model alone ${test.model}/${test.single}. ` +
+    note: `test: hybrid as shipped ${test.hybrid}/${test.single} (${pct(test.hybrid, test.single)}) vs rules alone ${test.rules}/${test.single} vs model alone (verbose) ${test.model}/${test.single}. ` +
       `Medium-confidence items: model ${test.medModel}/${test.med}, rules ${test.medRules}/${test.med} (bar for 90%: the model must get ${Math.max(0, Math.ceil(0.9 * test.single) - test.highRight)} of the ${test.routed} routed items right; got ${test.hybrid - test.highRight}). ` +
       `Routed to the model: ${test.routed}/${test.single}; rules-right → model-wrong ${test.broke}, rules-wrong → model-right ${test.fixed}. ` +
       `Batched ${BATCH}/call on routed items: ${batchOk}/${routedTest.length} right. Ambiguous ${test.ambOk}/${test.ambN}. ` +

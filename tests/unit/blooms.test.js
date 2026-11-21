@@ -277,3 +277,23 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.ok(calls[0].user.includes('Fourier') && !calls[0].user.includes('paging'));
   });
 });
+
+describe('blooms-engine: parseChunkAnswers (multi-question replies, cloud route)', () => {
+  const { parseChunkAnswers } = h.src('modules/blooms/blooms-engine');
+  const entry = (code, lvl) => `{"clo_code":"${code}","bloom_level":"${lvl}"}`;
+
+  test('BUG-BL1: answers are aligned by clo_code even when out of order', () => {
+    const a = parseChunkAnswers(`{"clo_mappings":[${entry(3, 'C3')},${entry(1, 'C1')},${entry(2, 'C5')}]}`, 3);
+    assert.deepEqual(a.map(x => x && x.bloom_level), ['C1', 'C5', 'C3']);
+  });
+
+  test('BUG-BL1: near-JSON with exactly n levels is recovered in order', () => {
+    const a = parseChunkAnswers(`{"clo_mappings":[${entry(1, 'C2')},${entry(2, 'C4')},${entry(3, 'C6')}`, 3);
+    assert.deepEqual(a.map(x => x && x.bloom_level), ['C2', 'C4', 'C6']);
+  });
+
+  test('BUG-BL1: near-JSON with n-1 levels gives nothing (never guessed onto the wrong question)', () => {
+    const a = parseChunkAnswers(`{"clo_mappings":[${entry(1, 'C2')},${entry(2, 'C4')}`, 3);
+    assert.deepEqual(a, [null, null, null]);
+  });
+});
