@@ -27,7 +27,7 @@ Priority levels:
 
 ## Active Bugs
 
-[OPEN] BUG-BL2 | Blooms/AI | MEDIUM | model-router isOllamaAvailable() sometimes reports Ollama down while it is running (2 of ~8 standalone hybrid runs, 2026-11-22) → the Bloom's local hybrid silently falls back to rules only. 2 s timeout, false cached 60 s. Cause not found | Found: 2026-11-22
+[FIXED] BUG-BL2 | Blooms/AI | MEDIUM | model-router isOllamaAvailable() reported Ollama down while it was running → Bloom's hybrid (and chat routing) silently skipped Ollama for 60 s. Cause: http.get {timeout:2000}, body never drained, no settled flag → the idle socket's timeout fired 2 s AFTER the 200 answer and overwrote "up" with "down". Repro: any call > 2 s after a check (4 of 9 live runs with a slow warm-up) | Fix: settle once + res.resume(). Test: blooms › BUG-BL2 (stubbed http.get). Live: 6/6 runs hybrid, incl. a 2.2 s warm-up | Found + fixed: 2026-11-22
 
 [FIXED] BUG-BL1 | Blooms | HIGH | blooms-engine.js low-confidence AI fallback: strict JSON.parse dropped malformed chunks (gemma4:e2b: 63/154 eval answers near-JSON, e.g. unclosed array), AND answers were merged from one flat list in order, so a failed chunk shifted the NEXT chunk's levels onto its questions (wrong levels shown as "Resolved by AI") | Fix: per-chunk merge keyed by question; parseChunkAnswers() aligns by clo_code or count, recovers "bloom_level" values from near-JSON only when exactly one per question, else leaves them low. Probe at product settings (4/chunk, maxTokens 512): 3/3 chunks complete (no truncation), 1/3 malformed | Fixed: 2026-11-21
 

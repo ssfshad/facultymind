@@ -297,3 +297,27 @@ describe('blooms-engine: parseChunkAnswers (multi-question replies, cloud route)
     assert.deepEqual(a, [null, null, null]);
   });
 });
+
+describe('model-router: Ollama availability check', () => {
+  const mr = h.src('modules/ai/model-router');
+  const http = require('http');
+  const { EventEmitter } = require('events');
+
+  test('BUG-BL2: a socket timeout after a 200 answer does not flip the cached status to "down"', async () => {
+    const saved = http.get;
+    let req;
+    http.get = (_url, _opts, cb) => {
+      req = new EventEmitter();
+      req.destroy = () => {};
+      setImmediate(() => cb(Object.assign(new EventEmitter(), { statusCode: 200, resume() {} })));
+      return req;
+    };
+    try {
+      mr.resetOllamaCheck();
+      assert.equal(await mr.isOllamaAvailable(), true);
+      req.emit('timeout'); // what Node does 2 s later on the idle, never-drained socket
+      req.emit('error', new Error('socket hang up'));
+      assert.equal(await mr.isOllamaAvailable(), true, 'cached status must stay "up"');
+    } finally { http.get = saved; mr.resetOllamaCheck(); }
+  });
+});

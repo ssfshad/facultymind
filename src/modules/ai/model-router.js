@@ -65,23 +65,24 @@ async function isOllamaAvailable() {
   }
   try {
     const http = require('http');
-    await new Promise((resolve, reject) => {
+    await new Promise((resolve) => {
+      // BUG-BL2: settle once. The socket's idle 'timeout' (and the 'error' its destroy
+      // raises) used to fire 2 s AFTER a 200 answer and overwrite "up" with "down",
+      // cached for 60 s, so the Bloom's hybrid and chat silently skipped Ollama.
+      let settled = false;
+      const settle = (up) => {
+        if (settled) return;
+        settled = true;
+        _ollamaAvailable = up;
+        _ollamaLastCheck = Date.now();
+        resolve();
+      };
       const req = http.get('http://localhost:11434/api/tags', { timeout: 2000 }, res => {
-        _ollamaAvailable = res.statusCode === 200;
-        _ollamaLastCheck = Date.now();
-        resolve();
+        res.resume();                 // drain the body so the socket is released
+        settle(res.statusCode === 200);
       });
-      req.on('error', () => {
-        _ollamaAvailable = false;
-        _ollamaLastCheck = Date.now();
-        resolve();
-      });
-      req.on('timeout', () => {
-        req.destroy();
-        _ollamaAvailable = false;
-        _ollamaLastCheck = Date.now();
-        resolve();
-      });
+      req.on('error', () => settle(false));
+      req.on('timeout', () => { req.destroy(); settle(false); });
     });
   } catch (_) {
     _ollamaAvailable = false;
