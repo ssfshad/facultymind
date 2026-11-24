@@ -32,6 +32,9 @@ function ollamaPs() { try { return execSync('ollama ps', { encoding: 'utf8' }).t
     times.push(+s);
     console.log(`Run ${run}${run === 1 ? ' (cold, includes model load)' : ''}: ${s} s, engine=${r._engine}, ai_resolved=${(r.confidence_summary || {}).ai_resolved}`);
   }
+  if (!times.length || !((await engine.applyLocalHybrid(fast.mapDeterministic(PAPER, 'X'), 'X')).confidence_summary || {}).ai_resolved) console.log('
+*** WARNING: the model answered 0 questions. Is it installed? (ollama list)  Results above are NOT valid. ***
+');
   console.log(`Free RAM after runs: ${gb(os.freemem())} GB`);
   console.log(ollamaPs());
   console.log(`Warm runs avg: ${((times[1] + times[2]) / 2).toFixed(1)} s (hero flow target: whole pipeline < 60 s)`);
