@@ -25,16 +25,16 @@ function ollamaPs() { try { return execSync('ollama ps', { encoding: 'utf8' }).t
   if (!(await mr.isOllamaAvailable())) { console.log('Ollama is not running. Start it and retry.'); process.exit(1); }
   console.log(`Model: ${mr.getOllamaModel()}`);
   const times = [];
+  let resolvedLast = 0;
   for (let run = 1; run <= 3; run++) {
     const t0 = Date.now();
     const r = await engine.applyLocalHybrid(fast.mapDeterministic(PAPER, 'X'), 'X');
+    resolvedLast = (r.confidence_summary || {}).ai_resolved || 0;
     const s = ((Date.now() - t0) / 1000).toFixed(1);
     times.push(+s);
     console.log(`Run ${run}${run === 1 ? ' (cold, includes model load)' : ''}: ${s} s, engine=${r._engine}, ai_resolved=${(r.confidence_summary || {}).ai_resolved}`);
   }
-  if (!times.length || !((await engine.applyLocalHybrid(fast.mapDeterministic(PAPER, 'X'), 'X')).confidence_summary || {}).ai_resolved) console.log('
-*** WARNING: the model answered 0 questions. Is it installed? (ollama list)  Results above are NOT valid. ***
-');
+  if (!resolvedLast) console.log('\n*** WARNING: the model answered 0 questions. Is it installed? (ollama list)  Results above are NOT valid. ***\n');
   console.log(`Free RAM after runs: ${gb(os.freemem())} GB`);
   console.log(ollamaPs());
   console.log(`Warm runs avg: ${((times[1] + times[2]) / 2).toFixed(1)} s (hero flow target: whole pipeline < 60 s)`);
