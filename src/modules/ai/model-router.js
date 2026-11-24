@@ -17,7 +17,7 @@ const { intentClassifierPrompt } = require('../../prompts/templates/intent-class
 
 let _activeModel = 'claude';
 let _openrouterModel = 'openai/gpt-4o-mini'; // default OpenRouter sub-model
-let _ollamaModel = 'gemma4:e2b';    // default local model (Shad, 2026-11-11) — best eval scores; ~4.6 GB RAM loaded (qwen2.5:3b-instruct ~2.1 GB is the lighter fallback)
+let _ollamaModel = 'qwen2.5:3b-instruct';    // default local model (Shad, 2026-11-25) — the competition laptop is 8 GB: qwen leaves 3.1 GB free after a run vs 0.9 GB for gemma4:e2b, same speed (laptop-check). gemma4:e2b stays the choice on 16 GB dev machines (Settings → Local Model).
 let _ollamaAvailable = null;                  // null=unchecked, true/false after check
 
 // ─── Model Selection ──────────────────────────────────────────────────────────

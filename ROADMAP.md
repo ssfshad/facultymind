@@ -6,7 +6,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-0. **Local model switched to `gemma4:e2b` (Shad, 2026-11-11; commits `be0396d`, `8032401`).** Bake-off in [eval/MODEL-COMPARISON.md](eval/MODEL-COMPARISON.md): routing 93.6%, entities 96%, explanations 8/8, ~2.5 s/call, but **~4.6 GB RAM loaded** (qwen2.5:3b ~2.1 GB, kept installed as the light fallback). Open:
+0. **2026-11-25: default switched BACK to `qwen2.5:3b-instruct` for the 8 GB competition laptop (laptop-check: same ~11 s warm, 3.1 GB free vs 0.9 GB with gemma; see LAPTOP-RESULTS-2026-11-25.txt). gemma4:e2b stays selectable in Settings for 16 GB machines.** Earlier: local model switched to `gemma4:e2b` (Shad, 2026-11-11; commits `be0396d`, `8032401`).** Bake-off in [eval/MODEL-COMPARISON.md](eval/MODEL-COMPARISON.md): routing 93.6%, entities 96%, explanations 8/8, ~2.5 s/call, but **~4.6 GB RAM loaded** (qwen2.5:3b ~2.1 GB, kept installed as the light fallback). Open:
    - [ ] **8 GB laptop test** of gemma4:e2b (Windows + Electron already use ~3-4 GB; may swap and break the < 60 s target). If it fails, switch back to qwen2.5:3b-instruct for the competition laptop.
    - [ ] Shad's saved `ollama_model` setting overrides the code default: he set Gemma in Settings; a fresh install must `ollama pull gemma4:e2b`.
    - [ ] Run the hero flow live in the app on Gemma (only unit tests and eval scripts so far).

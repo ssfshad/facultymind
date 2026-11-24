@@ -1,0 +1,30 @@
+FacultyMind 8 GB laptop check 
+25-Nov-26  5:32:07.46 
+ 
+===== gemma4:e2b ===== 
+[ai-router] Ollama model: gemma4:e2b
+Machine: 7.75 GB RAM, 4.76 GB free before start
+[ai-router] Ollama detected at localhost:11434
+Model: gemma4:e2b
+Run 1 (cold, includes model load): 19.9 s, engine=deterministic+local-hybrid, ai_resolved=4
+Run 2: 11.1 s, engine=deterministic+local-hybrid, ai_resolved=4
+Run 3: 11.4 s, engine=deterministic+local-hybrid, ai_resolved=4
+Free RAM after runs: 0.90 GB
+NAME          ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              
+gemma4:e2b    b37049369adf    1.1 GB    100% CPU     4096       llamacpp    4 minutes from now
+Warm runs avg: 11.3 s (hero flow target: whole pipeline < 60 s)
+Watch for: "engine=deterministic" (model not used), warm runs far above cold, disk thrash/swap.
+ 
+===== qwen2.5:3b-instruct ===== 
+[ai-router] Ollama model: qwen2.5:3b-instruct
+Machine: 7.75 GB RAM, 2.87 GB free before start
+[ai-router] Ollama detected at localhost:11434
+Model: qwen2.5:3b-instruct
+Run 1 (cold, includes model load): 21.5 s, engine=deterministic+local-hybrid, ai_resolved=4
+Run 2: 11.4 s, engine=deterministic+local-hybrid, ai_resolved=4
+Run 3: 11.3 s, engine=deterministic+local-hybrid, ai_resolved=4
+Free RAM after runs: 3.09 GB
+NAME                   ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL              
+qwen2.5:3b-instruct    357c53fb659c    2.2 GB    100% CPU     4096       llamacpp    4 minutes from now
+Warm runs avg: 11.4 s (hero flow target: whole pipeline < 60 s)
+Watch for: "engine=deterministic" (model not used), warm runs far above cold, disk thrash/swap.
