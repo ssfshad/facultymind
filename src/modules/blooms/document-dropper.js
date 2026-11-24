@@ -315,8 +315,13 @@ async function ingestAndMap(buffer, mimeType, courseCode, db, onProgress) {
     if (sectionById[qId]) m.section = sectionById[qId];
   }
 
-  step('done', `Mapped ${result.clo_mappings?.length || 0} questions`);
-  return result;
+  // Same local hybrid as pasted text (rules high-confidence + local model for the rest).
+  // Falls back to the rules' answers if Ollama is down; never throws.
+  const { applyLocalHybrid } = require('./blooms-engine');
+  const final = await applyLocalHybrid(result, courseCode, step);
+
+  step('done', `Mapped ${final.clo_mappings?.length || 0} questions`);
+  return final;
 }
 
 module.exports = { ingestDocument, ingestAndMap, stripDocumentNoise, chunkBySections, extractSubQuestionsFromContext };

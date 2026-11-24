@@ -276,6 +276,32 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.equal(calls.length, 1);
     assert.ok(calls[0].user.includes('Fourier') && !calls[0].user.includes('paging'));
   });
+
+  // Upload path (document-dropper.ingestAndMap) calls applyLocalHybrid on the rule-mapped result
+  async function hybridOn(answer, ollamaUp = true) {
+    const saved = { send: mr.send, avail: mr.isOllamaAvailable };
+    const calls = [];
+    mr.send = async (user) => { calls.push(user); return { text: await answer(user) } };
+    mr.isOllamaAvailable = async () => ollamaUp;
+    try { return { r: await engine.applyLocalHybrid(fast.mapDeterministic(PAPER, 'X'), 'X'), calls }; }
+    finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; }
+  }
+
+  test('upload path: applyLocalHybrid sends only medium/low/flag questions to the local model', async () => {
+    const { r, calls } = await hybridOn(() => lean('C4'));
+    assert.equal(calls.length, 3);
+    assert.equal(byCode(r)['CLO-Q2'].bloom_level, 'C4');
+    assert.equal(byCode(r)['CLO-Q1'].bloom_level, 'C1');
+    assert.equal(r._engine, 'deterministic+local-hybrid');
+  });
+
+  test('upload path: Ollama down or a throwing model keeps the rules\' answers and never throws', async () => {
+    const down = await hybridOn(() => lean('C4'), false);
+    assert.equal(down.calls.length, 0);
+    assert.equal(byCode(down.r)['CLO-Q2'].bloom_level, 'C2');
+    const boom = await hybridOn(() => { throw new Error('x'); });
+    assert.equal(byCode(boom.r)['CLO-Q2'].bloom_level, 'C2');
+  });
 });
 
 describe('blooms-engine: parseChunkAnswers (multi-question replies, cloud route)', () => {

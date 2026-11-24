@@ -1262,8 +1262,17 @@ function setupIpcHandlers() {
         }
       } catch (_) {}
 
+      // Local-first (Shad, 2026-11-25): when Ollama is running, the local hybrid handles
+      // the paper and the OpenRouter key is not used. The key is only the fallback.
+      let localFirst = false;
+      if (openrouterApiKey) {
+        try {
+          if (await require('../modules/ai/model-router').isOllamaAvailable()) { openrouterApiKey = null; localFirst = true; }
+        } catch (_) {}
+      }
+
       // Need at least one usable path: active-model key, OpenRouter key, or Ollama
-      if (!apiKey && !openrouterApiKey && activeModel !== 'ollama') {
+      if (!apiKey && !openrouterApiKey && !localFirst && activeModel !== 'ollama') {
         return { ok: false, error: 'No API key available. Set one in Settings (OpenRouter recommended for fast CLO mapping).' };
       }
 

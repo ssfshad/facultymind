@@ -329,6 +329,26 @@ async function resolveHybridLocal(result, routed, courseCode, step) {
   return result;
 }
 
+/**
+ * Local hybrid on an already rule-mapped result (used by the upload path, document-dropper).
+ * Medium/low/flag questions go to the local model; if Ollama is down or nothing is routed,
+ * the rules' answers stand. Never throws.
+ */
+async function applyLocalHybrid(result, courseCode, onStep) {
+  const step = (s, d = '') => { try { if (onStep) onStep(s, d); } catch (_) {} };
+  try {
+    const routed = (result.clo_mappings || []).filter(m => isRoutedLocal(m.confidence));
+    if (routed.length === 0) return finishDeterministic(result);
+    if (!(await modelRouter.isOllamaAvailable())) {
+      return finishDeterministic(result, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');
+    }
+    return await resolveHybridLocal(result, routed, courseCode, step);
+  } catch (e) {
+    console.warn('[blooms-engine] applyLocalHybrid failed, keeping rule answers:', e.message);
+    return result;
+  }
+}
+
 async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onStep, openrouterApiKey) {
   if (!cloText || cloText.trim().length < 10) {
     throw new Error('Please provide CLO text to analyze. Paste your CLOs or upload a document.');
@@ -653,6 +673,7 @@ module.exports = {
   extractText,
   // local hybrid internals, exported so eval/components/bloom-hybrid.js measures the app's code
   isRoutedLocal,
+  applyLocalHybrid,
   leanRequest,
   parseChunkAnswers,
 };
