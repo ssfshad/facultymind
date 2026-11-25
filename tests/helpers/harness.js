@@ -14,6 +14,7 @@
 
 'use strict';
 
+process.env.FM_LOCAL_AI = process.env.FM_LOCAL_AI || '1';   // tests stub Ollama; the app default is local OFF (Shad, 2026-11-25)
 const Module = require('module');
 const fs     = require('fs');
 const os     = require('os');

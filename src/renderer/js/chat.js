@@ -133,7 +133,8 @@ const ChatModule = (() => {
     const badgeEl = document.getElementById('model-badge');
     if (!badgeEl) return;
     const labels = {
-      claude:      'Claude',
+      'claude-login': 'Claude (my login)',
+      claude:      'Claude API',
       gpt4o:       'GPT-4o',
       gemini:      'Gemini',
       openrouter:  'OpenRouter',

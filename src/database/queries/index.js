@@ -26,7 +26,7 @@ function updateActiveModel(db, model) {
 }
 
 function getActiveModel(db) {
-  return getSetting(db, 'model_active', 'claude');
+  return getSetting(db, 'model_active', 'claude-login');
 }
 
 // ─── API Key References ────────────────────────────────────────────────────────

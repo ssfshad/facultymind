@@ -114,7 +114,7 @@ const SettingsModule = (() => {
 
         if (result.ok) {
           buttons.forEach(b => b.classList.toggle('active', b.dataset.model === model));
-          const label = { claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: '🖥 Local AI' }[model] || model;
+          const label = { 'claude-login': 'Claude (my login)', claude: 'Claude API', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: '🖥 Local AI' }[model] || model;
           if (statusEl) statusEl.textContent = `Switched to ${label}`;
           if (badgeEl)  badgeEl.textContent  = label;
           setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3000);

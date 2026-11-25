@@ -32,7 +32,8 @@ function loadModules() {
     try {
       const { getActiveModel: getPersistedModel } = require('../database/queries');
       const persistedModel = getPersistedModel(dbHandle);
-      if (persistedModel) aiRouter.setActiveModel(persistedModel);
+      // Shad, 2026-11-25: Claude login for now, local model off until he says so
+      if (persistedModel && persistedModel !== 'ollama') aiRouter.setActiveModel(persistedModel);
 
       const orRow = dbHandle.prepare(`SELECT value FROM settings WHERE key = 'openrouter_model'`).get();
       if (orRow) aiRouter.setOpenRouterModel(orRow.value);
@@ -111,7 +112,7 @@ function loadModules() {
 
           // Standard fallback: if active model has no key, try openrouter
           const key = await require('../modules/ai/api-key').getApiKey(activeKeystore, activeModel);
-          if (!key && activeModel !== 'openrouter' && activeModel !== 'ollama') {
+          if (!key && activeModel !== 'openrouter' && activeModel !== 'ollama' && activeModel !== 'claude-login') {
             const orKey = await Promise.resolve(activeKeystore.getKey('openrouter')).catch(() => null);
             if (orKey) {
               aiRouter.setActiveModel('openrouter');
@@ -598,7 +599,7 @@ function setupIpcHandlers() {
       let apiKey = null;
 
       // Ollama runs locally — no API key needed
-      if (activeModel !== 'ollama') {
+      if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
         apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
         if (!apiKey) return { ok: false, error: `No API key set for ${activeModel}. Go to Settings to add your key.` };
       }
@@ -1155,7 +1156,7 @@ function setupIpcHandlers() {
       let gApiKey = null;
 
       // Ollama runs locally — no API key needed
-      if (activeModel !== 'ollama') {
+      if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
         // B8: only the active provider's own key — never another provider's
         gApiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
         if (!gApiKey) return { ok: false, error: 'No API key available. Set one in Settings.' };
@@ -1245,7 +1246,7 @@ function setupIpcHandlers() {
       // Resolve API key — Ollama runs locally, no key needed
       let apiKey = null;
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
-      if (activeModel !== 'ollama') {
+      if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
         // B8: only the active provider's own key — never another provider's
         apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
       }
@@ -1272,7 +1273,7 @@ function setupIpcHandlers() {
       }
 
       // Need at least one usable path: active-model key, OpenRouter key, or Ollama
-      if (!apiKey && !openrouterApiKey && !localFirst && activeModel !== 'ollama') {
+      if (!apiKey && !openrouterApiKey && !localFirst && activeModel !== 'ollama' && activeModel !== 'claude-login') {
         return { ok: false, error: 'No API key available. Set one in Settings (OpenRouter recommended for fast CLO mapping).' };
       }
 
@@ -1381,7 +1382,7 @@ function setupIpcHandlers() {
       const { recognizeImageBuffer } = require('../modules/blooms/ocr-engine');
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
       let apiKey = null;
-      if (activeModel !== 'ollama') {
+      if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
         apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
       }
       const { bloomsCloParserPrompt } = require('../prompts/templates/blooms-clo-parser');

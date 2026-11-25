@@ -278,13 +278,14 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
   });
 
   // Upload path (document-dropper.ingestAndMap) calls applyLocalHybrid on the rule-mapped result
-  async function hybridOn(answer, ollamaUp = true) {
-    const saved = { send: mr.send, avail: mr.isOllamaAvailable };
+  async function hybridOn(answer, ollamaUp = true, activeModel = 'ollama') {
+    const saved = { send: mr.send, avail: mr.isOllamaAvailable, active: mr.getActiveModel };
     const calls = [];
-    mr.send = async (user) => { calls.push(user); return { text: await answer(user) } };
+    mr.send = async (user, _c, opts) => { calls.push(user); calls.opts = opts; return { text: await answer(user) } };
     mr.isOllamaAvailable = async () => ollamaUp;
+    mr.getActiveModel = () => activeModel;
     try { return { r: await engine.applyLocalHybrid(fast.mapDeterministic(PAPER, 'X'), 'X'), calls }; }
-    finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; }
+    finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; mr.getActiveModel = saved.active; }
   }
 
   test('upload path: applyLocalHybrid sends only medium/low/flag questions to the local model', async () => {
@@ -293,6 +294,16 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.equal(byCode(r)['CLO-Q2'].bloom_level, 'C4');
     assert.equal(byCode(r)['CLO-Q1'].bloom_level, 'C1');
     assert.equal(r._engine, 'deterministic+local-hybrid');
+  });
+
+  test('Claude login active + local model off: medium/low questions go to Claude (model claude-login), one per call', async () => {
+    const up = await hybridOn(() => lean('C4'), false, 'claude-login');
+    assert.equal(up.calls.length, 3);
+    assert.equal(up.calls.opts.model, 'claude-login');
+    assert.equal(up.r._model_used, 'claude-login');
+    const pasted = await runWith(() => lean('C4'), { ollamaUp: false, activeModel: 'claude-login' });
+    assert.equal(pasted.calls.length, 3);
+    assert.equal(pasted.calls[0].opts.model, 'claude-login');
   });
 
   test('upload path: Ollama down or a throwing model keeps the rules\' answers and never throws', async () => {

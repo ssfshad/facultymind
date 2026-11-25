@@ -253,9 +253,11 @@ function leanRequest(text, courseCode) {
 }
 
 /** One question → { bloom_level, bloom_name, verb? } or null. Throws if the call fails. */
-async function resolveQuestionLocal(text, courseCode) {
+async function resolveQuestionLocal(text, courseCode, via) {
   const req = leanRequest(text, courseCode);
-  const r = await modelRouter.send(req.user, {}, req.opts);
+  // via = 'claude-login': same lean question sent to Claude (question text only; redacted by the router)
+  const opts = via ? { model: via, systemPrompt: req.opts.systemPrompt, isJson: true, maxTokens: 256 } : req.opts;
+  const r = await modelRouter.send(req.user, {}, opts);
   return parseChunkAnswers(r && r.text, 1)[0];
 }
 
@@ -278,15 +280,22 @@ function finishDeterministic(result, note) {
   return result;
 }
 
-async function resolveHybridLocal(result, routed, courseCode, step) {
-  const model = modelRouter.getOllamaModel();
+/** When the local model is off/down and the active model is the Claude login, use that instead of leaving rule answers. */
+async function cloudViaForHybrid(activeModel) {
+  if (await modelRouter.isOllamaAvailable()) return null;
+  return (activeModel || modelRouter.getActiveModel()) === 'claude-login' ? 'claude-login' : null;
+}
+
+async function resolveHybridLocal(result, routed, courseCode, step, via) {
+  const model = via ? 'Claude' : modelRouter.getOllamaModel();
+  const who = via ? 'Claude' : 'Local AI';
   const summary = result.confidence_summary || (result.confidence_summary = { high: 0, medium: 0, low: 0, flagged: 0 });
   let resolved = 0, changed = 0;
   for (let k = 0; k < routed.length; k++) {
     const m = routed[k];
-    step('pass1', `Local AI: question ${k + 1}/${routed.length}…`);
+    step('pass1', `${who}: question ${k + 1}/${routed.length}…`);
     let ans = null;
-    try { ans = await resolveQuestionLocal(m.clo_text, courseCode); }
+    try { ans = await resolveQuestionLocal(m.clo_text, courseCode, via); }
     catch (e) { console.warn('[blooms-engine] Local AI failed for one question:', e.message); }
     if (!ans || !ans.bloom_level) continue; // rules' answer stands
     const i = result.clo_mappings.indexOf(m);
@@ -303,7 +312,7 @@ async function resolveHybridLocal(result, routed, courseCode, step) {
       bloom_levels:    levels,
       bloom_levels_display: levels.join(', '),
       detected_verbs:  verb ? [verb] : (m.detected_verbs || []),
-      justification:   `Resolved by local AI (${model})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
+      justification:   `Resolved by ${via ? 'Claude' : 'local AI'} (${model})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
                        (rulesLvl && rulesLvl !== lvl ? ` (rule engine said ${rulesLvl}).` : '.'),
       confidence:      'medium',
       _engine:         'ai-hybrid',
@@ -318,14 +327,14 @@ async function resolveHybridLocal(result, routed, courseCode, step) {
   }
   recountDistribution(result);
   summary.ai_resolved = resolved;
-  step('pass1_done', `Local AI checked ${resolved}/${routed.length} question${routed.length === 1 ? '' : 's'}` +
+  step('pass1_done', `${who} checked ${resolved}/${routed.length} question${routed.length === 1 ? '' : 's'}` +
                      (changed ? `, changed ${changed} rule-engine answer${changed === 1 ? '' : 's'}` : ''));
   step('done', `Analysis complete (${result.clo_mappings.length} questions)`);
   result.verified             = true;
   result.improvements_applied = [];
   result.review_quality       = 'medium';
   result._engine              = 'deterministic+local-hybrid';
-  result._model_used          = `ollama/${model}`;
+  result._model_used          = via ? 'claude-login' : `ollama/${model}`;
   return result;
 }
 
@@ -339,6 +348,8 @@ async function applyLocalHybrid(result, courseCode, onStep) {
   try {
     const routed = (result.clo_mappings || []).filter(m => isRoutedLocal(m.confidence));
     if (routed.length === 0) return finishDeterministic(result);
+    const via = await cloudViaForHybrid();
+    if (via) return await resolveHybridLocal(result, routed, courseCode, step, via);
     if (!(await modelRouter.isOllamaAvailable())) {
       return finishDeterministic(result, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');
     }
@@ -389,6 +400,8 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
       }
       const ollamaUp = await modelRouter.isOllamaAvailable();
       if (ollamaUp) return await resolveHybridLocal(fastResult, routed, courseCode, step);
+      const via = await cloudViaForHybrid(activeModel);
+      if (via) return await resolveHybridLocal(fastResult, routed, courseCode, step, via);
       if (activeModel === 'ollama') {
         step('done', `Local model not running: ${routed.length} question${routed.length === 1 ? '' : 's'} left at the rule engine's answer`);
         return finishDeterministic(fastResult, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');

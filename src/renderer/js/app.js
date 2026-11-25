@@ -350,7 +350,8 @@ async function loadModelBadge() {
   const badge = document.getElementById('model-badge');
   if (badge) {
     const displayMap = { 
-      claude: 'Claude', 
+      'claude-login': 'Claude (my login)',
+      claude: 'Claude API',
       gpt4o: 'GPT-4o', 
       gemini: 'Gemini', 
       openrouter: 'OpenRouter',

@@ -9,6 +9,7 @@ const MODEL_SERVICES = {
   gpt4o:      ['openai', 'gpt4o'],
   gemini:     ['gemini'],
   openrouter: ['openrouter'],
+  'claude-login': null,   // Claude Pro/Max login via the claude CLI — no key
   ollama:     null,
 };
 

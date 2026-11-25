@@ -15,7 +15,8 @@
 
 const { intentClassifierPrompt } = require('../../prompts/templates/intent-classifier');
 
-let _activeModel = 'claude';
+let _activeModel = 'claude-login';   // Shad, 2026-11-25: Claude (own login) for now
+let _localEnabled = process.env.FM_LOCAL_AI === '1';            // Shad, 2026-11-25: local model OFF until he says so (setActiveModel('ollama') turns it on)
 let _openrouterModel = 'openai/gpt-4o-mini'; // default OpenRouter sub-model
 let _ollamaModel = 'qwen2.5:3b-instruct';    // default local model (Shad, 2026-11-25) — the competition laptop is 8 GB: qwen leaves 3.1 GB free after a run vs 0.9 GB for gemma4:e2b, same speed (laptop-check). gemma4:e2b stays the choice on 16 GB dev machines (Settings → Local Model).
 let _ollamaAvailable = null;                  // null=unchecked, true/false after check
@@ -26,6 +27,7 @@ function setActiveModel(model) {
   const valid = ['claude', 'claude-login', 'gpt4o', 'gemini', 'openrouter', 'ollama'];
   if (!valid.includes(model)) throw new Error(`Invalid model: ${model}`);
   _activeModel = model;
+  if (model === 'ollama') _localEnabled = true;
   console.log(`[ai-router] Active model: ${_activeModel}`);
 }
 
@@ -58,7 +60,10 @@ function getActiveModel() {
 let _ollamaLastCheck = 0;
 /** Forget the cached Ollama status so the next call re-checks (tests, Settings "retry"). */
 function resetOllamaCheck() { _ollamaAvailable = null; _ollamaLastCheck = 0; }
+function setLocalEnabled(on) { _localEnabled = !!on; resetOllamaCheck(); }
+function isLocalEnabled() { return _localEnabled; }
 async function isOllamaAvailable() {
+  if (!_localEnabled) return false;
   const now = Date.now();
   if (_ollamaAvailable !== null && now - _ollamaLastCheck < 60_000) {
     return _ollamaAvailable;
@@ -901,4 +906,4 @@ ${snippet}
   }
 }
 
-module.exports = { send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, resetOllamaCheck, smartClassifyDocument };
+module.exports = { send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument };
