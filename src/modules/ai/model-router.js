@@ -23,7 +23,7 @@ let _ollamaAvailable = null;                  // null=unchecked, true/false afte
 // ─── Model Selection ──────────────────────────────────────────────────────────
 
 function setActiveModel(model) {
-  const valid = ['claude', 'gpt4o', 'gemini', 'openrouter', 'ollama'];
+  const valid = ['claude', 'claude-login', 'gpt4o', 'gemini', 'openrouter', 'ollama'];
   if (!valid.includes(model)) throw new Error(`Invalid model: ${model}`);
   _activeModel = model;
   console.log(`[ai-router] Active model: ${_activeModel}`);
@@ -153,6 +153,10 @@ async function send(userMessage, context = {}, options = {}) {
   if (model === 'ollama') {
     return sendOllama(userMessage, context, options);
   }
+
+  // Claude via the user's own Claude Pro/Max login (the installed `claude` CLI): no API key.
+  // Still a cloud call, so it goes through sendCloud (PII redaction) like the others.
+  if (model === 'claude-login') return sendCloud(sendClaudeLogin, userMessage, context, options);
 
   if (!apiKey) throw new Error(`No API key provided for model: ${model}`);
 
@@ -300,6 +304,42 @@ async function sendClaude(userMessage, context, options) {
   const tokens = (msg.usage?.input_tokens || 0) + (msg.usage?.output_tokens || 0);
 
   return { text, tokens, model: 'claude' };
+}
+
+// ─── Claude via the user's Claude login (`claude -p`, no API key) ─────────────
+
+function sendClaudeLogin(userMessage, context, options) {
+  const { spawn } = require('child_process');
+  return (async () => {
+    const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
+    const hist = (options.history || [])
+      .map(e => `${e.role === 'assistant' ? 'Assistant' : 'User'}: ${e.content}`).join('\n\n');
+    const prompt = hist ? `${hist}\n\nUser: ${userMessage}` : userMessage;
+    // Neutral cwd + no settings/tools/skills so it behaves as a plain text model
+    const args = ['-p', '--output-format', 'json', '--no-session-persistence',
+      '--tools', '', '--setting-sources', '', '--disable-slash-commands',
+      '--system-prompt', systemPrompt];
+    return new Promise((resolve, reject) => {
+      const child = spawn('claude', args, { cwd: require('os').tmpdir(), windowsHide: true });
+      let out = '', err = '';
+      const timer = setTimeout(() => { child.kill(); reject(new Error('Claude login call timed out (90 s)')); }, 90000);
+      child.stdout.on('data', d => { out += d; });
+      child.stderr.on('data', d => { err += d; });
+      child.on('error', e => { clearTimeout(timer); reject(new Error(`Claude CLI not available: ${e.message}`)); });
+      child.on('close', () => {
+        clearTimeout(timer);
+        try {
+          const j = JSON.parse(out);
+          if (j.is_error) return reject(new Error(`Claude login: ${j.result || 'error'}`));
+          const u = j.usage || {};
+          resolve({ text: j.result || '', tokens: (u.input_tokens || 0) + (u.output_tokens || 0), model: 'claude-login' });
+        } catch (_) {
+          reject(new Error(`Claude login call failed: ${(err || out).slice(0, 300)}`));
+        }
+      });
+      child.stdin.end(prompt);
+    });
+  })();
 }
 
 // ─── GPT-4o (OpenAI) ──────────────────────────────────────────────────────────

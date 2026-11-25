@@ -336,3 +336,9 @@
 
 .email-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .email-time { font-size: var(--font-xs); color: var(--text-tertiary); }
+
+/* Dark-mode legibility: native select dropdown options inherit the white badge text on a white popup */
+.clo-bloom-select { color-scheme: dark; }
+.clo-bloom-select option { background: #1c1c1e; color: #ffffff; }
+[data-theme="light"] .clo-bloom-select { color-scheme: light; }
+[data-theme="light"] .clo-bloom-select option { background: #ffffff; color: #111111; }

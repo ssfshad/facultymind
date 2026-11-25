@@ -813,7 +813,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       const quizzes = (item.quiz_questions || []).map(q => `<li>${q}</li>`).join('');
 
       return `
-      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:#fff">
+      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:#fff; color:#111827">
         <div style="display:flex; justify-content:space-between; margin-bottom:10px">
           <h4 style="margin:0; font-size:15px">${item.topic}</h4>
           <div style="display:flex; gap:8px">
