@@ -16,7 +16,7 @@
 const { intentClassifierPrompt } = require('../../prompts/templates/intent-classifier');
 
 let _activeModel = 'claude-login';   // Shad, 2026-11-25: Claude (own login) for now
-let _localEnabled = process.env.FM_LOCAL_AI === '1';            // Shad, 2026-11-25: local model OFF until he says so (setActiveModel('ollama') turns it on)
+let _localEnabled = process.env.FM_LOCAL_AI !== '0';           // Shad, 2026-11-27: local model ON again (was off 11-25..11-27); FM_LOCAL_AI=0 turns it off
 let _openrouterModel = 'openai/gpt-4o-mini'; // default OpenRouter sub-model
 let _ollamaModel = 'qwen2.5:3b-instruct';    // default local model (Shad, 2026-11-25) — the competition laptop is 8 GB: qwen leaves 3.1 GB free after a run vs 0.9 GB for gemma4:e2b, same speed (laptop-check). gemma4:e2b stays the choice on 16 GB dev machines (Settings → Local Model).
 let _ollamaAvailable = null;                  // null=unchecked, true/false after check
