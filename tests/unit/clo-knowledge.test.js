@@ -48,6 +48,12 @@ describe('BUG-BL8: knowledge-base matches need the same question, not just the s
     assert.equal(levels[1], 'C5', JSON.stringify(levels));
   });
 
+  test('an unchecked record never decides a level, even when fewer than 3 records are checked', () => {
+    const { db } = h.freshDb();
+    ck.addRecord(db, { question_text: 'Find the error in the following C program and correct it.', bloom_level: 'C1', course_code: 'X' });
+    assert.deepEqual(ck.searchSimilar(db, 'Find the error in the following C program and correct it.', 1), []);
+  });
+
   test('questionSimilarity ignores the verb and stop words', () => {
     assert.equal(ck.questionSimilarity('Define modulation.', 'Define encapsulation.'), 0);
     assert.ok(ck.questionSimilarity('Explain the working of a JK flip-flop.', 'Explain why a JK flip-flop works.') >= 0.5);

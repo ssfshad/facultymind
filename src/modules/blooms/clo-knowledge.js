@@ -258,20 +258,14 @@ function _hybridSearch(db, cleanedQuestion, queryVec, threshold = 0.88) {
 
   // ── Layer 1: BM25 keyword gate ────────────────────────────────────────
   // Pull only rows whose root_verb matches the leading action token.
-  // Prefer verified rows; fall back to all rows if fewer than 3 verified.
+  // Only teacher-checked rows (BUG-BL9 follow-up): an unchecked record, e.g. a level a small model read
+  // off an image, must never decide a question's level. It used to be used when < 3 rows were checked.
   let candidates = db.prepare(
     `SELECT id, question_text, root_verb, bloom_level, vector_blob
      FROM clo_knowledge_base
      WHERE root_verb = ? AND verified = 1`
   ).all(primaryWord);
 
-  if (candidates.length < 3) {
-    candidates = db.prepare(
-      `SELECT id, question_text, root_verb, bloom_level, vector_blob
-       FROM clo_knowledge_base
-       WHERE root_verb = ?`
-    ).all(primaryWord);
-  }
 
   if (candidates.length === 0) return null;
 
@@ -377,11 +371,6 @@ function searchSimilar(db, queryText, limit = 5) {
     let candidates = db.prepare(
       `SELECT * FROM clo_knowledge_base WHERE root_verb = ? AND verified = 1`
     ).all(primaryWord);
-    if (candidates.length < 3) {
-      candidates = db.prepare(
-        `SELECT * FROM clo_knowledge_base WHERE root_verb = ?`
-      ).all(primaryWord);
-    }
     if (candidates.length > 0) {
       // BUG-BL8: only same-verb records that are close to this question, best first (was: the first rows)
       return closeMatches(queryText, candidates).slice(0, limit).map(x => x.row);
@@ -393,9 +382,6 @@ function searchSimilar(db, queryText, limit = 5) {
     'SELECT * FROM clo_knowledge_base WHERE verified = 1'
   ).all();
   let corpus = verified;
-  if (verified.length < 3) {
-    corpus = db.prepare('SELECT * FROM clo_knowledge_base').all();
-  }
   if (corpus.length === 0) return [];
 
   const fuse = new Fuse(corpus, {
