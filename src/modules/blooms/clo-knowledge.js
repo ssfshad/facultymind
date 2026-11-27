@@ -52,6 +52,34 @@ function extractRootVerb(text) {
   return (text || '').trim().toLowerCase().split(/\s+/)[0] || '';
 }
 
+// ── Same-question gate (BUG-BL8) ──────────────────────────────────────────────
+// A shared first word is not a match: "Define encapsulation…" took C3 from "Define Modulation and
+// describe the carrier signal", "Evaluate the suitability of composition…" took C3 from "Evaluate the
+// value of V307 + 157…". A KB record counts only when the question's content words overlap enough.
+const KB_MIN_SIMILARITY = 0.5;
+const STOP = new Set(('the a an and or of to in on for with by from at as is are be this that these those its it your ' +
+  'their which what how why when where using use given following each any all both between into than then').split(' '));
+function contentWords(text) {
+  return new Set((String(text || '').toLowerCase().match(/[a-z][a-z0-9'-]{2,}/g) || [])
+    .slice(1)                                   // the root verb is already matched; it is not evidence
+    .filter(w => !STOP.has(w) && !/^cl?o?\d*$/.test(w) && !/^marks?$/.test(w)));
+}
+/** Dice overlap of content words, 0..1. */
+function questionSimilarity(a, b) {
+  const A = contentWords(a), B = contentWords(b);
+  if (!A.size || !B.size) return 0;
+  let both = 0;
+  for (const w of A) if (B.has(w)) both++;
+  return (2 * both) / (A.size + B.size);
+}
+/** Candidates that are really the same question, best first. */
+function closeMatches(queryText, candidates) {
+  return candidates
+    .map(row => ({ row, sim: questionSimilarity(queryText, row.question_text) }))
+    .filter(x => x.sim >= KB_MIN_SIMILARITY)
+    .sort((x, y) => y.sim - x.sim);
+}
+
 // ── Poison-prevention: check if a proposed level contradicts the standard ─────
 /**
  * Returns a warning string if the proposed bloom_level contradicts the
@@ -275,12 +303,12 @@ function _hybridSearch(db, cleanedQuestion, queryVec, threshold = 0.88) {
     }
   }
 
-  // ── Layer 2 fallback: if no vectors available, use the first keyword match ──
-  // This handles the period before embeddings are computed (e.g. seed data
-  // inserted but embedding worker hasn't run yet).
-  if (candidates.length > 0) {
+  // ── Layer 2 fallback: no vectors yet → the closest same-verb question, if it really is close ──
+  // (BUG-BL8: was candidates[0], an arbitrary row that shared only the first word)
+  const close = closeMatches(cleanedQuestion, candidates);
+  if (close.length) {
     return {
-      bloom_level: candidates[0].bloom_level,
+      bloom_level: close[0].row.bloom_level,
       root_verb:   primaryWord,
       score:       0.75, // medium confidence — keyword match only
       source:      'keyword',
@@ -355,7 +383,8 @@ function searchSimilar(db, queryText, limit = 5) {
       ).all(primaryWord);
     }
     if (candidates.length > 0) {
-      return candidates.slice(0, limit);
+      // BUG-BL8: only same-verb records that are close to this question, best first (was: the first rows)
+      return closeMatches(queryText, candidates).slice(0, limit).map(x => x.row);
     }
   }
 
@@ -375,7 +404,7 @@ function searchSimilar(db, queryText, limit = 5) {
     includeScore: true,
     minMatchCharLength: 3,
   });
-  return fuse.search(queryText.substring(0, 500)).slice(0, limit).map(r => r.item);
+  return closeMatches(queryText, fuse.search(queryText.substring(0, 500)).map(r => r.item)).slice(0, limit).map(x => x.row);
 }
 
 module.exports = {
@@ -394,5 +423,6 @@ module.exports = {
   searchSimilarHybrid,    // async — used by blooms-engine.js
   // Utilities
   extractRootVerb,
+  questionSimilarity,
   checkLevelConflict,
 };
