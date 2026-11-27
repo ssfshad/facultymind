@@ -914,6 +914,8 @@ function setupIpcHandlers() {
         const code = sheetCode;
         const existing = code ? resolveCourse(code) : null;
         if (existing && !preview.course.name) preview.course.name = existing.name;   // per-question sheets do not name the course
+        const conflict = code ? importer.layoutConflict(dbHandle, code, parsed.layout) : [];
+        if (conflict.length) preview.conflict = importer.conflictMessage(code, conflict, parsed.layout).replace(', so nothing was imported', '. Import is blocked to protect them');
         preview.existing = existing ? {
           students: dbHandle.prepare('SELECT COUNT(*) n FROM students WHERE course_id=?').get(existing.id).n,
           columns: dbHandle.prepare('SELECT COUNT(*) n FROM assessment_columns WHERE course_id=?').get(existing.id).n,

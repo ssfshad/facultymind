@@ -175,6 +175,27 @@ function previewMarksSheet(parsed) {
 }
 
 /**
+ * Columns of the course that an import of this layout would wipe: a question sheet must not replace a CIA
+ * sheet's columns (Attendance, Quiz, MT, ...) and vice versa. Re-importing the same layout is fine.
+ * @returns {string[]} labels of the columns at risk (empty = safe)
+ */
+function layoutConflict(db, courseCode, layout) {
+  const norm = String(courseCode || '').replace(/[\s-]+/g, '').toUpperCase();
+  const course = getAllCourses(db).find(c => String(c.code).replace(/[\s-]+/g, '').toUpperCase() === norm);
+  if (!course) return [];
+  const cols = db.prepare('SELECT indicator, ordinal FROM assessment_columns WHERE course_id=? ORDER BY position').all(course.id);
+  const other = cols.filter(c => (layout === 'questions') !== (c.indicator === 'Question'));
+  return other.map(c => (c.indicator === 'Question' ? `Q${c.ordinal}` : `${c.indicator} ${c.ordinal}`));
+}
+
+function conflictMessage(code, labels, layout) {
+  const shown = labels.slice(0, 6).join(', ') + (labels.length > 6 ? `, and ${labels.length - 6} more` : '');
+  return layout === 'questions'
+    ? `${code} already has ${labels.length} marks-sheet column${labels.length === 1 ? '' : 's'} (${shown}). Importing a question sheet would replace them, so nothing was imported.`
+    : `${code} already has question marks (${shown}) from a question paper. Importing this sheet would replace them, so nothing was imported.`;
+}
+
+/**
  * Write a parsed sheet. Re-importing the same course replaces its assessment columns and marks but keeps
  * the existing student rows (matched by real student ID), so tokens stay stable.
  */
@@ -186,6 +207,8 @@ function importMarksSheet(db, parsed, { courseCode } = {}) {
   const code = raw.replace(/[\s-]+/g, '').toUpperCase();
   if (!/^[A-Z]{2,}\d+[A-Z]?$/.test(code)) throw new Error(`"${raw.slice(0, 30)}" does not look like a course code (e.g. ICE415).`);
   if (!studentCrypto.isReady()) throw new Error('Student data key is not loaded — marks cannot be imported.');
+  const conflict = layoutConflict(db, code, parsed.layout || 'cia');
+  if (conflict.length) throw new Error(conflictMessage(code, conflict, parsed.layout || 'cia'));
   const noMax = parsed.columns.filter(c => !(c.max_marks > 0)).map(c => c.col_key.toUpperCase());
   if (noMax.length) throw new Error(`Max marks unknown for ${noMax.join(', ')}. Analyze the question paper in Bloom's Engine first.`);
 
@@ -271,4 +294,4 @@ function importMarksSheet(db, parsed, { courseCode } = {}) {
   return run();
 }
 
-module.exports = { parseMarksSheet, previewMarksSheet, importMarksSheet };
+module.exports = { parseMarksSheet, previewMarksSheet, importMarksSheet, layoutConflict, conflictMessage };

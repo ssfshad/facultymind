@@ -483,6 +483,7 @@ const ShadSyncModule = (() => {
       parts.push(table);
     }
 
+    if (p.conflict) { parts.push(el('div', p.conflict, 'margin-top:10px;font-size:13px;font-weight:600;color:var(--danger)')); joinBlocked = true; }
     if (p.blanks) parts.push(el('div', `${p.blanks} blank cell${p.blanks === 1 ? '' : 's'} will be kept as "not graded" (not zero).`, 'margin-top:10px;font-size:13px;color:var(--text-secondary)'));
     if (p.warnings && p.warnings.length) {
       const w = el('div', null, 'margin-top:10px;font-size:13px;color:var(--warning)');

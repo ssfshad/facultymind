@@ -121,3 +121,44 @@ describe('marks sheet: per-question layout', () => {
     assert.equal(att.co.CO1.avg, 62.5);
   });
 });
+
+describe('BUG-PJ1: a question sheet never wipes a CIA course (and vice versa)', () => {
+  const CIA = [
+    ['Course', 'Test Engineering (TST415)'],
+    ['Indicators', null, null, 'Attendance (5M)', 'Quiz (10M)'],
+    ['Description', null, null, '1 (5.00M)', '1 (10.00M)'],
+    ['CO Mapping', null, null, 'CO1', 'CO2'],
+    ['SL No.', 'Student ID', 'Student Name', '1 (5.00M)', '1 (10.00M)'],
+    [1, '111-11-001', 'Test Student One', 5, 8],
+    [2, '111-11-002', 'Test Student Two', 4, 6],
+  ];
+  const QS = [['Student ID', 'Name', 'Q1', 'Q2'], ['111-11-001', 'Test Student One', 3, 4], ['111-11-002', 'Test Student Two', 2, 1]];
+  const paper = { max: { 1: 4, 2: 6 }, clo: { 1: ['CLO1'], 2: ['CLO2'] }, bloom: {} };
+  const cols = (db) => db.prepare("SELECT c.col_key FROM assessment_columns c JOIN courses k ON k.id=c.course_id WHERE k.code='TST415' ORDER BY position").all().map(r => r.col_key);
+
+  test('question sheet into a CIA course: refused, CIA columns and marks intact', () => {
+    const { db } = h.freshDb();
+    importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(CIA)));
+    const before = cols(db);
+    assert.deepEqual(before, ['attendance_1', 'quiz_1']);
+    assert.deepEqual(importer.layoutConflict(db, 'TST415', 'questions'), ['Attendance 1', 'Quiz 1']);
+    assert.throws(() => importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(QS), { paper }), { courseCode: 'TST415' }),
+      /already has 2 marks-sheet columns \(Attendance 1, Quiz 1\).*nothing was imported/);
+    assert.deepEqual(cols(db), before);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM assessment_marks').get().n, 4);
+  });
+
+  test('CIA sheet into a course with question marks: refused', () => {
+    const { db } = h.freshDb();
+    importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(QS), { paper }), { courseCode: 'TST415' });
+    assert.deepEqual(cols(db), ['q1', 'q2']);
+    assert.throws(() => importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(CIA))), /already has question marks \(Q1, Q2\)/);
+    assert.deepEqual(cols(db), ['q1', 'q2']);
+  });
+
+  test('re-importing the same layout still replaces (corrected sheet)', () => {
+    const { db } = h.freshDb();
+    importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(CIA)));
+    assert.doesNotThrow(() => importer.importMarksSheet(db, importer.parseMarksSheet(xlsx(CIA))));
+  });
+});
