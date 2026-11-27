@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('api', {
   shadsync: {
     data:           (courseCode) => ipcRenderer.invoke('shadsync:data', courseCode),
     attainment:     (courseCode) => ipcRenderer.invoke('shadsync:attainment', courseCode),
+    explain:        (courseCode) => ipcRenderer.invoke('shadsync:explain', courseCode),
     saveStudent:    (p) => ipcRenderer.invoke('shadsync:saveStudent', p),
     saveMarks:      (p) => ipcRenderer.invoke('shadsync:saveMarks', p),
     saveAttendance: (p) => ipcRenderer.invoke('shadsync:saveAttendance', p),

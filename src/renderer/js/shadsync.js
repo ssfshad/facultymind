@@ -95,6 +95,51 @@ const ShadSyncModule = (() => {
     }
 
     renderAttainment(res.data);
+    loadExplanation(courseCode);
+  }
+
+  // ── Weak-CLO explanation (local AI, fact-checked; code-written fallback) ──
+  let explainPending = null;   // promise of the explanation being fetched, so the PDF can wait for it
+  let explainSeq = 0;
+
+  function loadExplanation(courseCode) {
+    const card = document.getElementById('shadsync-explain-card');
+    const box = document.getElementById('shadsync-explain');
+    if (!card || !box || !window.api.shadsync.explain) return;
+    const seq = ++explainSeq;
+    card.classList.remove('hidden');
+    box.replaceChildren(el('div', 'Working out why the weak CLOs are weak… (local AI)', 'color:var(--text-secondary);font-size:13px'));
+    explainPending = window.api.shadsync.explain(courseCode).then(res => {
+      if (seq !== explainSeq) return;   // the teacher switched course meanwhile
+      renderExplanation(res);
+    }).catch(e => { if (seq === explainSeq) renderExplanation({ ok: false, error: e.message }); });
+    return explainPending;
+  }
+
+  function renderExplanation(res) {
+    const card = document.getElementById('shadsync-explain-card');
+    const box = document.getElementById('shadsync-explain');
+    if (!res || !res.ok) {
+      box.replaceChildren(el('div', 'Could not explain the results: ' + ((res && res.error) || 'unknown error'), 'color:var(--danger);font-size:13px'));
+      return;
+    }
+    const d = res.data;
+    if (d.source === 'none') { card.classList.add('hidden'); box.replaceChildren(); return; }
+    const parts = [el('p', d.summary, 'margin:0 0 10px;font-weight:600')];
+    d.clos.forEach(c => {
+      const item = el('div', null, 'padding:8px 0;border-top:1px solid var(--border-light)');
+      item.append(el('div', c.code, 'font-weight:700;color:var(--danger)'));
+      item.append(el('div', c.why, 'margin:4px 0;font-size:13px'));
+      const ul = el('ul', null, 'margin:4px 0 0 18px;padding:0;font-size:13px');
+      (c.actions || []).forEach(a => ul.append(el('li', a)));
+      item.append(ul);
+      parts.push(item);
+    });
+    const label = d.source === 'ai'
+      ? 'Written by the local AI; every number checked against the attainment data.'
+      : 'Written from the attainment figures (no AI). ' + (d.note || '');
+    parts.push(el('div', label, 'margin-top:8px;font-size:11px;color:var(--text-secondary)'));
+    box.replaceChildren(...parts);
   }
 
   function renderAttainment(data) {
@@ -302,6 +347,8 @@ const ShadSyncModule = (() => {
     btn.textContent = 'Exporting...';
     btn.disabled = true;
     
+    // The weak-CLO explanation is part of the report: wait for it if it is still being written
+    if (explainPending) { btn.textContent = 'Waiting for the explanation...'; try { await explainPending; } catch (_) {} btn.textContent = 'Exporting...'; }
     // Grab the rendered html content of the dashboard + report headers
     const dashboardHtml = document.getElementById('shadsync-content').innerHTML;
     // We render it to a string and send it to main.js printToPDF

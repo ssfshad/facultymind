@@ -851,6 +851,21 @@ function setupIpcHandlers() {
     }
   });
 
+  // Hero flow: why each weak CLO is weak + what to change. Local model only; every number fact-checked.
+  ipcMain.handle('shadsync:explain', async (_, courseCode) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const c = resolveCourse(courseCode);
+      if (!c) return { ok: false, error: 'Course not found' };
+      const explain = require('../modules/shadsync/explain');
+      const attainment = require('../modules/shadsync/shadsync-engine').calculateCourseAttainment(dbHandle, c.id);
+      const facts = explain.buildFacts(dbHandle, c.id, attainment);
+      return { ok: true, data: await explain.explainWeakClos(facts, aiRouter || require('../modules/ai/model-router')) };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
   ['saveStudent', 'saveMarks', 'saveAttendance', 'saveClo', 'saveCo', 'savePo'].forEach(method => {
     ipcMain.handle(`shadsync:${method}`, (_, payload) => {
       if (!dbHandle) return { ok: false, error: 'Database unavailable' };
