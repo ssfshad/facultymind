@@ -400,3 +400,34 @@ Question-3: Write a Java program that implements a Shape hierarchy.   (10 Marks)
     assert.deepEqual(r.clo_mappings.map(m => [m.question_id, m.max_marks]), [['Q1', 4], ['Q2', 6], ['Q3', 10]]);
   });
 });
+
+describe('upload: a digital PDF is read from its text layer (hero flow < 60 s)', () => {
+  // Both extractors are stubbed: the test must never start the MarkItDown converter (~18 s per call).
+  const pdfText = h.src('utils/pdf-text');
+  const dropper = h.src('modules/blooms/document-dropper');
+  const PAPER_TEXT = 'Midterm Examination\nQuestion-1: Define encapsulation in object oriented programming. [4 marks]\nQuestion-2: Explain the difference between an abstract class and an interface. [6 marks]\n-- 1 of 1 --';
+
+  async function run(layerText) {
+    const md = h.src('modules/blooms/markitdown-extractor');   // fetched now: an earlier test swaps this module in require.cache
+    const saved = { pdf: pdfText.extractPdfText, avail: md.isAvailable, md: md.extractWithMarkItDown };
+    let mdCalls = 0;
+    pdfText.extractPdfText = async () => layerText;
+    md.isAvailable = () => true;
+    md.extractWithMarkItDown = async () => { mdCalls++; return PAPER_TEXT; };
+    try { return { qs: await dropper.ingestDocument(Buffer.from('%PDF-'), 'application/pdf'), mdCalls }; }
+    finally { pdfText.extractPdfText = saved.pdf; md.isAvailable = saved.avail; md.extractWithMarkItDown = saved.md; }
+  }
+
+  test('text layer with a question paper → used directly, MarkItDown not called, page footer stripped', async () => {
+    const { qs, mdCalls } = await run(PAPER_TEXT);
+    assert.equal(mdCalls, 0);
+    assert.deepEqual(qs.map(q => [q.id, q.marks]), [['Q1', 4], ['Q2', 6]]);
+    assert.ok(!/of 1/.test(qs[1].text), qs[1].text);
+  });
+
+  test('empty text layer (a scan) → falls back to MarkItDown', async () => {
+    const { qs, mdCalls } = await run('');
+    assert.equal(mdCalls, 1);
+    assert.equal(qs.length, 2);
+  });
+});

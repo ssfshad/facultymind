@@ -44,6 +44,7 @@ const NOISE_PATTERNS = [
   /answer\s+any\s+(?:five|four|three|all)/gi,
   /n\.?b\.?\s*:/gi,
   /page\s+\d+\s+of\s+\d+/gi,
+  /-{1,3}\s*\d+\s+of\s+\d+\s*-{1,3}/g,          // pdf-parse page separator "-- 1 of 1 --"
   /scanned\s+with\s+camscanner/gi,
   /batch\s*:\s*\d+/gi,
 ];
@@ -201,7 +202,23 @@ async function ingestDocument(buffer, mimeType, onProgress) {
   // extractText (pdf-parse + tesseract) if the converter.exe is unavailable.
   step('extract', 'Extracting text from document…');
   let rawText;
-  try {
+
+  // Digital PDF: its text layer is read in well under a second, while the MarkItDown converter takes ~18 s
+  // per call (hero-flow timing, 2026-11-27). The text layer is used only when it clearly holds a question
+  // paper (100+ characters, 2+ questions found); scans and unusual layouts still go to MarkItDown/OCR.
+  if (mimeType && mimeType.includes('pdf')) {
+    try {
+      const { extractPdfText } = require('../../utils/pdf-text');
+      const { splitQuestions } = require('./clo-mapper-fast');
+      const fast = await extractPdfText(buffer);
+      if (fast && fast.replace(/\s+/g, '').length >= 100 && splitQuestions(stripDocumentNoise(fast)).length >= 2) {
+        rawText = fast;
+        step('extract_done', `Read the PDF text layer (${fast.length} characters)`);
+      }
+    } catch (_) { /* fall through to MarkItDown */ }
+  }
+
+  if (!rawText) try {
     const { extractWithMarkItDown, isAvailable } = require('./markitdown-extractor');
     if (isAvailable()) {
       // MarkItDown takes a file path, so write the buffer to a temp file

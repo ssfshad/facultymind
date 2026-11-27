@@ -277,7 +277,9 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     fileInput.addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length > 0) {
-        handleFile(e.target.files[0]);
+        const file = e.target.files[0];
+        e.target.value = ''; // choosing the same file again must re-run the analysis
+        handleFile(file);
       }
     });
   }
