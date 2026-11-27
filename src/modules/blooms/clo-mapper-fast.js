@@ -269,6 +269,32 @@ function toBaseForm(word) {
 //            Re-split into Q1(a), Q1(b) etc.
 //   Pre-pass — strip exam metadata (CLO labels, [4] marks, |) so they don't
 //            confuse the markers.
+/**
+ * Max marks of each main question, keyed by question number: { "1": 4, "2": 4 }.
+ * Splits on question labels at line starts ("Question-1:", "Q.2", "3.") and adds up every marks token in
+ * the chunk, so a question with parts "(a) … [5 marks] (b) … [5 marks]" gets 10. Absent → no key.
+ */
+function questionMarks(text) {
+  const MARKS = /\[\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)?\s*\]|\(\s*(\d+(?:\.\d+)?)\s*marks?\s*\)/gi;
+  const t = String(text).replace(/(?<=[^\n])(Question\s*[-.]?\s*\d{1,2}\b)/gi, '\n$1');
+  const LABEL = /^[ \t]*(?:Q(?:u[a-z]{2,9})?[-.\s]*(\d{1,2})(?!\d|\.\d)|(\d{1,2})[.)](?=\s))/gim;
+  const starts = [];
+  let m;
+  while ((m = LABEL.exec(t)) !== null) {
+    starts.push({ idx: m.index, num: String(parseInt(m[1] || m[2], 10)) });
+    if (LABEL.lastIndex === m.index) LABEL.lastIndex++;
+  }
+  const out = {};
+  starts.forEach((s, i) => {
+    const chunk = t.slice(s.idx, i + 1 < starts.length ? starts[i + 1].idx : t.length);
+    let sum = 0, found = false, mm;
+    MARKS.lastIndex = 0;
+    while ((mm = MARKS.exec(chunk)) !== null) { sum += parseFloat(mm[1] || mm[2]); found = true; }
+    if (found && out[s.num] == null) out[s.num] = sum;   // first chunk for a number wins (instructions repeat numbers)
+  });
+  return out;
+}
+
 function splitQuestions(rawText) {
   if (!rawText) return [];
 
@@ -319,6 +345,9 @@ function splitQuestions(rawText) {
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{2,}/g, '\n')
     .trim();
+
+  // Max marks per main question ("[4 marks]", "(5 Marks)", "[4]"), read before Step A strips them.
+  const marksByNum = questionMarks(text);
 
   // ── 2. Strip exam-paper metadata and normalize question boundaries ──────
   // Step A: strip marks indicators and CLO annotations in all known formats
@@ -413,7 +442,7 @@ function splitQuestions(rawText) {
     // then optional (sub-letter), then optional . or ), then digits,
     // then optional "Q" or full word "Question"
     while (i > 0 && /\s/.test(t[i])) i--;
-    if (t[i] === '.' || t[i] === ')') i--;
+    if (t[i] === '.' || t[i] === ')' || t[i] === ':') i--;
     if (t[i] === ')') {
       i--;
       while (i > 0 && /[a-h]/i.test(t[i])) i--;
@@ -422,7 +451,7 @@ function splitQuestions(rawText) {
     while (i > 0 && /\s/.test(t[i])) i--;
     if (t[i] === '.' || t[i] === ')') i--;
     while (i > 0 && /\d/.test(t[i])) i--;
-    while (i > 0 && /\s/.test(t[i])) i--;
+    while (i > 0 && /[\s\-.]/.test(t[i])) i--;   // "Question-2", "Q.2", "Q 2"
     // Walk back through "Question" or "Q" (case-insensitive)
     if (/[nN]/.test(t[i])) {
       // Possibly end of "Question" — walk back the whole word
@@ -453,6 +482,7 @@ function splitQuestions(rawText) {
         id:    `Q${main.num}(${main.sub.toLowerCase()})`,
         text:  main.body.replace(/\s+/g, ' ').trim(),
         marks: null,
+        question_marks: marksByNum[main.num] ?? null,
       });
       continue;
     }
@@ -490,6 +520,7 @@ function splitQuestions(rawText) {
             id:    `Q${main.num}(${sub.letter})`,
             text:  sub.body.replace(/\s+/g, ' ').trim(),
             marks: null,
+            question_marks: marksByNum[main.num] ?? null,
           });
         }
       }
@@ -497,7 +528,8 @@ function splitQuestions(rawText) {
       out.push({
         id:    `Q${main.num}`,
         text:  main.body.replace(/\s+/g, ' ').trim(),
-        marks: null,
+        marks: marksByNum[main.num] ?? null,
+        question_marks: marksByNum[main.num] ?? null,
       });
     }
   }
@@ -1096,6 +1128,7 @@ function mapDeterministic(rawText, courseCode, db) {
         ? 'REJECTED (NON_MEASURABLE)'
         : 'REJECTED (NON_COGNITIVE)';
       cloMappings.push({
+        question_id: q.id, max_marks: q.marks ?? null, question_marks: q.question_marks ?? null,
         clo_code:        kbHint?.clo_code || `CLO-${q.id}`,
         clo_text:        q.text,
         // Spec-compliant fields
@@ -1121,6 +1154,7 @@ function mapDeterministic(rawText, courseCode, db) {
     if (res.confidence === 'flag') {
       // Avoid-verb hit — flag it
       cloMappings.push({
+        question_id: q.id, max_marks: q.marks ?? null, question_marks: q.question_marks ?? null,
         clo_code:        kbHint?.clo_code || `CLO-${q.id}`,
         clo_text:        q.text,
         bloom_level:     null,
@@ -1139,6 +1173,7 @@ function mapDeterministic(rawText, courseCode, db) {
     if (res.confidence === 'low') {
       // Could not detect a dictionary verb — needs LLM help downstream
       cloMappings.push({
+        question_id: q.id, max_marks: q.marks ?? null, question_marks: q.question_marks ?? null,
         clo_code:        kbHint?.clo_code || `CLO-${q.id}`,
         clo_text:        q.text,
         bloom_level:     kbHint?.kb_bloom_level || null,
@@ -1182,6 +1217,7 @@ function mapDeterministic(rawText, courseCode, db) {
       : lvl;
 
     cloMappings.push({
+        question_id: q.id, max_marks: q.marks ?? null, question_marks: q.question_marks ?? null,
       clo_code:        kbHint?.clo_code || `CLO-${q.id}`,
       clo_text:        q.text,
       // Spec-compliant fields

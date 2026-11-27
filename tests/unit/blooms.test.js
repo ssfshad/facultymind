@@ -358,3 +358,45 @@ describe('model-router: Ollama availability check', () => {
     } finally { http.get = saved; mr.resetOllamaCheck(); }
   });
 });
+
+describe('BUG-BL3: question labels and max marks (hero flow: paper gives the max marks)', () => {
+  const DIU = `Midterm Examination
+Course Code: ICE301    Total Marks: 20
+
+Question-1: Define encapsulation and list the four pillars of object oriented programming.   [4 marks]
+
+Question-2: Explain the difference between an abstract class and an interface with suitable Java
+examples.   [6 marks]
+
+Question-3: Write a Java program that implements a Shape hierarchy.   (10 Marks)`;
+
+  test('"Question-N:" labels are not glued onto the previous question', () => {
+    const qs = fast.splitQuestions(DIU);
+    assert.deepEqual(qs.map(q => q.id), ['Q1', 'Q2', 'Q3']);
+    for (const q of qs) assert.ok(!/question/i.test(q.text), q.text);
+  });
+
+  test('each question keeps its max marks', () => {
+    assert.deepEqual(fast.splitQuestions(DIU).map(q => q.marks), [4, 6, 10]);
+  });
+
+  test('parts add up to the question total; parts themselves stay unknown', () => {
+    const qs = fast.splitQuestions('Q1. (a) Define a class. [3 marks] (b) Explain inheritance with an example. [5 marks]\nQ2. Design a parser for arithmetic. [12]');
+    const q1 = qs.filter(q => q.id.startsWith('Q1('));
+    assert.equal(q1.length, 2);
+    assert.ok(q1.every(q => q.question_marks === 8 && q.marks === null));
+    assert.equal(qs.find(q => q.id === 'Q2').marks, 12);
+  });
+
+  test('no marks in the paper → null, never a guess', () => {
+    assert.deepEqual(fast.splitQuestions(PAPER).map(q => q.marks), [5, 5, 10, 5, 5, 10]);
+    const plain = 'Q1. Define the term encapsulation.\nQ2. Explain how inheritance supports code reuse.';
+    assert.deepEqual(fast.splitQuestions(plain).map(q => q.marks), [null, null]);
+  });
+
+  test('mapDeterministic carries question id and max marks into every mapping', () => {
+    const { db } = h.freshDb();
+    const r = fast.mapDeterministic(DIU, 'ICE301', db);
+    assert.deepEqual(r.clo_mappings.map(m => [m.question_id, m.max_marks]), [['Q1', 4], ['Q2', 6], ['Q3', 10]]);
+  });
+});

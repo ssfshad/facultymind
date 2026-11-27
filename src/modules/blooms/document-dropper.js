@@ -304,7 +304,8 @@ async function ingestAndMap(buffer, mimeType, courseCode, db, onProgress) {
   // Reconstruct a clean text block from the parsed questions and run the mapper
   // This ensures the mapper sees the cleaned, noise-free text.
   const { mapDeterministic } = require('./clo-mapper-fast');
-  const cleanedForMapper = questions.map(q => `${q.id}. ${q.text}`).join('\n');
+  // re-attach each question's own marks so the mapper's split recovers them (they were read before stripping)
+  const cleanedForMapper = questions.map(q => `${q.id}. ${q.text}${q.marks != null ? ` [${q.marks} marks]` : ''}`).join('\n');
   const result = mapDeterministic(cleanedForMapper, courseCode, db);
 
   // Attach section info to each mapping result
