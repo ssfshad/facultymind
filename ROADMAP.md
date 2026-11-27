@@ -6,6 +6,18 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-11-28: real-question audit, BL9, installer, Syllabus Doctor.**
+   - [x] Audit of Shad's 289 unique past questions (975 imported records = 3x duplicates, levels read off images by a 3B model). Answer key by Claude (private, `eval/data/private/shad-bank-claude-key.json`): saved levels 37.7% right; engine 57.2% → **67.7%** after BL9 (0f0de62). Report + per-question CSV on Shad's Desktop ("FacultyMind question labelling" folder), never in git.
+   - [x] Unchecked KB records never decide a level (e6f6cb3). `scripts/kb-cleanup-import.js` on a COPY: 975 → 289 records, 0 checked, no other table changed, integrity ok.
+   - [ ] **Shad: OK to run the KB clean-up on the real DB?** (dedupe + uncheck the image import; questions kept)
+   - [x] B6/B7 (fac1c5f): yml is the build config; packaged app opens its DB on a fresh profile (the yml had dropped better-sqlite3 + seeder.js), offline model + OCR data seeded, Word papers read in-process (no 685 MB converter).
+   - [x] Syllabus Doctor (42f13fe): scripts/test-syllabus-mapper.js all green.
+   - [x] Demo script draft: docs/DEMO-SCRIPT.md.
+   - [ ] Bloom's on real questions: 67.7% → 90%. Next: second rater (Shad labels ~50 in label-these.csv), then rule work on the remaining misses.
+   - [ ] CLO/PLO check of the past questions: needs the course outlines (CLO statements + CLO→PLO map) per course.
+   - [ ] Re-measure the hybrid eval with qwen (the old 95.1% was gemma's answers): see eval/REPORT.md.
+   - [ ] Teacher trial; 8 GB laptop test; clean-PC install test of the new installer.
+
 **2026-11-27: the hero flow now runs end to end in the app UI** (scratch profile, local qwen2.5:3b, Desktopdemo files): paper → Bloom's 8.4 s → marks-sheet preview (paper picked, CLO suggested per question) → import 0.2 s → attainment + AI explanation 9.1 s → BAETE PDF 0.2 s (explanation included) ≈ **18 s machine time**. Commits 11ab295 (saved analyses, migration 008), d35c70f BL3, 6e569ac (per-question sheet + paper join), c6b6f90 (weak-CLO explainer), 0a4f343 BL4/BL5 (PDF text layer: 141/141 questions identical to MarkItDown, 17-20 s → ms), c94b130 LAB1 (Labs flag, default off; fresh-install default claude-login), ef2d812 (preview polish). npm test 381 / 0 fail / 14 todo.
    - [ ] **Shad:** back up %APPDATA%acultymind (facultymind.db + -wal + -shm) before the next launch: migration 008 adds one empty table (copy run clean: 33 tables unchanged, integrity ok).
    - [ ] **Shad:** Labs is now OFF by default on every install, including yours: Email/Vault/portals are hidden until you tick Settings > Labs.
