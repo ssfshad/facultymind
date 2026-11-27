@@ -30,8 +30,9 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 ## Numbers we can stand behind (update before the event)
 
 - Hero flow: ~28 s machine time, offline, 8 GB-class laptop (re-measure on the competition laptop).
-- Bloom's levels on 257 real DIU past questions (answer key by Claude, one rater): engine **67.7%** exact
-  (was 57.2% before 28 Nov). Synthetic test set: 85.4% rules. **Not yet at the 90% target — do not claim 90%.**
+- Bloom's levels on 257 real DIU past questions (answer key by Claude, one non-blind rater): engine **67.7%** (79.8% within one level)
+  exact (was 57.2% before 28 Nov). Measured on the questions the 28 Nov fixes were tuned on, so expect lower on
+  new papers; quote it only with that caveat. Synthetic test set: 85.4% rules. **Not at the 90% target — do not claim 90%.**
 - Teacher pilot: **none yet.** Replace with real figures (teachers, time saved per task) once the trial runs.
 - 401 automated tests; marks import 100% cell-exact on 858 cells; attainment maths 100% (63 checks).
 
@@ -40,7 +41,9 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 - *What if the AI is wrong?* — Every level has a confidence; teachers correct it in one click; explanations are
   fact-checked and fall back to a code-written text if a number does not match.
 - *Why local?* — Student data (names, IDs, marks) is personal data; local models keep it on the machine and work offline.
-- *Does it work with our papers?* — PDF (text layer), Word (tables too) and photos (OCR); tested on 289 real DIU questions.
+- *Does it work with our papers?* — PDF (text layer), Word (tables too) and photos (OCR). The Bloom's engine was
+  scored on 257 real DIU questions (their extracted text); the upload pipeline itself was tested on the demo paper
+  and synthetic papers, and photo OCR on real phone photos is weaker (best 64% end to end).
 - *Business model?* — Per-department licence; accreditation season is the buying moment.
 
 ## Fallbacks during the demo
