@@ -913,6 +913,7 @@ function setupIpcHandlers() {
         if (parsed.layout === 'questions') preview.join = join.buildJoinPreview(dbHandle, sheetCode, parsed.questionNumbers, analysisId);
         const code = sheetCode;
         const existing = code ? resolveCourse(code) : null;
+        if (existing && !preview.course.name) preview.course.name = existing.name;   // per-question sheets do not name the course
         preview.existing = existing ? {
           students: dbHandle.prepare('SELECT COUNT(*) n FROM students WHERE course_id=?').get(existing.id).n,
           columns: dbHandle.prepare('SELECT COUNT(*) n FROM assessment_columns WHERE course_id=?').get(existing.id).n,

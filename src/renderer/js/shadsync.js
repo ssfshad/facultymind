@@ -447,7 +447,8 @@ const ShadSyncModule = (() => {
     const code = p.course.code;
     const parts = [
       el('h4', `${p.course.name || 'Course'}${code ? ' (' + code + ')' : ''}`, 'margin:0 0 4px'),
-      el('div', [p.course.section && 'Section ' + p.course.section, p.course.term, `${p.students} students`, `${p.columns.length} assessment columns`, `${p.totalMax} marks in total`]
+      el('div', [p.course.section && 'Section ' + p.course.section, p.course.term, `${p.students} students`, `${p.columns.length} ${p.layout === 'questions' ? 'questions' : 'assessment columns'}`,
+                 `${p.layout === 'questions' ? (p.join && p.join.paper ? p.join.paper.total : '?') : p.totalMax} marks in total`]
         .filter(Boolean).join(' · '), 'color:var(--text-secondary);font-size:13px'),
     ];
 
@@ -511,7 +512,8 @@ const ShadSyncModule = (() => {
       const sel = document.createElement('select');
       sel.id = 'ss-import-paper';
       j.analyses.forEach(a => {
-        const o = el('option', `${a.title} (${a.item_count} items, ${String(a.created_at).slice(0, 16)})`);
+        const when = new Date(String(a.created_at).replace(' ', 'T') + 'Z');   // SQLite UTC → local time
+        const o = el('option', `${a.title} (${a.item_count} items, ${isNaN(when) ? a.created_at : when.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })})`);
         o.value = a.id;
         if (j.paper && a.id === j.paper.id) o.selected = true;
         sel.append(o);
