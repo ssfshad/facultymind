@@ -441,6 +441,11 @@ Week 3: Thevenin's theorem, Norton's theorem
 
   // Per-render edit state: { [clo_code]: { bloom_level, suggested_verbs[] } }
   let cloEditState = {};
+
+  // A question paper's rows are questions (question_id "Q3"), not CLO statements: label them as such.
+  // clo_code stays the internal row key (edit state, saved analyses).
+  const isPaperMapping = (mappings) => mappings.length > 0 && mappings.every(m => m.question_id);
+  const rowLabel = (m) => (m.question_id ? String(m.question_id) : m.clo_code);
   // Snapshot of the most recent result so export buttons can build output
   // from the latest data the professor sees, including edits.
   let cloLastResult = null;
@@ -481,6 +486,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       C1: 'Remember', C2: 'Understand', C3: 'Apply',
       C4: 'Analyze',  C5: 'Evaluate',   C6: 'Create',
     };
+    const paper = isPaperMapping(mappings);
 
     const rows = mappings.map(m => {
       const verbs      = (m.detected_verbs || []).join(', ') || '—';
@@ -514,7 +520,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
       return `
         <tr style="border-bottom:1px solid var(--border);" data-clo-code="${safeCode}">
-          <td style="padding:8px 10px; font-weight:600; font-size:13px; white-space:nowrap;">${safeCode}</td>
+          <td style="padding:8px 10px; font-weight:600; font-size:13px; white-space:nowrap;">${escapeHtml(rowLabel(m))}</td>
           <td style="padding:8px 10px; font-size:12px; color:var(--text-dim); max-width:220px;">${escapeHtml(m.clo_text || '')}</td>
           <td style="padding:8px 10px; text-align:center;">
             ${levelBadge}
@@ -587,7 +593,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     container.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:15px;">CLO → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
+        <h3 style="margin:0; font-size:15px;">${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
         ${verifiedBadge}
       </div>
       ${improvementsHtml}
@@ -595,8 +601,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         <table style="width:100%; border-collapse:collapse; font-size:13px;">
           <thead>
             <tr style="background:var(--bg-input); text-align:left;">
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">CLO</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Statement</th>
+              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question' : 'CLO'}</th>
+              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question text' : 'Statement'}</th>
               <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim); text-align:center;">Bloom's Level</th>
               <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Detected Verbs</th>
               <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Suggested Verbs</th>
@@ -839,6 +845,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       const edits = cloEditState[m.clo_code] || {};
       return {
         clo_code:           m.clo_code,
+        question_id:        m.question_id || null,
         clo_text:           m.clo_text || '',
         bloom_level:        edits.bloom_level     || m.bloom_level,
         bloom_name:         edits.bloom_name      || m.bloom_name,
@@ -858,14 +865,15 @@ Week 3: Thevenin's theorem, Norton's theorem
     const improvementsCount = (cloLastResult && cloLastResult.improvements_applied)
       ? cloLastResult.improvements_applied.length : 0;
 
-    const header = `# CLO → Bloom's Mapping for ${cloLastCourseCode}\nGenerated: ${date} by FacultyMind ShadSync OBE Engine\n`;
-    const tableHeader = `| CLO | Bloom's Level | Action Verbs | Statement |\n|------|---------------|--------------|-----------|`;
+    const paper = isPaperMapping(mappings);
+    const header = `# ${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${cloLastCourseCode}\nGenerated: ${date} by FacultyMind ShadSync OBE Engine\n`;
+    const tableHeader = `| ${paper ? 'Question' : 'CLO'} | Bloom's Level | Action Verbs | ${paper ? 'Question text' : 'Statement'} |\n|------|---------------|--------------|-----------|`;
     const rows = mappings.map(m => {
       const verbs = (m.suggested_verbs || []).join(', ');
       const text  = (m.clo_text || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
       const levelStr = m.bloom_levels_display
         || (m.bloom_level ? `${m.bloom_level} ${m.bloom_name || ''}`.trim() : 'REJECTED');
-      return `| ${m.clo_code} | ${levelStr} | ${verbs} | ${text} |`;
+      return `| ${rowLabel(m)} | ${levelStr} | ${verbs} | ${text} |`;
     }).join('\n');
 
     const review = improvementsCount > 0
@@ -886,7 +894,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       const verbs = (m.suggested_verbs || []).join(', ');
       const text  = m.clo_text || '';
       return `<tr>
-        <td style="padding:8px 10px; font-weight:600; border-bottom:1px solid #e5e7eb;">${escapeHtml(m.clo_code)}</td>
+        <td style="padding:8px 10px; font-weight:600; border-bottom:1px solid #e5e7eb;">${escapeHtml(rowLabel(m))}</td>
         <td style="padding:8px 10px; border-bottom:1px solid #e5e7eb;">${escapeHtml(text)}</td>
         <td style="padding:8px 10px; text-align:center; border-bottom:1px solid #e5e7eb;">
           <span style="padding:3px 10px; border-radius:12px; background:${color}; color:#fff; font-size:11px; font-weight:700;">${escapeHtml(m.bloom_level)} ${escapeHtml(m.bloom_name)}</span>
@@ -895,7 +903,8 @@ Week 3: Thevenin's theorem, Norton's theorem
       </tr>`;
     }).join('');
 
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>CLO Mapping ${escapeHtml(cloLastCourseCode)}</title>
+    const paper = isPaperMapping(mappings);
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${paper ? 'Question' : 'CLO'} Mapping ${escapeHtml(cloLastCourseCode)}</title>
       <style>
         body { font-family: 'Segoe UI', Arial, sans-serif; padding: 30px; color: #1F2937; }
         h1 { font-size: 22px; margin-bottom: 4px; }
@@ -905,11 +914,11 @@ Week 3: Thevenin's theorem, Norton's theorem
         thead th { padding: 8px 10px; font-size: 11px; text-transform: uppercase; color: #4B5563; }
         .footer { margin-top: 24px; font-size: 11px; color: #6B7280; }
       </style></head><body>
-      <h1>CLO → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h1>
+      <h1>${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h1>
       <div class="meta">Generated ${escapeHtml(date)} by FacultyMind ShadSync OBE Engine</div>
       <table>
         <thead><tr>
-          <th>CLO</th><th>Statement</th><th style="text-align:center;">Bloom's Level</th><th>Suggested Verbs</th>
+          <th>${paper ? 'Question' : 'CLO'}</th><th>${paper ? 'Question text' : 'Statement'}</th><th style="text-align:center;">Bloom's Level</th><th>Suggested Verbs</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
