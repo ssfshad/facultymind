@@ -183,7 +183,7 @@ function runMigrations(db) {
     );
 
     -- Default settings
-    INSERT OR IGNORE INTO settings (key, value) VALUES ('model_active', 'claude');
+    INSERT OR IGNORE INTO settings (key, value) VALUES ('model_active', 'claude-login'); -- Shad 2026-11-25: Claude (my login) is the default
     INSERT OR IGNORE INTO settings (key, value) VALUES ('portable_mode', '0');
     INSERT OR IGNORE INTO settings (key, value) VALUES ('session_timeout_min', '15');
     INSERT OR IGNORE INTO settings (key, value) VALUES ('notify_lead_min', '30');

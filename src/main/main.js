@@ -195,8 +195,8 @@ function createWindow() {
     mainWindow.show();
     appLog('[WINDOW] shown (ready-to-show)');
 
-    // ── Cortex startup sequence ──────────────────────────────────────────────
-    try {
+    // ── Cortex startup sequence (Labs) ───────────────────────────────────────
+    if (labsEnabled()) try {
       const activityLogger = require('../modules/cortex/activity-logger');
       const { runDailyTraining } = require('../modules/cortex/daily-trainer');
       const { triggerGreeting } = require('../modules/ai/proactive-engine');
@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
   
   const { startEmailMonitor } = require('../modules/email/notifications');
   const activeKeystore = keychain || portableConfig;
-  if(activeKeystore && aiRouter) startEmailMonitor(activeKeystore, aiRouter);
+  if (activeKeystore && aiRouter && labsEnabled()) startEmailMonitor(activeKeystore, aiRouter);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -392,12 +392,21 @@ function startScheduleNotifyLoop() {
   }, 60 * 1000);
 }
 
+// ─── Labs (Shad, 2026-10-29): Email, Vault, Cortex, portals are secondary and hidden in the competition build ──
+// Off unless the teacher turns Labs on in Settings (setting labs_enabled = 1) or FM_LABS=1 is set.
+// Off = no background email polling and no Cortex calls (they also queue on the single local model).
+function labsEnabled() {
+  if (process.env.FM_LABS === '1') return true;
+  try { return !!dbHandle && require('../database/queries').getSetting(dbHandle, 'labs_enabled', '0') === '1'; }
+  catch (_) { return false; }
+}
+
 // ─── Cortex Periodic Ambient Intelligence Loop ────────────────────────────────
 
 function startCortexPeriodicLoop() {
   // Tick every 5 minutes. Inside we check if enough time has passed for each trigger type.
   cortexPeriodicInterval = setInterval(async () => {
-    if (!dbHandle || !aiRouter || !mainWindow) return;
+    if (!dbHandle || !aiRouter || !mainWindow || !labsEnabled()) return;
     const activeKeystore = keychain || portableConfig;
     if (!activeKeystore) return;
 
@@ -1900,6 +1909,13 @@ function setupIpcHandlers() {
   });
 
   // ── Settings (active model persisted in DB) ───────────────────────────────
+
+  ipcMain.handle('labs:get', () => ({ enabled: labsEnabled(), forced: process.env.FM_LABS === '1' }));
+  ipcMain.handle('labs:set', (_, on) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    require('../database/queries').setSetting(dbHandle, 'labs_enabled', on ? '1' : '0');
+    return { ok: true, enabled: labsEnabled() };
+  });
 
   ipcMain.handle('settings:get', () => {
     if (!dbHandle) return { model: 'claude' };

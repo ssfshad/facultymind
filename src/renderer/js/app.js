@@ -287,11 +287,38 @@ function initPinLock(onSuccess) {
 
 // ─── Main App ─────────────────────────────────────────────────────────────────
 
+// Labs modules (secondary; hidden unless Labs is on in Settings)
+const LABS_VIEWS = ['email', 'vault', 'portal', 'diu-portal'];
+async function applyLabs() {
+  let enabled = false, forced = false;
+  try { ({ enabled, forced } = await window.api.labs.get()); } catch (_) {}
+  LABS_VIEWS.forEach(v => document.querySelectorAll(`.nav-item[data-view="${v}"]`).forEach(li => li.classList.toggle('hidden', !enabled)));
+  const t = document.getElementById('labs-toggle');
+  if (t) { t.checked = enabled; t.disabled = forced; }
+  return enabled;
+}
+
+function initLabsToggle() {
+  const t = document.getElementById('labs-toggle');
+  if (!t || t.dataset.wired) return;
+  t.dataset.wired = '1';
+  t.addEventListener('change', async () => {
+    await window.api.labs.set(t.checked);
+    await applyLabs();
+    const s = document.getElementById('labs-status');
+    if (s) s.textContent = t.checked
+      ? 'On: Labs modules are shown. Restart FacultyMind to start email checking and the background assistant.'
+      : 'Off: FacultyMind shows only the accreditation tools. Restart to stop background work that is already running.';
+  });
+}
+
 function initMainApp() {
   showView('chat');
   initChat();
   initSettings();
   loadModelBadge();
+  applyLabs();
+  initLabsToggle();
 
   if (window.api && window.api.ai.onNavigate) {
     window.api.ai.onNavigate((route) => {

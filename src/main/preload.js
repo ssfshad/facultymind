@@ -90,6 +90,10 @@ contextBridge.exposeInMainWorld('api', {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
   },
+  labs: {
+    get: () => ipcRenderer.invoke('labs:get'),
+    set: (on) => ipcRenderer.invoke('labs:set', !!on),
+  },
 
   // Blooms
   blooms: {
