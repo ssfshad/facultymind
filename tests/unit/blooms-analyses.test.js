@@ -85,3 +85,22 @@ describe('blooms-analyses IPC', () => {
     assert.equal((await h.invoke('blooms:analysis-get', id)).ok, false);
   });
 });
+
+describe('BUG-PJ2: a blank course code is taken from the file name, not filed under ICE301', () => {
+  before(async () => { await h.bootMain(); });
+
+  test('upload "CSE412_Final.pdf" with no course typed → saved as CSE412', async () => {
+    const mr = h.src('modules/ai/model-router');
+    const was = mr.isLocalEnabled();
+    mr.setLocalEnabled(false);               // rules only: no AI call in this test
+    try {
+      const pdf = require('fs').readFileSync(require('path').join(h.ROOT, 'assets/samples/blooms/level1-simple.pdf'));
+      const r = await h.invoke('blooms:map-clos', { buffer: pdf, mimeType: 'application/pdf', courseCode: '', fileName: 'CSE412_Final.pdf' });
+      assert.equal(r.ok, true, r.error);
+      assert.equal(r.result.course_code, 'CSE412');
+      const saved = (await h.invoke('blooms:analysis-get', r.analysisId)).data;
+      assert.equal(saved.course_code, 'CSE412');
+      assert.equal(saved.title, 'CSE412_Final.pdf');
+    } finally { mr.setLocalEnabled(was); }
+  });
+});

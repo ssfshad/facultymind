@@ -1236,6 +1236,9 @@ function setupIpcHandlers() {
   // ── Blooms CLO Mapper ─────────────────────────────────────────────────────
 
   ipcMain.handle('blooms:map-clos', async (_, { text, buffer, mimeType, courseCode, fileName }) => {
+    // Course: as typed, else from the file name ("CSE412_Final.pdf"); ICE301 (the demo course) only as a last resort
+    courseCode = String(courseCode || '').trim().replace(/[\s-]+/g, '').toUpperCase()
+      || require('../modules/shadsync/paper-join').courseCodeFromFileName(fileName) || 'ICE301';
     // Keep every analysis so it can be reopened (migration 008). A failed save never fails the analysis.
     const saveResult = (result) => {
       try {

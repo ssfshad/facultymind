@@ -305,7 +305,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
       try {
         // Use mapCLOs with buffer to extract + analyze in one shot
-        const courseCode = (document.getElementById('blooms-clo-course') || {}).value || 'ICE301';
+        const courseCode = ((document.getElementById('blooms-clo-course') || {}).value || '').trim(); // blank: main takes it from the file name
         await runCloAnalysis(null, buffer, mimeType, courseCode, file.name);
       } catch (e) {
         if (textarea) textarea.value = '';
@@ -344,7 +344,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     // Button wired after DOM injection — use event delegation on document
     document.addEventListener('click', async (e) => {
       if (e.target && e.target.id === 'btn-analyze-clos') {
-        const courseCode = (document.getElementById('blooms-clo-course') || {}).value || 'ICE301';
+        const courseCode = ((document.getElementById('blooms-clo-course') || {}).value || '').trim();
         const cloText    = (document.getElementById('blooms-clo-textarea') || {}).value || '';
         await runCloAnalysis(cloText, null, null, courseCode);
       }
@@ -464,7 +464,9 @@ Week 3: Thevenin's theorem, Norton's theorem
     const reviewQuality = result.review_quality || 'high';
     const improvements = result.improvements_applied || [];
 
-    cloLastCourseCode = (document.getElementById('blooms-clo-course') || {}).value || result.course_code || 'ICE301';
+    const courseInput = document.getElementById('blooms-clo-course');
+    cloLastCourseCode = (courseInput && courseInput.value.trim()) || result.course_code || 'ICE301';
+    if (courseInput && !courseInput.value.trim() && result.course_code) courseInput.value = result.course_code; // show where it was filed
 
     // Seed edit state from the AI output so unedited rows still serialise
     mappings.forEach(m => {
