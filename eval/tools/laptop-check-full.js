@@ -24,8 +24,8 @@ if (!process.versions.electron) {
 const fs = require('fs');
 const os = require('os');
 const { execSync, spawn } = require('child_process');
-const ROOT = path.join(__dirname, '..', '..');
-const h = require(path.join(ROOT, 'tests', 'helpers', 'harness'));
+const ROOT = process.env.FM_ROOT || path.join(__dirname, '..', '..');
+const h = require(process.env.FM_HARNESS || path.join(ROOT, 'tests', 'helpers', 'harness'));
 const mr = h.src('modules/ai/model-router');
 const dropper = h.src('modules/blooms/document-dropper');
 const analyses = h.src('database/queries/blooms-analyses');

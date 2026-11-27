@@ -20,7 +20,8 @@ const fs     = require('fs');
 const os     = require('os');
 const path   = require('path');
 
-const ROOT = path.join(__dirname, '..', '..');
+// FM_ROOT: run against an installed app (resources/app.asar) — used by the laptop test kit
+const ROOT = process.env.FM_ROOT || path.join(__dirname, '..', '..');
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-test-'));
 
 // ── Fake keytar ──────────────────────────────────────────────────────────────
