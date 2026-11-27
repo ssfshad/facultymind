@@ -34,7 +34,7 @@ function course() {
   const parsed = importer.parseMarksSheet(buf, { paper: join.paperForImport(db, 'ICE301', id, { 1: 'CLO1', 2: 'CLO1', 3: 'CLO3' }) });
   const r = importer.importMarksSheet(db, parsed, { courseCode: 'ICE301' });
   const att = engine.calculateCourseAttainment(db, r.courseId);
-  return { db, facts: explain.buildFacts(db, r.courseId, att) };
+  return { db, courseId: r.courseId, facts: explain.buildFacts(db, r.courseId, att) };
 }
 
 const GOOD = JSON.stringify({ summary: 'CLO3 is below target.', clos: [{ code: 'CLO3', why: 'Q3 averaged 60% and 2 of 4 students were below the 60% threshold.', actions: ['Add a worked Observer pattern example before the next assessment.'] }] });
@@ -46,7 +46,8 @@ describe('explain: facts', () => {
     assert.equal(facts.threshold, 60);
     const clo3 = facts.clos.find(c => c.code === 'CLO3');
     // Q3 / 10: 100, 20, 40, 80 → 60.0 avg, 2 below 60
-    assert.deepEqual(clo3, { code: 'CLO3', avg: 60, below_count: 2, graded: 4, assessments: [{ name: 'Q3', avg_pct: 60, max: 10 }] });
+    // topic + Bloom level come from the analysed paper the sheet was joined to
+    assert.deepEqual(clo3, { code: 'CLO3', avg: 60, below_count: 2, graded: 4, assessments: [{ name: 'Q3', avg_pct: 60, max: 10, topic: 'Analyze the Observer pattern.', bloom: 'C4' }] });
     const clo1 = facts.clos.find(c => c.code === 'CLO1');
     assert.deepEqual(clo1.assessments.map(a => a.name), ['Q1', 'Q2']);
     const text = JSON.stringify(facts);
@@ -105,6 +106,37 @@ describe('explain: weak CLOs', () => {
     const fb = explain.fallbackExplanation(facts);
     const check = checkExplanation(facts, fb);
     assert.equal(check.ok, true, JSON.stringify(check));
+  });
+
+  test('the code-written explanation names the weak question\'s topic and Bloom verb', () => {
+    const { facts } = course();
+    const fb = explain.fallbackExplanation(facts);
+    const clo3 = fb.clos.find(c => c.code === 'CLO3');
+    assert.match(clo3.why, /Observer pattern/);
+    assert.match(clo3.actions[0], /Observer pattern.*"analyse"/);
+  });
+
+  test('topics carry no digits (the fact-check would reject a copied number) and stay short', () => {
+    assert.equal(explain.topicOf('Q4. Find the current through the 5 Ω resistor (10 marks)'), 'Find the current through the Ω resistor');
+    assert.equal(explain.topicOf('3) Compare TCP and UDP [6M]'), 'Compare TCP and UDP');
+    const long = explain.topicOf('Explain '.repeat(30));
+    assert.ok(long.length <= 101 && long.endsWith('…'), long);
+    assert.equal(explain.topicOf(''), '');
+  });
+
+  test('no paper link (older import) or a deleted paper → no topics, explanation still built', () => {
+    const { db, courseId, facts } = course();
+    const key = 'ice301_assessment_meta';
+    const meta = JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
+    assert.ok(meta.paper_id > 0, 'import stores the paper id');
+    for (const paperId of [undefined, 99999]) {
+      db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify({ ...meta, paper_id: paperId }), key);
+      const att = engine.calculateCourseAttainment(db, courseId);
+      const f = explain.buildFacts(db, courseId, att);
+      for (const c of f.clos) for (const a of c.assessments) assert.equal(a.topic, undefined);
+      assert.equal(checkExplanation(f, explain.fallbackExplanation(f)).ok, true);
+    }
+    assert.ok(facts.clos.some(c => c.assessments.some(a => a.topic)));
   });
 
   test('no weak CLO → nothing to explain, no call', async () => {

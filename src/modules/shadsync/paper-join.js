@@ -114,7 +114,7 @@ function paperForImport(db, courseCode, analysisId, cloChoice = {}) {
   const a = analyses.getAnalysis(db, Number(analysisId));
   if (!a) throw new Error('Choose the analysed question paper for this sheet.');
   const clos = courseClos(db, courseCode);
-  const out = { max: {}, clo: {}, bloom: {}, title: a.title };
+  const out = { id: a.id, max: {}, clo: {}, bloom: {}, title: a.title };
   for (const q of paperQuestions(a.result)) {
     out.max[q.num] = q.max_marks;
     const chosen = cloChoice[q.num] || cloChoice['Q' + q.num] || suggestClo(q, clos);

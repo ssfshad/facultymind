@@ -27,8 +27,38 @@ function assessmentNames(db, courseId) {
 }
 
 /**
+ * What a question asks, for the prompt: digits removed (the fact-check only accepts numbers from the data,
+ * so a "5 Ω resistor" in the topic would only tempt the model into a rejected reply), at most ~100 characters.
+ */
+function topicOf(text) {
+  const t = String(text || '')
+    .replace(/^\s*(?:Q(?:uestion)?\s*)?\d+\s*[a-z]?\s*[.):-]\s*/i, '')        // "Q3." / "3)" numbering
+    .replace(/[([]\s*\d+(?:\.\d+)?\s*(?:marks?|m)\s*[)\]]/gi, ' ')             // "(5 marks)", "[10M]"
+    .replace(/\d+(?:[.,]\d+)*/g, ' ')
+    .replace(/\s+([,.;:?)])/g, '$1').replace(/\s+/g, ' ').trim();
+  if (t.length <= 100) return t;
+  return t.slice(0, 100).replace(/\s+\S*$/, '') + '…';
+}
+
+/** Question number → { topic, bloom } from the analysed paper the course's marks sheet was joined to (meta.paper_id). */
+function paperTopics(db, paperId) {
+  if (paperId == null) return {};
+  try {
+    const a = require('../../database/queries/blooms-analyses').getAnalysis(db, Number(paperId));
+    if (!a) return {};
+    const out = {};
+    for (const q of require('./paper-join').paperQuestions(a.result)) {
+      const topic = topicOf(q.text);
+      if (topic) out[q.num] = { topic, bloom: q.bloom_level || null };
+    }
+    return out;
+  } catch (_) { return {}; }   // a missing or unreadable paper only costs the topic, never the explanation
+}
+
+/**
  * FACTS for the prompt and the checker:
- * { course:{code,name}, threshold, clos:[{code, avg, below_count, graded, assessments:[{name, avg_pct, max}]}] }
+ * { course:{code,name}, threshold, clos:[{code, avg, below_count, graded, assessments:[{name, avg_pct, max, topic?, bloom?}]}] }
+ * topic/bloom only for question columns of a sheet joined to an analysed paper.
  * Only CLOs with attainment data. Contains no student names or IDs.
  */
 function buildFacts(db, courseId, attainment) {
@@ -36,6 +66,11 @@ function buildFacts(db, courseId, attainment) {
   const { meta, marks } = queries.getCourseData(db, courseId);
   const threshold = meta.threshold || 60;
   const nameOf = assessmentNames(db, courseId);
+  const topics = paperTopics(db, meta.paper_id);
+  const questionNum = {};
+  for (const c of db.prepare("SELECT col_key, ordinal FROM assessment_columns WHERE course_id=? AND indicator='Question'").all(courseId)) {
+    questionNum[c.col_key] = String(c.ordinal);
+  }
   const clos = [];
   for (const [code, att] of Object.entries(attainment.clo || {})) {
     const map = (meta.clo_map || {})[code] || {};
@@ -45,12 +80,16 @@ function buildFacts(db, courseId, attainment) {
     const assessments = keys.map(k => {
       const scored = rows.filter(r => r[k] != null);
       const avg = scored.length ? scored.reduce((s, r) => s + (r[k] / meta.max_marks[k]) * 100, 0) / scored.length : null;
-      return { name: nameOf(k), avg_pct: avg == null ? null : r1(avg), max: meta.max_marks[k] };
+      const t = topics[questionNum[k]];
+      return { name: nameOf(k), avg_pct: avg == null ? null : r1(avg), max: meta.max_marks[k], ...(t ? { topic: t.topic, ...(t.bloom ? { bloom: t.bloom } : {}) } : {}) };
     }).filter(a => a.avg_pct != null);
     clos.push({ code, avg: att.avg, below_count: att.below_count, graded: rows.length, assessments });
   }
   return { course: { code: course.code, name: course.name }, threshold, clos };
 }
+
+const BLOOM_VERB = { C1: 'remember', C2: 'understand', C3: 'apply', C4: 'analyse', C5: 'evaluate', C6: 'create' };
+const shortTopic = (t) => (t.length <= 60 ? t : t.slice(0, 60).replace(/\s+\S*$/, '') + '…');
 
 /** Plain explanation written by code from FACTS alone (used when the model is off or fails the check twice). */
 function fallbackExplanation(facts) {
@@ -60,10 +99,12 @@ function fallbackExplanation(facts) {
     return {
       code: c.code,
       why: `${c.code} averaged ${c.avg}% against a ${facts.threshold}% threshold; ${c.below_count} of ${c.graded} students were below it.`
-        + (worst ? ` The weakest assessment was ${worst.name} at ${worst.avg_pct}%.` : ''),
-      actions: [worst
-        ? `Reteach the topic assessed by ${worst.name} and give practice of the same question type before the next assessment.`
-        : `Review how ${c.code} is taught and assessed before the next assessment.`],
+        + (worst ? ` The weakest assessment was ${worst.name} at ${worst.avg_pct}%${worst.topic ? ` ("${worst.topic}")` : ''}.` : ''),
+      actions: [!worst
+        ? `Review how ${c.code} is taught and assessed before the next assessment.`
+        : worst.topic
+          ? `Reteach "${shortTopic(worst.topic)}" with a worked example, then set a practice question of the same ${BLOOM_VERB[worst.bloom] ? `"${BLOOM_VERB[worst.bloom]}" ` : ''}type before the next assessment.`
+          : `Reteach the topic assessed by ${worst.name} and give practice of the same question type before the next assessment.`],
     };
   });
   const summary = weak.length
@@ -110,4 +151,4 @@ async function explainWeakClos(facts, router) {
   return { source: 'rules', ...fallbackExplanation(facts), note, ms: Date.now() - t0 };
 }
 
-module.exports = { buildFacts, fallbackExplanation, explainWeakClos };
+module.exports = { buildFacts, fallbackExplanation, explainWeakClos, topicOf };

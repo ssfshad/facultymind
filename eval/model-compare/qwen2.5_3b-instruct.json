@@ -1,6 +1,6 @@
 {
  "model": "qwen2.5:3b-instruct",
- "at": "2026-11-11T03:28:07.484Z",
+ "at": "2026-11-27T07:25:58.173Z",
  "routing": {
   "n": 328,
   "correct": 269,
@@ -75,7 +75,7 @@
   "explainedFineClos": 0,
   "scenariosWithMadeUpNumbers": 0,
   "madeUpNumbers": 0,
-  "medianMs": 7194,
+  "medianMs": 6790,
   "detail": [
    {
     "id": "exp-1-one-weak-midterm",
@@ -89,7 +89,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 7643
+    "ms": 9271
    },
    {
     "id": "exp-2-two-weak",
@@ -104,7 +104,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 9396
+    "ms": 11275
    },
    {
     "id": "exp-3-none-weak",
@@ -116,7 +116,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 2861
+    "ms": 2483
    },
    {
     "id": "exp-4-borderline-share",
@@ -130,7 +130,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 6013
+    "ms": 6790
    },
    {
     "id": "exp-5-all-weak",
@@ -146,7 +146,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 14035
+    "ms": 12939
    },
    {
     "id": "exp-6-small-class",
@@ -160,7 +160,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 5747
+    "ms": 5977
    },
    {
     "id": "exp-7-single-assessment",
@@ -174,7 +174,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 7194
+    "ms": 6112
    },
    {
     "id": "exp-8-attendance",
@@ -188,7 +188,7 @@
     "unsupported": [],
     "unknownClo": [],
     "actionsOk": true,
-    "ms": 6184
+    "ms": 5082
    }
   ]
  },

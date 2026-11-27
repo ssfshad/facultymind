@@ -157,7 +157,8 @@ function parseMarksSheet(input, { paper = null } = {}) {
   const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
   if (dup.length) warnings.push(`Duplicate student IDs in the sheet: ${[...new Set(dup)].length}`);
 
-  return { course, columns, students, warnings, skippedRows, layout, questionNumbers: layout === 'questions' ? columns.map(c => c.ordinal) : [] };
+  return { course, columns, students, warnings, skippedRows, layout, questionNumbers: layout === 'questions' ? columns.map(c => c.ordinal) : [],
+    paperId: layout === 'questions' && paper && paper.id != null ? paper.id : null };   // explain.js reads the question text from it
 }
 
 /** Counts only — safe to show before anything is written. */
@@ -254,7 +255,7 @@ function importMarksSheet(db, parsed, { courseCode } = {}) {
       try { if (old) threshold = JSON.parse(old.value).threshold || 60; } catch (_) {}
       const cloMap = {};
       for (const c of parsed.columns) for (const clo of c.clo_codes || []) (cloMap[clo] = cloMap[clo] || {})[c.col_key] = 1;
-      db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify({ threshold, clo_map: cloMap }));
+      db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify({ threshold, clo_map: cloMap, ...(parsed.paperId != null ? { paper_id: parsed.paperId } : {}) }));
       for (const clo of Object.keys(cloMap)) {
         if (!db.prepare('SELECT 1 FROM clos WHERE course_id=? AND code=?').get(courseId, clo)) {
           const lvl = parsed.columns.find(c => (c.clo_codes || []).includes(clo))?.bloom?.[0] || null;

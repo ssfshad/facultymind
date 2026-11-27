@@ -16,13 +16,24 @@ Rules:
   or below_count out of graded). Never invent a number, student, assessment or CLO.
 - For each weak CLO: "why" is at most 2 sentences and points at the specific assessments and their avg_pct;
   "actions" has 1 or 2 concrete teaching or assessment changes, each under 25 words.
+- Each weak CLO names its "weakest" assessment (lowest avg_pct, chosen by ShadSync). Start "why" with it.
+- An assessment may have a "topic" (what the question asks) and a "bloom" level (C1 remember ... C6 create).
+  When the weakest assessment has a topic, name that topic in "why", and make each action about teaching or
+  practising that topic at that Bloom level. Never write a number that is only in a topic.
 - "summary" is one sentence.
 - Respond ONLY with valid JSON, no markdown:
 {"summary": "...", "clos": [{"code": "CLO2", "why": "...", "actions": ["..."]}]}`;
 
 function cloGapExplanationPrompt(facts) {
   const { failingClos } = require('../../modules/shadsync/explain-check');
-  const withList = { ...facts, weak_clos: failingClos(facts).map(c => c.code) };
+  // "weakest" (lowest avg_pct) is chosen by code too: a 3B model often names the wrong one
+  const weakest = (c) => [...(c.assessments || [])].filter(a => a.avg_pct != null).sort((a, b) => a.avg_pct - b.avg_pct)[0];
+  const weakCodes = failingClos(facts).map(c => c.code);
+  const withList = {
+    ...facts,
+    clos: facts.clos.map(c => (weakCodes.includes(c.code) && weakest(c) ? { ...c, weakest: weakest(c).name } : c)),
+    weak_clos: weakCodes,
+  };
   return { system: SYSTEM, user: `FACTS:\n${JSON.stringify(withList)}` };
 }
 

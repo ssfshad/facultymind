@@ -1,0 +1,310 @@
+{
+ "model": "qwen2.5:3b-instruct",
+ "at": "2026-11-27T07:24:06.181Z",
+ "arms": {
+  "without_topic": {
+   "n": 6,
+   "passed": 6,
+   "specific": 0,
+   "rightQuestion": 5,
+   "specificAndPassed": 0,
+   "medianMs": 7119,
+   "rows": [
+    {
+     "id": "qx-1-circuits",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": true,
+     "ms": 6421,
+     "reply": {
+      "summary": "CLO2 needs improvement, with Q3 being the weakest assessment.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The lowest average percentage for CLO2 is 38.4% in Q3, indicating students struggle with the topic. To improve, focus on teaching and practicing C2.1 at Bloom level C2 (understand) and C2.2 at Bloom level C3 (apply).",
+        "actions": [
+         "Teach and practice understanding and applying concepts related to electrical circuits in Q3.",
+         "Revise Q3 to include more straightforward questions and examples to help students grasp the material better."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-2-oop",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": false,
+     "ms": 9525,
+     "reply": {
+      "summary": "CLO2 and CLO3 need improvement with assessments Q2 and Q3, respectively.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The lowest average percentage for Q2 is 64%, which is significantly below the course threshold. Focus on teaching and practicing C2 Remember level topics in Q2 to improve understanding.",
+        "actions": [
+         "Teach and practice C2 Remember level topics in Q2 to enhance foundational knowledge.",
+         "Provide additional Q2 practice sessions focusing on the weakest topics."
+        ]
+       },
+       {
+        "code": "CLO3",
+        "why": "The lowest average percentage for Q3 is 49.4%, which is below the course threshold. Focus on teaching and practicing C2 Understand level topics in Q3 to improve understanding.",
+        "actions": [
+         "Teach and practice C2 Understand level topics in Q3 to strengthen comprehension.",
+         "Offer Q3 review sessions focusing on the weakest topics."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-3-dsa",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": true,
+     "ms": 7119,
+     "reply": {
+      "summary": "CLO1 needs improvement due to a weak Q2 assessment.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment for CLO1 is Q2 with an average percentage of 54.5%. This is significantly below the course threshold of 60%. The topic of Q2 is 'algorithm analysis', and the Bloom level is C2 understand. To improve, focus on teaching and practicing C2 understand level questions on algorithm analysis.",
+        "actions": [
+         "Teach a session on understanding algorithm analysis and provide practice problems at the C2 understand level.",
+         "Incorporate more algorithm analysis questions in Q2 to ensure students are practicing at the C2 level."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-4-microwave",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": true,
+     "ms": 10482,
+     "reply": {
+      "summary": "CLO1 and CLO3 need improvement with specific focus on Q1 and Q4 assessments.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment, Q1, has an average percentage of 49%, indicating students struggle with this topic. To improve, focus on teaching and practicing the 'basic principles of microwave circuits' at C2 level.",
+        "actions": [
+         "Teach the basic principles of microwave circuits in class and assign practice problems focusing on C2 level.",
+         "Provide additional resources such as videos and readings on basic microwave circuit principles."
+        ]
+       },
+       {
+        "code": "CLO3",
+        "why": "The weakest assessment, Q4, has an average percentage of 37.4%, showing significant difficulty in this topic. To improve, focus on teaching and practicing the 'application of microwave filters' at C3 level.",
+        "actions": [
+         "Teach the application of microwave filters in class and assign practice problems focusing on C3 level.",
+         "Provide additional resources such as case studies and examples of microwave filter applications."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-5-math",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": true,
+     "ms": 5607,
+     "reply": {
+      "summary": "CLO1 needs improvement due to low average performance in Q2.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment for CLO1 is Q2 with an average percentage of 51.2%, indicating students struggle with the material. To improve, focus on teaching the topic of integration and practice problems at the C2 understand level.",
+        "actions": [
+         "Teach integration techniques and problem-solving at C2 understand level.",
+         "Practice integration problems to reinforce understanding."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-6-networks",
+     "ok": true,
+     "unsupported": [],
+     "specific": false,
+     "rightQuestion": true,
+     "ms": 6134,
+     "reply": {
+      "summary": "CLO2 needs improvement, with Q3 being the weakest assessment.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The lowest average percentage for CLO2 is 39.6% in Q3, indicating weak understanding of the topic. To improve, focus on teaching and practicing the topic at Bloom's C2 level (understand) and C3 level (apply).",
+        "actions": [
+         "Teach and practice understanding of network protocols and their implementation in Q3.",
+         "Practice applying network security measures and their impact on network performance."
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "with_topic": {
+   "n": 6,
+   "passed": 6,
+   "specific": 6,
+   "rightQuestion": 6,
+   "specificAndPassed": 6,
+   "medianMs": 8845,
+   "rows": [
+    {
+     "id": "qx-1-circuits",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 8845,
+     "reply": {
+      "summary": "CLO2 is weak, with Q3 being the weakest assessment.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The weakest assessment, Q3, has an average percentage of 38.4%. This is significantly lower than the overall class average of 46.8%. The topic of Q3 is 'Using Thevenin's theorem, find the current through the ohm load resistor in Fig.', which requires students to apply a higher-level cognitive skill (C3) than what is demonstrated in their performance.",
+        "actions": [
+         "Teach and practice the application of Thevenin's theorem at a C3 level to help students understand and apply this complex concept.",
+         "Provide additional practice problems that focus on the application of Thevenin's theorem and nodal analysis, which are closely related to Q3 and Q4."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-2-oop",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 9423,
+     "reply": {
+      "summary": "CLO2 and CLO3 need improvement due to weak assessments.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The weakest assessment, Q3, has an average percentage of 49.4%, indicating students struggle with explaining the Observer pattern. This is due to the C4 level question which requires analysis and understanding of complex concepts.",
+        "actions": [
+         "Teach students how to analyze class diagrams and identify patterns like Observer, focusing on C4 level questions.",
+         "Practice more C4 level questions that involve analyzing and applying design patterns in class."
+        ]
+       },
+       {
+        "code": "CLO3",
+        "why": "The weakest assessment, Q4, has an average percentage of 52.5%, showing students have difficulty designing class hierarchies. This is due to the C6 level question which requires creating a complex class hierarchy.",
+        "actions": [
+         "Teach students how to design class hierarchies for complex systems, focusing on C6 level questions.",
+         "Assign more C6 level questions that involve designing class hierarchies for real-world problems."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-3-dsa",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 6823,
+     "reply": {
+      "summary": "CLO1 needs improvement due to a weak assessment in Q2, focusing on the topic of solving recurrence relations using the master theorem.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment is Q2 with an average percentage of 54.5%, focusing on solving recurrence relations using the master theorem. This indicates a need for better understanding of the topic.",
+        "actions": [
+         "Teach and practice the application of the master theorem in solving recurrence relations in class, focusing on problems similar to those in Q2.",
+         "Assign additional practice problems on solving recurrence relations to reinforce the concept."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-4-microwave",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 12649,
+     "reply": {
+      "summary": "CLO1 and CLO3 need improvement with specific assessments and teaching actions.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment, Q1, has an average percentage of 49%, indicating students struggle with deriving the expression for the input impedance of a transmission line. This is a C3 level task, focusing on remembering and understanding concepts. To improve, focus on teaching the concept of input impedance and practice problems at this Bloom level.",
+        "actions": [
+         "Teach the concept of input impedance and provide practice problems focusing on deriving expressions for input impedance.",
+         "Review and reinforce the concept of lossless transmission lines and their terminations."
+        ]
+       },
+       {
+        "code": "CLO3",
+        "why": "The weakest assessment, Q4, has an average percentage of 37.4%, showing students have difficulty comparing S-parameters of directional couplers and magic tee. This is a C4 level task, requiring students to analyze and evaluate information. To improve, focus on teaching the analysis of S-parameters and provide practice problems at this Bloom level.",
+        "actions": [
+         "Teach the analysis of S-parameters and provide practice problems focusing on comparing directional couplers and magic tee.",
+         "Review and reinforce the concept of S-parameters and their significance in microwave engineering."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-5-math",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 6815,
+     "reply": {
+      "summary": "CLO1 needs improvement due to weak performance in Q2, the weakest assessment.",
+      "clos": [
+       {
+        "code": "CLO1",
+        "why": "The weakest assessment, Q2, has an average percentage of 51.2%, indicating students struggle with solving differential equations using Laplace transforms. This is a C3 level task, focusing on applying knowledge to solve problems.",
+        "actions": [
+         "Teach students how to apply Laplace transforms to solve differential equations, focusing on C3 level tasks.",
+         "Practice solving differential equations using Laplace transforms in class, emphasizing the C3 level of Bloom's taxonomy."
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "qx-6-networks",
+     "ok": true,
+     "unsupported": [],
+     "specific": true,
+     "rightQuestion": true,
+     "ms": 8487,
+     "reply": {
+      "summary": "CLO2 is weak, with Q3 being the weakest assessment, focusing on evaluating TCP or UDP for video calls.",
+      "clos": [
+       {
+        "code": "CLO2",
+        "why": "The assessment Q3, which evaluates whether TCP or UDP is suitable for a live video call, has an average percentage of 39.6%. This is significantly lower than the overall class average of 47.3%. The topic of evaluating TCP or UDP for video calls is challenging and requires a deep understanding of both protocols and their application in real-world scenarios.",
+        "actions": [
+         "Teach students how to evaluate the suitability of TCP or UDP for video calls by providing examples and case studies that highlight the differences in their performance.",
+         "Practice evaluating video call protocols by assigning more Q3-like questions that require students to apply their knowledge in practical scenarios."
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

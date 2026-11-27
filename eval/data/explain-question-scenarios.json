@@ -1,0 +1,48 @@
+[
+  { "id": "qx-1-circuits", "course": { "code": "EEE101", "name": "Electrical Circuits" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 74.2, "below_count": 4, "graded": 38, "assessments": [
+      { "name": "Q1", "avg_pct": 81.0, "max": 5, "text": "Q1. State Ohm's law and Kirchhoff's current law.", "bloom": "C1" },
+      { "name": "Q2", "avg_pct": 69.5, "max": 5, "text": "Q2. Explain the difference between series and parallel connection.", "bloom": "C2" } ] },
+    { "code": "CLO2", "avg": 46.8,"below_count": 23, "graded": 38, "assessments": [
+      { "name": "Q3", "avg_pct": 38.4, "max": 10, "text": "Q3. Using Thevenin's theorem, find the current through the 5 ohm load resistor in Fig. 2 (10 marks)", "bloom": "C3" },
+      { "name": "Q4", "avg_pct": 58.1, "max": 10, "text": "Q4. Apply nodal analysis to find V1 and V2 in the circuit of Fig. 3.", "bloom": "C3" } ] } ] },
+
+  { "id": "qx-2-oop", "course": { "code": "CSE215", "name": "Object Oriented Programming" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 77.0, "below_count": 3, "graded": 42, "assessments": [
+      { "name": "Q1", "avg_pct": 77.0, "max": 6, "text": "Q1. Define encapsulation and give one example in Java.", "bloom": "C1" } ] },
+    { "code": "CLO2", "avg": 55.2, "below_count": 21, "graded": 42, "assessments": [
+      { "name": "Q2", "avg_pct": 64.0, "max": 8, "text": "Q2. Explain method overriding with an example.", "bloom": "C2" },
+      { "name": "Q3", "avg_pct": 49.4, "max": 12, "text": "Q3. Analyze the given class diagram and identify where the Observer pattern should be applied.", "bloom": "C4" } ] },
+    { "code": "CLO3", "avg": 52.5, "below_count": 24, "graded": 42, "assessments": [
+      { "name": "Q4", "avg_pct": 52.5, "max": 14, "text": "Q4. Design a class hierarchy for a library management system with at least 3 classes.", "bloom": "C6" } ] } ] },
+
+  { "id": "qx-3-dsa", "course": { "code": "CSE221", "name": "Algorithms" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 63.0, "below_count": 18, "graded": 40, "assessments": [
+      { "name": "Q1", "avg_pct": 71.5, "max": 5, "text": "Q1. Write the recurrence for merge sort.", "bloom": "C1" },
+      { "name": "Q2", "avg_pct": 54.5, "max": 5, "text": "Q2. Solve T(n) = 2T(n/2) + n using the master theorem.", "bloom": "C3" } ] },
+    { "code": "CLO2", "avg": 66.3, "below_count": 9, "graded": 40, "assessments": [
+      { "name": "Q3", "avg_pct": 66.3, "max": 10, "text": "Q3. Trace Dijkstra's algorithm on the given graph starting from vertex A.", "bloom": "C3" } ] } ] },
+
+  { "id": "qx-4-microwave", "course": { "code": "ICE415", "name": "Microwave Engineering" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 49.0, "below_count": 19, "graded": 31, "assessments": [
+      { "name": "Q1", "avg_pct": 49.0, "max": 10, "text": "1) Derive the expression for the input impedance of a lossless transmission line terminated in a load ZL.", "bloom": "C3" } ] },
+    { "code": "CLO2", "avg": 71.8, "below_count": 6, "graded": 31, "assessments": [
+      { "name": "Q2", "avg_pct": 71.8, "max": 10, "text": "2) Explain the working principle of a reflex klystron.", "bloom": "C2" } ] },
+    { "code": "CLO3", "avg": 44.2, "below_count": 22, "graded": 31, "assessments": [
+      { "name": "Q3", "avg_pct": 51.0, "max": 10, "text": "3) Using the Smith chart, design a single-stub matching network for ZL = 100 + j50 ohm on a 50 ohm line.", "bloom": "C5" },
+      { "name": "Q4", "avg_pct": 37.4, "max": 10, "text": "4) Compare the S-parameters of a directional coupler and a magic tee [10M]", "bloom": "C4" } ] } ] },
+
+  { "id": "qx-5-math", "course": { "code": "MAT201", "name": "Engineering Mathematics" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 58.6, "below_count": 15, "graded": 35, "assessments": [
+      { "name": "Q1", "avg_pct": 66.0, "max": 8, "text": "Q1. Find the Laplace transform of f(t) = t sin 2t.", "bloom": "C3" },
+      { "name": "Q2", "avg_pct": 51.2, "max": 8, "text": "Q2. Solve the differential equation y'' + 4y = 0 using Laplace transforms.", "bloom": "C3" } ] },
+    { "code": "CLO2", "avg": 72.0, "below_count": 5, "graded": 35, "assessments": [
+      { "name": "Q3", "avg_pct": 72.0, "max": 9, "text": "Q3. Expand f(x) = x in a Fourier series on (-pi, pi).", "bloom": "C3" } ] } ] },
+
+  { "id": "qx-6-networks", "course": { "code": "CSE325", "name": "Computer Networks" }, "threshold": 60, "clos": [
+    { "code": "CLO1", "avg": 81.4, "below_count": 2, "graded": 29, "assessments": [
+      { "name": "Q1", "avg_pct": 81.4, "max": 5, "text": "Q1. List the layers of the TCP/IP model.", "bloom": "C1" } ] },
+    { "code": "CLO2", "avg": 47.3, "below_count": 17, "graded": 29, "assessments": [
+      { "name": "Q2", "avg_pct": 55.0, "max": 10, "text": "Q2. Subnet the network 192.168.10.0/24 into 6 subnets and list the host ranges.", "bloom": "C3" },
+      { "name": "Q3", "avg_pct": 39.6, "max": 10, "text": "Q3. Evaluate whether TCP or UDP suits a live video call, justifying with congestion control behaviour.", "bloom": "C5" } ] } ] }
+]
