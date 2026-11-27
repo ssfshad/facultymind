@@ -21,6 +21,7 @@ const { runMigration004 } = require('./migrations/004_diu_portal');
 const { runMigration005 } = require('./migrations/005_clo_knowledge');
 const { runMigration006 } = require('./migrations/006_kb_vectors');
 const { runMigration007 } = require('./migrations/007_assessment_columns');
+const { runMigration008 } = require('./migrations/008_blooms_analyses');
 const { seedDatabase } = require('./seeds/seeder');
 
 let _db = null;
@@ -65,6 +66,7 @@ function openDatabase(_cipherKey) {
   runMigration005(_db);
   runMigration006(_db);
   runMigration007(_db);
+  runMigration008(_db);
   seedDatabase(_db);
 
   _db.pragma('journal_mode = WAL');

@@ -165,6 +165,7 @@ function migrateAndSeed(db) {
     require(path.join(ROOT, 'src/database/migrations/005_clo_knowledge')).runMigration005(db);
     require(path.join(ROOT, 'src/database/migrations/006_kb_vectors')).runMigration006(db);
     require(path.join(ROOT, 'src/database/migrations/007_assessment_columns')).runMigration007(db);
+    require(path.join(ROOT, 'src/database/migrations/008_blooms_analyses')).runMigration008(db);
     require(path.join(ROOT, 'src/database/seeds/seeder')).seedDatabase(db);
     // Mirror main.js initStudentCrypto(): load the key, encrypt legacy rows.
     const sc = require(path.join(ROOT, 'src/modules/security/student-crypto'));

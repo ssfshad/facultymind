@@ -94,7 +94,11 @@ contextBridge.exposeInMainWorld('api', {
   // Blooms
   blooms: {
     generate:        (pdfBuffer, courseCode, mimeType) => ipcRenderer.invoke('blooms:generate', { pdfBuffer, courseCode, mimeType }),
-    mapCLOs:         (text, buffer, mimeType, courseCode) => ipcRenderer.invoke('blooms:map-clos', { text, buffer, mimeType, courseCode }),
+    mapCLOs:         (text, buffer, mimeType, courseCode, fileName) => ipcRenderer.invoke('blooms:map-clos', { text, buffer, mimeType, courseCode, fileName }),
+    listAnalyses:    () => ipcRenderer.invoke('blooms:analyses-list'),
+    getAnalysis:     (id) => ipcRenderer.invoke('blooms:analysis-get', id),
+    updateAnalysis:  (id, result) => ipcRenderer.invoke('blooms:analysis-update', { id, result }),
+    deleteAnalysis:  (id) => ipcRenderer.invoke('blooms:analysis-delete', id),
     exportPdf:       (html) => ipcRenderer.invoke('blooms:export-pdf', html),
     analyzeSyllabus:       (buffer, mimeType) => ipcRenderer.invoke('blooms:analyze-syllabus', { buffer, mimeType }),
     analyzeSyllabusManual: (cosText, weeksText) => ipcRenderer.invoke('blooms:analyze-syllabus-manual', { cosText, weeksText }),

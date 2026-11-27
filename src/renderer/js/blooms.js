@@ -27,6 +27,8 @@ const BloomsModule = (() => {
     injectModeToggle();
     setupUploadHandlers();
     setupCloMapperHandlers();
+    setupSavedAnalysesHandlers();
+    loadSavedAnalyses();
     setupOcrProgressListener();
     setupKbHandlers();
     setupSyllabusHandlers();
@@ -80,6 +82,7 @@ const BloomsModule = (() => {
           🔍 Analyze CLOs
         </button>
         <div id="blooms-clo-result" class="hidden" style="margin-top:20px;"></div>
+        <div id="blooms-saved-analyses" style="margin-top:20px;"></div>
       </div>
 
       <!-- Knowledge Base section (hidden by default) -->
@@ -301,7 +304,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       try {
         // Use mapCLOs with buffer to extract + analyze in one shot
         const courseCode = (document.getElementById('blooms-clo-course') || {}).value || 'ICE301';
-        await runCloAnalysis(null, buffer, mimeType, courseCode);
+        await runCloAnalysis(null, buffer, mimeType, courseCode, file.name);
       } catch (e) {
         if (textarea) textarea.value = '';
         alert('Failed to process document: ' + e.message);
@@ -346,7 +349,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     });
   }
 
-  async function runCloAnalysis(text, buffer, mimeType, courseCode) {
+  async function runCloAnalysis(text, buffer, mimeType, courseCode, fileName) {
     const resultDiv  = document.getElementById('blooms-clo-result');
     const analyzeBtn = document.getElementById('btn-analyze-clos');
     const progressEl = document.getElementById('kb-import-progress') || (() => {
@@ -411,9 +414,10 @@ Week 3: Thevenin's theorem, Norton's theorem
     }
 
     try {
-      const res = await window.api.blooms.mapCLOs(text || '', buffer, mimeType, courseCode);
+      const res = await window.api.blooms.mapCLOs(text || '', buffer, mimeType, courseCode, fileName || null);
       if (!res.ok) throw new Error(res.error);
-      renderCloMappingResult(res.result, resultDiv);
+      renderCloMappingResult(res.result, resultDiv, res.analysisId || null);
+      loadSavedAnalyses();
       if (cloProgressEl) cloProgressEl.style.display = 'none';
       // Desktop notification — CLO mapping complete
       if (window.api && window.api.notify) {
@@ -439,9 +443,13 @@ Week 3: Thevenin's theorem, Norton's theorem
   // from the latest data the professor sees, including edits.
   let cloLastResult = null;
   let cloLastCourseCode = '';
+  // id of the saved analysis on screen (migration 008); edits are written back to it
+  let cloCurrentAnalysisId = null;
+  let cloSaveTimer = null;
 
-  function renderCloMappingResult(result, container) {
+  function renderCloMappingResult(result, container, analysisId = null) {
     if (!container) return;
+    cloCurrentAnalysisId = analysisId;
 
     // Reset edit state on every new render
     cloEditState = {};
@@ -627,6 +635,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         cloEditState[code].bloom_name  = bloomNames[newLvl];
         e.target.style.background = getBloomColor(newLvl);
         recomputeDistributionChips(container);
+        scheduleAnalysisSave();
       });
     });
 
@@ -642,6 +651,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         if (!cloEditState[code]) cloEditState[code] = {};
         cloEditState[code].suggested_verbs = list;
         span.style.borderColor = 'transparent';
+        scheduleAnalysisSave();
       });
     });
   }
@@ -700,6 +710,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           const res = await window.api.blooms.exportPdf(html);
           if (!res || !res.ok) throw new Error((res && res.error) || 'Export failed');
           pdfBtn.textContent = '✓ Saved to Desktop';
+          showExportNotice(container, res.path);
           setTimeout(() => { pdfBtn.textContent = orig; pdfBtn.disabled = false; }, 2000);
         } catch (e) {
           alert('PDF export failed: ' + e.message);
@@ -708,6 +719,112 @@ Week 3: Thevenin's theorem, Norton's theorem
         }
       });
     }
+  }
+
+  // ── Saved analyses (migration 008) ───────────────────────────────────────
+
+  // The result on screen with the professor's edits applied, in the engine's own shape.
+  function buildEditedResult() {
+    if (!cloLastResult) return null;
+    const mappings = (cloLastResult.clo_mappings || []).map(m => {
+      const e = cloEditState[m.clo_code] || {};
+      const lvl = e.bloom_level || m.bloom_level;
+      const single = !(m.bloom_levels && m.bloom_levels.length > 1);
+      return {
+        ...m,
+        bloom_level: lvl,
+        bloom_name: e.bloom_name || m.bloom_name,
+        suggested_verbs: e.suggested_verbs || m.suggested_verbs || [],
+        ...(single && lvl ? { bloom_levels: [lvl], bloom_levels_display: lvl } : {}),
+      };
+    });
+    const dist = {};
+    mappings.forEach(m => { if (m.bloom_level) dist[m.bloom_level] = (dist[m.bloom_level] || 0) + 1; });
+    return { ...cloLastResult, course_code: cloLastCourseCode, clo_mappings: mappings, level_distribution: dist };
+  }
+
+  function scheduleAnalysisSave() {
+    if (!cloCurrentAnalysisId || !window.api.blooms.updateAnalysis) return;
+    clearTimeout(cloSaveTimer);
+    cloSaveTimer = setTimeout(async () => {
+      try {
+        const res = await window.api.blooms.updateAnalysis(cloCurrentAnalysisId, buildEditedResult());
+        if (res && res.ok) loadSavedAnalyses();
+      } catch (_) { /* a failed autosave keeps the on-screen edits */ }
+    }, 600);
+  }
+
+  function showExportNotice(container, filePath) {
+    if (!container || !filePath) return;
+    let note = container.querySelector('#clo-export-notice');
+    if (!note) {
+      note = document.createElement('div');
+      note.id = 'clo-export-notice';
+      note.style.cssText = 'margin-top:10px; font-size:12px; color:var(--text-dim); word-break:break-all;';
+      container.appendChild(note);
+    }
+    note.textContent = '📄 PDF saved: ' + filePath;
+  }
+
+  async function loadSavedAnalyses() {
+    const box = document.getElementById('blooms-saved-analyses');
+    if (!box || !window.api.blooms.listAnalyses) return;
+    let rows = [];
+    try {
+      const res = await window.api.blooms.listAnalyses();
+      if (res && res.ok) rows = res.data || [];
+    } catch (_) { return; }
+    if (!rows.length) {
+      box.innerHTML = '<p style="font-size:12px; color:var(--text-dim); margin:0;">Saved analyses appear here after you analyze a paper or CLOs.</p>';
+      return;
+    }
+    box.innerHTML = `
+      <h4 style="margin:0 0 8px 0; font-size:14px;">Saved analyses</h4>
+      <div>${rows.map(r => `
+        <div class="saved-analysis-row" data-id="${r.id}"
+          style="display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--border);
+                 border-radius:8px; margin-bottom:6px; background:var(--bg-card);
+                 ${r.id === cloCurrentAnalysisId ? 'border-color:var(--text-active);' : ''}">
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:13px; font-weight:600;">${escapeHtml(r.course_code)} · ${r.item_count} item${r.item_count === 1 ? '' : 's'}</div>
+            <div style="font-size:12px; color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              ${r.source === 'upload' ? '📄' : '✏️'} ${escapeHtml(r.title || '')} · ${escapeHtml(formatSavedDate(r.updated_at || r.created_at))}
+            </div>
+          </div>
+          <button class="btn-ghost small saved-analysis-open" data-id="${r.id}">Open</button>
+          <button class="btn-ghost small saved-analysis-delete" data-id="${r.id}" style="color:var(--danger);" title="Delete">🗑</button>
+        </div>`).join('')}</div>`;
+  }
+
+  // SQLite datetime('now') is UTC without a zone marker
+  function formatSavedDate(s) {
+    if (!s) return '';
+    const d = new Date(String(s).replace(' ', 'T') + 'Z');
+    return isNaN(d) ? s : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function setupSavedAnalysesHandlers() {
+    document.addEventListener('click', async (e) => {
+      const openBtn = e.target.closest && e.target.closest('.saved-analysis-open');
+      const delBtn  = e.target.closest && e.target.closest('.saved-analysis-delete');
+      if (openBtn) {
+        const res = await window.api.blooms.getAnalysis(Number(openBtn.dataset.id));
+        if (!res || !res.ok) { alert('Could not open the analysis: ' + ((res && res.error) || 'unknown error')); return; }
+        const courseInput = document.getElementById('blooms-clo-course');
+        if (courseInput) courseInput.value = res.data.course_code;
+        const resultDiv = document.getElementById('blooms-clo-result');
+        renderCloMappingResult(res.data.result, resultDiv, res.data.id);
+        loadSavedAnalyses();
+        if (resultDiv) resultDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (delBtn) {
+        const id = Number(delBtn.dataset.id);
+        if (!confirm('Delete this saved analysis? Exported PDFs are not affected.')) return;
+        const res = await window.api.blooms.deleteAnalysis(id);
+        if (!res || !res.ok) { alert('Could not delete the analysis.'); return; }
+        if (id === cloCurrentAnalysisId) cloCurrentAnalysisId = null;
+        loadSavedAnalyses();
+      }
+    });
   }
 
   // Pull the current state of every row, applying any in-memory edits on top

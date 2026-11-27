@@ -1197,7 +1197,15 @@ function setupIpcHandlers() {
 
   // ── Blooms CLO Mapper ─────────────────────────────────────────────────────
 
-  ipcMain.handle('blooms:map-clos', async (_, { text, buffer, mimeType, courseCode }) => {
+  ipcMain.handle('blooms:map-clos', async (_, { text, buffer, mimeType, courseCode, fileName }) => {
+    // Keep every analysis so it can be reopened (migration 008). A failed save never fails the analysis.
+    const saveResult = (result) => {
+      try {
+        return require('../database/queries/blooms-analyses').saveAnalysis(dbHandle, {
+          courseCode: courseCode || 'ICE301', fileName: buffer ? fileName : null, text, result,
+        });
+      } catch (err) { console.warn('[blooms:map-clos] could not save analysis:', err.message); return null; }
+    };
     try {
       const bloomsEngine = require('../modules/blooms/blooms-engine');
       let cloText = text || '';
@@ -1225,7 +1233,7 @@ function setupIpcHandlers() {
             Buffer.from(buffer), mimeType, courseCode || 'ICE301', dbHandle, onProgress
           );
           sendStep('done', 'Analysis complete');
-          return { ok: true, result: dropperResult };
+          return { ok: true, result: dropperResult, analysisId: saveResult(dropperResult) };
         } catch (dropperErr) {
           // If the dropper fails, fall back to the original single-pass extractor
           console.warn('[blooms:map-clos] Document dropper failed, falling back:', dropperErr.message);
@@ -1288,10 +1296,31 @@ function setupIpcHandlers() {
       );
 
       sendStep('done', 'Analysis complete');
-      return { ok: true, result };
+      return { ok: true, result, analysisId: saveResult(result) };
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  });
+
+  // ── Saved Bloom's analyses (migration 008) ────────────────────────────────
+
+  ipcMain.handle('blooms:analyses-list', async () => {
+    try { return { ok: true, data: require('../database/queries/blooms-analyses').listAnalyses(dbHandle) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('blooms:analysis-get', async (_, id) => {
+    try {
+      const a = require('../database/queries/blooms-analyses').getAnalysis(dbHandle, Number(id));
+      return a ? { ok: true, data: a } : { ok: false, error: 'Analysis not found' };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('blooms:analysis-update', async (_, { id, result }) => {
+    try { return { ok: require('../database/queries/blooms-analyses').updateAnalysis(dbHandle, Number(id), result) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('blooms:analysis-delete', async (_, id) => {
+    try { return { ok: require('../database/queries/blooms-analyses').deleteAnalysis(dbHandle, Number(id)) }; }
+    catch (e) { return { ok: false, error: e.message }; }
   });
 
   // ── Syllabus Mapper ───────────────────────────────────────────────────────
