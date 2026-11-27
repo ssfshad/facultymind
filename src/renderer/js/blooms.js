@@ -104,7 +104,7 @@ const BloomsModule = (() => {
                    background:var(--bg-input); color:var(--text); font-size:13px;
                    box-sizing:border-box; margin-bottom:10px;" />
           <div style="text-align:center; padding: 20px 0;">
-            <button id="btn-kb-select" class="btn-secondary" onclick="document.getElementById('kb-file-input').click()">📸 Select Exam Question Images</button>
+            <button id="btn-kb-select" class="btn-secondary" data-action="pick-file" data-arg="kb-file-input">📸 Select Exam Question Images</button>
             <p style="margin-top:12px; font-size:12px; color:var(--text-dim);">Or drag and drop anywhere on screen</p>
             <input type="file" id="kb-file-input" accept=".png,.jpg,.jpeg,.webp" multiple
               style="display:none" />
@@ -155,7 +155,7 @@ const BloomsModule = (() => {
           Upload your <strong>Course Profile</strong> document (DOCX or PDF). The engine extracts your Course Outcomes and weekly topics, then flags any alignment gaps automatically.
         </p>
         <div style="text-align:center; padding: 20px 0; margin-bottom:10px;">
-          <button class="btn-secondary" onclick="document.getElementById('syllabus-file-input').click()">📄 Select Course Profile (DOCX or PDF)</button>
+          <button class="btn-secondary" data-action="pick-file" data-arg="syllabus-file-input">📄 Select Course Profile (DOCX or PDF)</button>
           <p style="margin-top:12px; font-size:12px; color:var(--text-dim);">Or drag and drop anywhere on screen</p>
           <input type="file" id="syllabus-file-input" accept=".pdf,.docx" style="display:none" />
         </div>
@@ -1136,12 +1136,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           ${rewrite ? `
             <div class="fm-rewrite-box" style="margin-top:12px;">
               <div class="fm-rewrite-text" id="${rewriteId}">"${escapeHtml(rewrite)}"</div>
-              <button class="fm-copy-btn" onclick="
-                navigator.clipboard.writeText(document.getElementById('${rewriteId}').textContent.replace(/^\"|\"$/g,'').trim());
-                this.textContent='✓ Copied';
-                this.classList.add('copied');
-                setTimeout(()=>{this.textContent='📋 Copy';this.classList.remove('copied');},1500);
-              ">📋 Copy</button>
+              <button class="fm-copy-btn" data-action="copy-text" data-arg="${rewriteId}">📋 Copy</button>
             </div>` : ''}
         </div>`;
     }).join('');
@@ -2002,7 +1997,7 @@ Week 3: Thevenin's theorem, Norton's theorem
             <button class="se-verb-badge ${cls}"
               data-id="${safeId}" data-verb="${safeVerb}"
               title="${escapeHtml(tooltip)}"
-              onclick="BloomsModule._shadowOpenPopover(event, '${safeId}', '${safeVerb}')">
+              data-action="shadow-popover">
               ${safeVerb}
             </button>
             <span class="se-level-label" id="se-level-${safeId}">${levelText}</span>
@@ -2017,7 +2012,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         <div class="se-popover-header">Select Bloom's Level</div>
         <ul class="se-tier-list">
           ${['C1','C2','C3','C4','C5','C6'].map(lvl => `
-            <li class="se-tier-item" onclick="BloomsModule._shadowSelectTier('${lvl}')">
+            <li class="se-tier-item" data-action="shadow-tier" data-arg="${lvl}">
               <span class="se-tier-dot" style="background:${getBloomColor(lvl)};"></span>
               <span class="se-tier-code">${lvl}</span>
               <span class="se-tier-name">${BLOOM_NAMES[lvl]}</span>
@@ -2086,7 +2081,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         <span style="font-size:13px; font-weight:600; color:var(--text-dim);">
           📝 Shadow Edit — click any verb badge to change its Bloom's level
         </span>
-        <button onclick="BloomsModule._shadowClose()" class="btn-ghost small">✕ Close Shadow Edit</button>
+        <button data-action="shadow-close" class="btn-ghost small">✕ Close Shadow Edit</button>
       </div>
       <div class="se-document-stream">${rows}</div>
       ${popoverHtml}`;
@@ -2200,8 +2195,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     document.removeEventListener('click', _shadowOutsideClick, { capture: true });
   }
 
-  // Expose shadow editor methods on the module so inline onclick handlers work
-  // (they reference BloomsModule._shadowOpenPopover etc.)
+  // Shadow editor methods for the data-action handlers in js/actions.js
   const _shadowPublic = { _shadowOpenPopover, _shadowSelectTier, _shadowClose };
 
   return { init, ..._shadowPublic };})();

@@ -474,8 +474,8 @@ async function renderDiuResult() {
 
   el.innerHTML = `
     <div class="diu-gs-actions">
-      <button class="diu-btn diu-btn-primary" onclick="window.print()">🖨 Print</button>
-      <button class="diu-btn diu-btn-outline" onclick="renderDiuResult()">🔄 Refresh</button>
+      <button class="diu-btn diu-btn-primary" data-action="print">🖨 Print</button>
+      <button class="diu-btn diu-btn-outline" data-action="diu-refresh">🔄 Refresh</button>
     </div>
     <div class="diu-grade-sheet" id="diu-gs-print">
       <div class="diu-gs-status">Published</div>

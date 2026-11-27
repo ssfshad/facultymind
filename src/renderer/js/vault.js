@@ -674,7 +674,7 @@ const VaultModule = (() => {
     container.innerHTML = results.slice(0, 10).map(item => {
       const icons = { password: '🔑', note: '📝', link: '🔗' };
       return `
-        <div class="vault-search-result" onclick="window.VaultModule._scrollTo(${item.id})">
+        <div class="vault-search-result" data-action="vault-scroll" data-arg="${item.id}">
           <span>${icons[item.type] || '📋'}</span>
           <span style="flex:1">${escHtml(item.title)}</span>
           <span style="font-size:11px; color:var(--text-dim); text-transform:capitalize">${item.type}</span>
