@@ -33,8 +33,8 @@
   "note": "8 cases; deterministic, no dev/test split needed",
   "failures": [],
   "pass": true,
-  "commit": "9e732c1 (+ uncommitted changes)",
-  "at": "2026-11-21T20:31:28.135Z"
+  "commit": "bbe3f58 (+ uncommitted changes)",
+  "at": "2026-11-27T07:58:10.922Z"
  },
  "marks-import": {
   "id": "marks-import",
@@ -47,8 +47,8 @@
   "note": "6 synthetic sheets (.xls and .xlsx; 1-9 columns; with/without CO, PO, Bloom rows; USN/ID/Roll headers; blanks; summary rows)",
   "failures": [],
   "pass": true,
-  "commit": "9e732c1 (+ uncommitted changes)",
-  "at": "2026-11-21T20:31:28.135Z"
+  "commit": "bbe3f58 (+ uncommitted changes)",
+  "at": "2026-11-27T07:58:10.922Z"
  },
  "question-split": {
   "id": "question-split",
@@ -63,8 +63,8 @@
    "[dev] paper-12: missed Q3(b) (\"Differentiate between compile …\"); Q3(c) (\"Implement a stack using an arr…\"); 0 spurious (got Q1, Q2, Q3(a), Q4(a), Q4(b), Q4(c), Q5)"
   ],
   "pass": true,
-  "commit": "9e732c1 (+ uncommitted changes)",
-  "at": "2026-11-21T20:31:28.135Z"
+  "commit": "bbe3f58 (+ uncommitted changes)",
+  "at": "2026-11-27T07:58:10.922Z"
  },
  "bloom-level": {
   "id": "bloom-level",
@@ -79,8 +79,8 @@
    "[dev] b093 expected C4 got C6 (high, verbs=organize) [author]: Organize the given case study data into a table that exposes the relationship be"
   ],
   "pass": false,
-  "commit": "9e732c1 (+ uncommitted changes)",
-  "at": "2026-11-21T20:31:28.135Z"
+  "commit": "bbe3f58 (+ uncommitted changes)",
+  "at": "2026-11-27T07:58:10.922Z"
  },
  "bloom-hybrid": {
   "id": "bloom-hybrid",
