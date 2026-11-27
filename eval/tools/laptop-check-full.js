@@ -68,6 +68,17 @@ async function step(name, fn) {
   console.log(`Machine: ${gb(os.totalmem())} GB RAM, ${gb(os.freemem())} GB free before start`);
   if (!(await mr.isOllamaAvailable())) { console.log('Ollama is not running. Start it and retry.'); process.exit(1); }
   console.log(`Model: ${mr.getOllamaModel()}\n`);
+  // A wrong or missing model name makes every model call fail and the flow silently use the fallbacks
+  // (first laptop run, 2026-11-28: the model came through as "%M"). Stop with a clear message instead.
+  try {
+    const tags = await (await fetch('http://127.0.0.1:11434/api/tags')).json();
+    const names = (tags.models || []).map(m => m.name);
+    if (!names.includes(mr.getOllamaModel())) {
+      console.log(`Model "${mr.getOllamaModel()}" is not installed in Ollama. Installed: ${names.join(', ') || 'none'}`);
+      console.log(`Install it with:  ollama pull ${mr.getOllamaModel()}`);
+      process.exit(1);
+    }
+  } catch (_) { /* could not list models; the run below still reports who wrote the explanation */ }
 
   const { db } = h.freshDb();
   const course = db.prepare("SELECT id, code FROM courses WHERE lower(code) = 'ice301'").get();
@@ -102,12 +113,12 @@ async function step(name, fn) {
   console.log(`\nBloom's levels: ${(bl.out.clo_mappings || []).map(m => m.bloom_level).join(' ')}   engine=${bl.out._engine}`);
   console.log(`Import: ${imp.out && imp.out.ok === false ? 'FAILED ' + imp.out.error : 'ok'}`);
   console.log(`Explanation written by: ${ex.out.source === 'ai' ? 'the local model' : ex.out.source + ' (fallback: the model did not deliver a checked answer)'}`);
-  console.log(`\nFlow total (after warm-up): ${flowS.toFixed(1)} s   (+ PDF export ≈ 0.5 s in the app)   target < 60 s`);
+  console.log(`\nFlow total (after warm-up): ${flowS.toFixed(1)} s   (+ PDF export about 0.5 s in the app)   target < 60 s`);
   console.log(`Including model load: ${((Date.now() - tAll) / 1000).toFixed(1)} s`);
   console.log(`Lowest free RAM during the run: ${gb(minFree)} GB`);
   if (ps.length) console.log(`Paging (Pages/sec): average ${avg.toFixed(0)}, peak ${peak.toFixed(0)}   (sustained > 1000 = swapping)`);
   try { console.log('\n' + execSync('ollama ps', { encoding: 'utf8' }).trim()); } catch (_) {}
   const verdict = flowS < 60 && minFree > 0.3 * 1073741824 && (!ps.length || avg < 1000) && ex.out.source === 'ai';
-  console.log(`\nVERDICT: ${verdict ? 'PASS' : 'CHECK'} — under 60 s, > 0.3 GB free, no sustained paging, explanation by the model.`);
+  console.log(`\nVERDICT: ${verdict ? 'PASS' : 'CHECK'} - under 60 s, > 0.3 GB free, no sustained paging, explanation by the model.`);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
