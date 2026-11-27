@@ -15,7 +15,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
    - [x] Demo script draft: docs/DEMO-SCRIPT.md.
    - [ ] Bloom's on real questions: 67.7% → 90%. Next: second rater (Shad labels ~50 in label-these.csv), then rule work on the remaining misses.
    - [ ] CLO/PLO check of the past questions: needs the course outlines (CLO statements + CLO→PLO map) per course.
-   - [ ] Re-measure the hybrid eval with qwen (the old 95.1% was gemma's answers): see eval/REPORT.md.
+   - [x] Hybrid eval re-measured with qwen2.5:3b (old 95.1% was gemma's answers): shipped hybrid 85.4% test (= rules; nothing routed on the test split after BL9), dev 99.0%. Conflict, recorded: on the synthetic eval's medium items qwen beats the rules 17/20 vs 15/20, but on 140 real medium questions it lost 76 vs 94. Kept medium with the rules (real papers outweigh synthetic); revisit with gemma on 16 GB machines or a better local model.
    - [ ] Teacher trial; 8 GB laptop test; clean-PC install test of the new installer.
 
 **2026-11-27: the hero flow now runs end to end in the app UI** (scratch profile, local qwen2.5:3b, Desktopdemo files): paper → Bloom's 8.4 s → marks-sheet preview (paper picked, CLO suggested per question) → import 0.2 s → attainment + AI explanation 9.1 s → BAETE PDF 0.2 s (explanation included) ≈ **18 s machine time**. Commits 11ab295 (saved analyses, migration 008), d35c70f BL3, 6e569ac (per-question sheet + paper join), c6b6f90 (weak-CLO explainer), 0a4f343 BL4/BL5 (PDF text layer: 141/141 questions identical to MarkItDown, 17-20 s → ms), c94b130 LAB1 (Labs flag, default off; fresh-install default claude-login), ef2d812 (preview polish). npm test 381 / 0 fail / 14 todo.

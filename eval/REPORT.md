@@ -1,14 +1,14 @@
 # FacultyMind eval report
 
-Commit: `bbe3f58` (+ uncommitted changes) · Run: 2026-11-27T07:58:10.922Z
+Commit: `4523666` (+ uncommitted changes) · Run: 2026-11-27T18:52:05.421Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
-| ShadSync attainment math | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
-| Marks-sheet import (cell-exact) | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
-| Question extraction (synthetic papers) | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
-| Bloom's level per question (rule engine) | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
-| Bloom's level, hybrid (rules high-conf + local model) _(last run 2026-11-21 on 9e732c1 (+ uncommitted changes))_ | exact level agreement (test split, unambiguous items) | 95.1% | 90.0% | 41 questions (test) | PASS |
+| ShadSync attainment math _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
+| Marks-sheet import (cell-exact) _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
+| Question extraction (synthetic papers) _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
+| Bloom's level per question (rule engine) _(last run 2026-11-27 on 4523666 (+ uncommitted changes))_ | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
+| Bloom's level, hybrid (rules high-conf + local model) | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
 | Intent router (rules + local model) _(last run 2026-11-11 on e862d98 (+ uncommitted changes))_ | agreement with intended intent (ambiguous excluded) | 99.1% | 90.0% | 328 commands (test) | PASS |
 
 ## Details
@@ -36,12 +36,9 @@ Failures:
 - [dev] b093 expected C4 got C6 (high, verbs=organize) [author]: Organize the given case study data into a table that exposes the relationship be
 
 ### Bloom's level, hybrid (rules high-conf + local model)
-test: hybrid as shipped 39/41 (95.1%) vs rules alone 35/41 vs model alone (verbose) 39/41. Medium-confidence items: model 19/20, rules 15/20 (bar for 90%: the model must get 17 of the 20 routed items right; got 19). Routed to the model: 20/41; rules-right → model-wrong 1, rules-wrong → model-right 5. Batched 4/call on routed items: 16/20 right. Ambiguous 3/4. Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): 63/154 single-question answers; levels recovered by reading "bloom_level" in order. dev: hybrid 100/104 (96.2%), rules 103, model 99. latency: all answers came from the cache (delete eval/.cache/bloom-llm.json to re-time). App request (lean prompt, engine.leanRequest): routed test 19/20, dev 45/48; malformed JSON 0/76; median 1.3 s per call (n=76 fresh). Comparison: hybrid with the verbose prompt 39/41. 
+test: hybrid as shipped 35/41 (85.4%) vs rules alone 35/41 vs model alone (verbose) 34/41. Medium-confidence items: model 17/20, rules 15/20 (bar for 90%: the model must get 2 of the 0 routed items right; got 0). Routed to the model: 0/41; rules-right → model-wrong 0, rules-wrong → model-right 0. Batched 4/call on routed items: 0/0 right. Ambiguous 4/4. Malformed JSON (strict JSON.parse fails, as in blooms-engine.js): 0/154 single-question answers; levels recovered by reading "bloom_level" in order. dev: hybrid 103/104 (99.0%), rules 103, model 91. latency (qwen2.5:3b-instruct, fresh calls only): 1 question/call median 7.9 s (n=154); a 10-question paper routes ~0 → ~0 s sequential. App request (lean prompt, engine.leanRequest): routed test 0/0, dev 0/0; malformed JSON 0/0; all lean answers from cache. Comparison: hybrid with the verbose prompt 35/41. 
 
 Failures:
-- [dev] b003 expected C2 got C6 (model; rules said C2/medium): Describe the ideal architecture for a large-scale Flutter application that inclu
-- [dev] b004 expected C2 got C6 (model; rules said C2/medium): In a large-scale Flutter application handling sensitive user information, determ
-- [dev] b059 expected C3 got C6 (model; rules said C3/medium): Write a C program to find the largest of three numbers.
 - [dev] b093 expected C4 got C6 (rules; rules said C6/high): Organize the given case study data into a table that exposes the relationship be
 
 ### Intent router (rules + local model)
