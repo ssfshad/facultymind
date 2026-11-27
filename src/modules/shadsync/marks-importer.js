@@ -13,6 +13,10 @@
  *   1      | 221-15-1.. | Name         | marks ...
  * Rows below the last student (totals, "% of students ...") are ignored.
  *
+ * Second layout (hero flow): a plain per-question sheet  Student ID | Name | Q1 | Q2 | ... | Total.
+ * It has no max marks and no CO row: those come from the question paper analysed in Bloom's Engine
+ * (options.paper, built by paper-join.js). The Total column is only used to check the row sums.
+ *
  * parseMarksSheet() only reads the file. importMarksSheet() writes it to the database in ONE
  * transaction; students are encrypted exactly like every other student record (student-crypto).
  */
@@ -28,6 +32,8 @@ const cell = (row, i) => (row && i >= 0 && i < row.length ? row[i] : null);
 const text = (v) => (v == null ? '' : String(v).trim());
 const CAPTION = /^\s*(\d+)\s*\(\s*([\d.]+)\s*M?\s*\)\s*$/i; // "1 (7.00M)"
 const ID_HEADER = /student\s*(id|usn|roll|reg)|^usn$/i;                // "Student ID", "Student USN"
+const QUESTION_HEADER = /^Q(?:uestion|ues)?\s*[-.]?\s*(\d{1,2})$/i;      // "Q1", "Question 2", "Q-3"
+const TOTAL_HEADER = /^(grand\s+)?total(\s*marks)?$/i;
 
 function codes(v, prefix) {
   const re = new RegExp(`${prefix}\\s*[-]?\\s*(\\d+)`, 'gi');
@@ -36,9 +42,10 @@ function codes(v, prefix) {
 
 /**
  * @param {Buffer|string} input  file contents or a path
- * @returns {{course, columns, students, warnings, skippedRows}}
+ * @param {{paper?: {max, clo, bloom}}} [options]  paper side of a per-question sheet (paper-join.paperForImport)
+ * @returns {{course, columns, students, warnings, skippedRows, layout, questionNumbers}}
  */
-function parseMarksSheet(input) {
+function parseMarksSheet(input, { paper = null } = {}) {
   const wb = Buffer.isBuffer(input) || input instanceof Uint8Array
     ? XLSX.read(input, { type: 'buffer' })
     : XLSX.read(fs.readFileSync(input), { type: 'buffer' });
@@ -97,7 +104,24 @@ function parseMarksSheet(input) {
       position: columns.length,
     });
   }
-  if (!columns.length) throw new Error('No assessment columns found (expected captions like "1 (7.00M)").');
+  // Per-question layout: "Q1".."Qn" headers, max marks and CLOs from the analysed paper
+  let layout = 'cia';
+  let totalCol = -1;
+  if (!columns.length) {
+    header.forEach((h, c) => {
+      const m = QUESTION_HEADER.exec(text(h));
+      if (!m || c <= nameCol) return;
+      const num = String(parseInt(m[1], 10));
+      const max = paper && paper.max[num] != null ? Number(paper.max[num]) : null;
+      columns.push({
+        col: c, indicator: 'Question', ordinal: Number(num), max_marks: max, col_key: `q${num}`,
+        co_codes: [], po_codes: [], clo_codes: (paper && paper.clo[num]) || [], bloom: (paper && paper.bloom[num]) || [],
+        position: columns.length,
+      });
+    });
+    if (columns.length) { layout = 'questions'; totalCol = header.findIndex(h => TOTAL_HEADER.test(text(h))); }
+  }
+  if (!columns.length) throw new Error('No assessment columns found (expected captions like "1 (7.00M)", or question columns Q1, Q2, ...).');
   const seen = new Set();
   for (const c of columns) {
     if (seen.has(c.col_key)) { c.col_key = `${c.col_key}_${c.position}`; warnings.push(`Duplicate column name, renamed to ${c.col_key}`); }
@@ -110,16 +134,22 @@ function parseMarksSheet(input) {
   for (let r = headerIdx + 1; r < rows.length; r++) {
     const row = rows[r];
     const sid = text(cell(row, idCol));
-    const isStudent = sid && /\d/.test(sid) && typeof cell(row, 0) === 'number';
+    // CIA sheets number their student rows (SL No.); a per-question sheet starts with the ID itself
+    const isStudent = sid && /\d/.test(sid) && (layout === 'questions' || typeof cell(row, 0) === 'number');
     if (!isStudent) { if (row.some(c => c != null)) skippedRows.push(text(row[0]).slice(0, 40)); continue; }
     const values = columns.map(c => {
       const v = cell(row, c.col);
       if (v == null || v === '') return null;
       const n = typeof v === 'number' ? v : Number(String(v).trim());
       if (!Number.isFinite(n)) { warnings.push(`Row ${r + 1}: "${v}" in ${c.col_key} is not a number (stored as blank)`); return null; }
-      if (n < 0 || n > c.max_marks) warnings.push(`Row ${r + 1}: ${n} in ${c.col_key} is outside 0..${c.max_marks}`);
+      if (n < 0 || (c.max_marks != null && n > c.max_marks)) warnings.push(`Row ${r + 1}: ${n} in ${c.col_key} is outside 0..${c.max_marks}`);
       return n;
     });
+    if (totalCol >= 0 && values.every(v => v != null)) {
+      const total = Number(cell(row, totalCol));
+      const sum = values.reduce((s, v) => s + v, 0);
+      if (Number.isFinite(total) && Math.abs(total - sum) > 0.01) warnings.push(`Row ${r + 1}: Total ${total} is not the sum of the questions (${sum}); check the columns line up`);
+    }
     students.push({ sl: cell(row, 0), studentId: sid, name: text(cell(row, nameCol)), values });
   }
   if (!students.length) throw new Error('No student rows found under the "Student ID" header.');
@@ -127,7 +157,7 @@ function parseMarksSheet(input) {
   const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
   if (dup.length) warnings.push(`Duplicate student IDs in the sheet: ${[...new Set(dup)].length}`);
 
-  return { course, columns, students, warnings, skippedRows };
+  return { course, columns, students, warnings, skippedRows, layout, questionNumbers: layout === 'questions' ? columns.map(c => c.ordinal) : [] };
 }
 
 /** Counts only — safe to show before anything is written. */
@@ -136,7 +166,8 @@ function previewMarksSheet(parsed) {
   const blanks = parsed.students.reduce((n, s) => n + s.values.filter(v => v == null).length, 0);
   return {
     course: parsed.course,
-    columns: parsed.columns.map(c => ({ key: c.col_key, max: c.max_marks, co: c.co_codes, po: c.po_codes, bloom: c.bloom || [] })),
+    layout: parsed.layout || 'cia', questionNumbers: parsed.questionNumbers || [],
+    columns: parsed.columns.map(c => ({ key: c.col_key, max: c.max_marks, co: c.co_codes, po: c.po_codes, clo: c.clo_codes || [], bloom: c.bloom || [] })),
     students: parsed.students.length, cells, blanks,
     totalMax: parsed.columns.reduce((n, c) => n + c.max_marks, 0),
     warnings: parsed.warnings, skippedRows: parsed.skippedRows.length,
@@ -155,6 +186,8 @@ function importMarksSheet(db, parsed, { courseCode } = {}) {
   const code = raw.replace(/[\s-]+/g, '').toUpperCase();
   if (!/^[A-Z]{2,}\d+[A-Z]?$/.test(code)) throw new Error(`"${raw.slice(0, 30)}" does not look like a course code (e.g. ICE415).`);
   if (!studentCrypto.isReady()) throw new Error('Student data key is not loaded — marks cannot be imported.');
+  const noMax = parsed.columns.filter(c => !(c.max_marks > 0)).map(c => c.col_key.toUpperCase());
+  if (noMax.length) throw new Error(`Max marks unknown for ${noMax.join(', ')}. Analyze the question paper in Bloom's Engine first.`);
 
   const run = db.transaction(() => {
     const norm = (v) => String(v ?? '').trim().toLowerCase();
@@ -188,6 +221,25 @@ function importMarksSheet(db, parsed, { courseCode } = {}) {
       const row = db.prepare('SELECT id FROM pos WHERE code=?').get(po);
       poIds[po] = row ? row.id : queries.savePo(db, { code: po, description: `Programme outcome ${po}`, category: 'BAETE' });
     }
+    // Per-question sheet: each question counts toward the CLO the teacher confirmed. The course's CLO map is
+    // replaced as a whole (old keys such as the seeded "q1" = quiz 1 would otherwise mix with "q1" = question 1);
+    // the threshold is kept. CO attainment then follows the course's CO→CLO links.
+    if (parsed.layout === 'questions') {
+      const key = `${code.toLowerCase()}_assessment_meta`;
+      const old = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
+      let threshold = 60;
+      try { if (old) threshold = JSON.parse(old.value).threshold || 60; } catch (_) {}
+      const cloMap = {};
+      for (const c of parsed.columns) for (const clo of c.clo_codes || []) (cloMap[clo] = cloMap[clo] || {})[c.col_key] = 1;
+      db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify({ threshold, clo_map: cloMap }));
+      for (const clo of Object.keys(cloMap)) {
+        if (!db.prepare('SELECT 1 FROM clos WHERE course_id=? AND code=?').get(courseId, clo)) {
+          const lvl = parsed.columns.find(c => (c.clo_codes || []).includes(clo))?.bloom?.[0] || null;
+          queries.saveClo(db, { courseId, code: clo, description: `${clo} (from the analysed question paper)`, bloomLevel: lvl });
+        }
+      }
+    }
+
     let linked = 0;
     for (const c of parsed.columns) for (const co of c.co_codes) for (const po of c.po_codes) {
       const has = db.prepare('SELECT 1 FROM co_po_map WHERE co_id=? AND po_id=?').get(coIds[co], poIds[po]);

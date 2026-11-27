@@ -355,7 +355,7 @@ const ShadSyncModule = (() => {
     return n;
   }
 
-  let pendingImport = null; // { data: Uint8Array, fileName, code }
+  let pendingImport = null; // { data: Uint8Array, fileName, code, analysisId, cloChoice }
 
   function closeImport() {
     document.getElementById('modal-shadsync-import')?.classList.add('hidden');
@@ -419,16 +419,21 @@ const ShadSyncModule = (() => {
         'margin-top:10px;font-size:13px'));
     }
 
-    const table = el('table', null, 'width:100%;border-collapse:collapse;margin-top:12px;font-size:13px');
-    const head = el('tr');
-    ['Column', 'Max', 'CO', 'PO'].forEach(h => head.append(el('th', h, 'text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)')));
-    table.append(head);
-    p.columns.forEach(c => {
-      const tr = el('tr');
-      [c.key, String(c.max), c.co.join(', ') || '–', c.po.join(', ') || '–'].forEach(t => tr.append(el('td', t, 'padding:3px 8px;border-bottom:1px solid var(--border-light)')));
-      table.append(tr);
-    });
-    parts.push(table);
+    let joinBlocked = false;
+    if (p.layout === 'questions' && p.join) {
+      joinBlocked = renderJoin(p.join, parts);
+    } else {
+      const table = el('table', null, 'width:100%;border-collapse:collapse;margin-top:12px;font-size:13px');
+      const head = el('tr');
+      ['Column', 'Max', 'CO', 'PO'].forEach(h => head.append(el('th', h, 'text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)')));
+      table.append(head);
+      p.columns.forEach(c => {
+        const tr = el('tr');
+        [c.key, String(c.max), c.co.join(', ') || '–', c.po.join(', ') || '–'].forEach(t => tr.append(el('td', t, 'padding:3px 8px;border-bottom:1px solid var(--border-light)')));
+        table.append(tr);
+      });
+      parts.push(table);
+    }
 
     if (p.blanks) parts.push(el('div', `${p.blanks} blank cell${p.blanks === 1 ? '' : 's'} will be kept as "not graded" (not zero).`, 'margin-top:10px;font-size:13px;color:var(--text-secondary)'));
     if (p.warnings && p.warnings.length) {
@@ -445,7 +450,75 @@ const ShadSyncModule = (() => {
     const confirm = document.getElementById('btn-ss-import-confirm');
     confirm.textContent = 'Import';
     confirm.classList.remove('hidden');
-    confirm.disabled = !code; // with no code in the sheet the teacher must type one first
+    confirm.disabled = !code || joinBlocked; // no code: the teacher types one; no paper: nothing to join yet
+  }
+
+  // Per-question sheet (hero flow): the analysed question paper gives max marks + Bloom's level; the teacher
+  // confirms the CLO each question assesses. Returns true when the import cannot go ahead yet.
+  function renderJoin(j, parts) {
+    pendingImport.analysisId = j.paper ? j.paper.id : null;
+    pendingImport.cloChoice = {};
+    if (j.analyses.length > 1) {
+      const row = el('div', null, 'margin-top:10px;font-size:13px');
+      row.append(el('label', 'Question paper: '));
+      const sel = document.createElement('select');
+      sel.id = 'ss-import-paper';
+      j.analyses.forEach(a => {
+        const o = el('option', `${a.title} (${a.item_count} items, ${String(a.created_at).slice(0, 16)})`);
+        o.value = a.id;
+        if (j.paper && a.id === j.paper.id) o.selected = true;
+        sel.append(o);
+      });
+      sel.addEventListener('change', () => rerunDryRun(Number(sel.value)));
+      row.append(sel);
+      parts.push(row);
+    }
+    if (j.paper) {
+      parts.push(el('div', `Using paper: ${j.paper.title} · ${j.paper.questions.length} questions · ${j.paper.total} marks`, 'margin-top:10px;font-size:13px;font-weight:600'));
+      const table = el('table', null, 'width:100%;border-collapse:collapse;margin-top:8px;font-size:13px');
+      const head = el('tr');
+      ['Question', 'Max', "Bloom's", 'CLO assessed'].forEach(h => head.append(el('th', h, 'text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)')));
+      table.append(head);
+      j.paper.questions.forEach(q => {
+        const tr = el('tr');
+        const qCell = el('td', 'Q' + q.num, 'padding:3px 8px;border-bottom:1px solid var(--border-light)');
+        qCell.title = q.text;
+        tr.append(qCell, el('td', q.max_marks == null ? '?' : String(q.max_marks), 'padding:3px 8px;border-bottom:1px solid var(--border-light)'),
+                  el('td', q.bloom_level || '–', 'padding:3px 8px;border-bottom:1px solid var(--border-light)'));
+        const td = el('td', null, 'padding:3px 8px;border-bottom:1px solid var(--border-light)');
+        const sel = document.createElement('select');
+        sel.className = 'ss-import-clo';
+        const codes = j.clos.length ? j.clos.map(c => c.code) : ['CLO1', 'CLO2', 'CLO3', 'CLO4', 'CLO5', 'CLO6'];
+        codes.forEach(code => {
+          const c = j.clos.find(x => x.code === code);
+          const o = el('option', c ? `${code} (${c.bloom_level || '–'})` : code);
+          o.value = code;
+          if (code === q.suggested_clo) o.selected = true;
+          sel.append(o);
+        });
+        pendingImport.cloChoice[q.num] = sel.value;
+        sel.addEventListener('change', () => { pendingImport.cloChoice[q.num] = sel.value; });
+        td.append(sel);
+        tr.append(td);
+        table.append(tr);
+      });
+      parts.push(table);
+      parts.push(el('div', "CLOs are suggested from each question's Bloom's level. Check them before importing.", 'margin-top:6px;font-size:12px;color:var(--text-secondary)'));
+      if (j.paper.unused.length) parts.push(el('div', `Not in this sheet: ${j.paper.unused.join(', ')} (ignored).`, 'margin-top:6px;font-size:12px;color:var(--text-secondary)'));
+    }
+    if (j.problems.length) {
+      const w = el('div', null, 'margin-top:10px;font-size:13px;color:var(--danger)');
+      j.problems.forEach(t => w.append(el('div', t)));
+      parts.push(w);
+    }
+    return j.problems.length > 0;
+  }
+
+  async function rerunDryRun(analysisId) {
+    if (!pendingImport) return;
+    const res = await window.api.shadsync.importMarksSheet({ data: pendingImport.data, fileName: pendingImport.fileName, dryRun: true, analysisId });
+    if (!res.ok) return showImportMessage(res.error || 'Could not read that sheet.', true);
+    renderImportPreview(res.preview);
   }
 
   async function confirmImport() {
@@ -456,7 +529,8 @@ const ShadSyncModule = (() => {
     if (!courseCode) return;
     confirm.disabled = true;
     confirm.textContent = 'Importing…';
-    const res = await window.api.shadsync.importMarksSheet({ data: pendingImport.data, fileName: pendingImport.fileName, courseCode });
+    const res = await window.api.shadsync.importMarksSheet({ data: pendingImport.data, fileName: pendingImport.fileName, courseCode,
+      analysisId: pendingImport.analysisId || undefined, cloChoice: pendingImport.cloChoice || undefined });
     confirm.textContent = 'Import';
     if (!res.ok) return showImportMessage(res.error || 'The import failed. Nothing was changed.', true);
     const r = res.result;

@@ -871,17 +871,23 @@ function setupIpcHandlers() {
   });
 
   // Marks sheet (.xls/.xlsx) -> ShadSync. dryRun:true only parses and returns counts (no names/IDs, nothing written).
-  ipcMain.handle('shadsync:import-marks-sheet', (_, { data, fileName, courseCode, dryRun } = {}) => {
+  ipcMain.handle('shadsync:import-marks-sheet', (_, { data, fileName, courseCode, dryRun, analysisId, cloChoice } = {}) => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
     try {
       if (!data || !/\.(xls|xlsx)$/i.test(String(fileName || ''))) return { ok: false, error: 'Choose an .xls or .xlsx marks sheet.' };
       const buf = Buffer.from(data);
       if (buf.length > 20 * 1024 * 1024) return { ok: false, error: 'The file is larger than 20 MB.' };
       const importer = require('../modules/shadsync/marks-importer');
-      const parsed = importer.parseMarksSheet(buf);
+      const join = require('../modules/shadsync/paper-join');
+      let parsed = importer.parseMarksSheet(buf);
+      // a sheet that does not name its course: take it from the file name ("ICE301_Midterm_Marks.xlsx")
+      if (!parsed.course.code) parsed.course.code = join.courseCodeFromFileName(fileName);
+      const sheetCode = String(courseCode || parsed.course.code || '').trim();
       if (dryRun) {
         const preview = importer.previewMarksSheet(parsed);
-        const code = String(courseCode || parsed.course.code || '').trim();
+        // per-question sheet (hero flow): max marks + CLOs come from the analysed question paper
+        if (parsed.layout === 'questions') preview.join = join.buildJoinPreview(dbHandle, sheetCode, parsed.questionNumbers, analysisId);
+        const code = sheetCode;
         const existing = code ? resolveCourse(code) : null;
         preview.existing = existing ? {
           students: dbHandle.prepare('SELECT COUNT(*) n FROM students WHERE course_id=?').get(existing.id).n,
@@ -889,7 +895,12 @@ function setupIpcHandlers() {
         } : null;
         return { ok: true, preview };
       }
-      return { ok: true, result: importer.importMarksSheet(dbHandle, parsed, { courseCode }) };
+      if (parsed.layout === 'questions') {
+        const preview = join.buildJoinPreview(dbHandle, sheetCode, parsed.questionNumbers, analysisId);
+        if (preview.problems.length) return { ok: false, error: preview.problems[0] };
+        parsed = importer.parseMarksSheet(buf, { paper: join.paperForImport(dbHandle, sheetCode, preview.paper.id, cloChoice || {}) });
+      }
+      return { ok: true, result: importer.importMarksSheet(dbHandle, parsed, { courseCode: sheetCode }) };
     } catch (e) {
       return { ok: false, error: e.message };
     }
