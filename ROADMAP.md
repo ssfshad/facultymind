@@ -6,10 +6,19 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-11-27: the hero flow now runs end to end in the app UI** (scratch profile, local qwen2.5:3b, Desktopdemo files): paper → Bloom's 8.4 s → marks-sheet preview (paper picked, CLO suggested per question) → import 0.2 s → attainment + AI explanation 9.1 s → BAETE PDF 0.2 s (explanation included) ≈ **18 s machine time**. Commits 11ab295 (saved analyses, migration 008), d35c70f BL3, 6e569ac (per-question sheet + paper join), c6b6f90 (weak-CLO explainer), 0a4f343 BL4/BL5 (PDF text layer: 141/141 questions identical to MarkItDown, 17-20 s → ms), c94b130 LAB1 (Labs flag, default off; fresh-install default claude-login), ef2d812 (preview polish). npm test 381 / 0 fail / 14 todo.
+   - [ ] **Shad:** back up %APPDATA%acultymind (facultymind.db + -wal + -shm) before the next launch: migration 008 adds one empty table (copy run clean: 33 tables unchanged, integrity ok).
+   - [ ] **Shad:** Labs is now OFF by default on every install, including yours: Email/Vault/portals are hidden until you tick Settings > Labs.
+   - [ ] **Shad (decision):** with the local model off, the weak-CLO explanation shows the code-written version + "Turn on Local AI". Recommended: keep aggregates local-only (never to Claude login).
+   - [ ] Re-run the full UI flow with the local model ON in your real settings (only done with FM_LOCAL_AI=1 on a scratch profile).
+   - [ ] Explanation quality: the qwen2.5:3b answer passes the number check but is generic ("revise Q4 to better align"). Run model-compare explain on qwen vs gemma; consider passing question text into FACTS.
+   - [ ] Bloom's CLO Mapper labels questions "CLO-Q1" in the table header "CLO": rename to Question for papers.
+   - [ ] Remaining serial items: CSP unsafe-inline (18 inline handlers); vault-title password check (real data, needs OK); ~50 labelled DIU questions; one real teacher trial.
+
 0. **2026-11-25 (later): Shad switched the app to "Claude (my login)" (claude CLI, Pro login) and turned the LOCAL MODEL OFF until he says so (`FM_LOCAL_AI=1` or choosing Local AI in Settings re-enables). Student-data tasks refuse instead of going to Claude. Re-enable local before the competition build.** 0a. **2026-11-25: default switched BACK to `qwen2.5:3b-instruct` for the 8 GB competition laptop (laptop-check: same ~11 s warm, 3.1 GB free vs 0.9 GB with gemma; see LAPTOP-RESULTS-2026-11-25.txt). gemma4:e2b stays selectable in Settings for 16 GB machines.** Earlier: local model switched to `gemma4:e2b` (Shad, 2026-11-11; commits `be0396d`, `8032401`).** Bake-off in [eval/MODEL-COMPARISON.md](eval/MODEL-COMPARISON.md): routing 93.6%, entities 96%, explanations 8/8, ~2.5 s/call, but **~4.6 GB RAM loaded** (qwen2.5:3b ~2.1 GB, kept installed as the light fallback). Open:
    - [ ] **8 GB laptop test** of gemma4:e2b (Windows + Electron already use ~3-4 GB; may swap and break the < 60 s target). If it fails, switch back to qwen2.5:3b-instruct for the competition laptop.
    - [ ] Shad's saved `ollama_model` setting overrides the code default: he set Gemma in Settings; a fresh install must `ollama pull gemma4:e2b`.
-   - [ ] Run the hero flow live in the app on Gemma (only unit tests and eval scripts so far).
+   - [x] Run the hero flow live in the app: done 2026-11-27 on qwen2.5:3b (the default since 11-25), ≈ 18 s machine time.
    - [ ] Decision for Shad: add a small code calculator so arithmetic in chat is exact (Gemma answered 17% of 240 as 40, then corrected to 40.8). Outside the hero flow, so not started.
    - [ ] Remaining misses from the fresh-50 test: course code not extracted for schedule questions (harmless). Fixed: "mark all present" intent, reminder time ("tomorrow", "ajke 3tay"), vault password (`entity-fixups.js`).
 0b. **DASH AI handler test (later, Shad 2026-11-11).** Routing and entity extraction are measured (99.1% / ~95%), but the handlers behind the 19 intents in `module-router.js` have never been run end to end. Run ~20 commands (reminders, schedule, vault save/search, data add/edit/delete, marks/attendance entry, email) against a COPY of the demo DB, never the real one, and list which really work. Check: handlers that say "set your API key" while on Ollama, `SHADSYNC_UPDATE` routed to `handleDataAdd`, and email handlers blocked by the Gmail `invalid_grant` login error.
@@ -17,7 +26,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
    - [x] **Decision for Shad:** wire it in → yes, done 2026-11-22.
    - [x] **Decision for Shad:** uploaded papers now run the local hybrid too (`applyLocalHybrid` in `document-dropper.ingestAndMap`), done 2026-11-25. Not yet run on a real upload in the app UI.
    - [x] **Decision for Shad:** local-first, done 2026-11-25: `blooms:map-clos` drops the OpenRouter key when Ollama is up; the key is only the fallback.
-   - [ ] Then run it from the app UI on Gemma (only the engine was run live).
+   - [x] Run from the app UI: done 2026-11-27 (upload, qwen2.5:3b, 8.4 s for 5 questions).
    - [x] BL2 fixed 2026-11-22: the Ollama check flipped to "down" 2 s after a good answer (socket timeout); 6/6 live runs OK after the fix.
    - [ ] Note: 3 other Bloom's Ollama calls still use num_ctx 8192 (lesson plans `blooms-engine.js:158`, the cloud/full-AI fallback `:347`, `:521`): each switch from chat costs a ~15 s reload. Not on the hybrid path.
    - [ ] 8 GB laptop test (may scale the timings).
