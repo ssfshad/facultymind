@@ -812,7 +812,28 @@ function detectAlignmentGaps(cos, mappedWeeks) {
     const coLower = co.text.toLowerCase().trim();
     const avoidHit = NON_MEASURABLE.find(v => coLower.startsWith(v));
 
-    if (avoidHit) {
+    // Check if CO text contains domain-irrelevant keywords
+    const coText = co.text.toLowerCase();
+    const irrelevantDomains = [
+      { keywords: ['mathematical induction', 'discrete math', 'set theory', 'boolean function', 'propositional logic'],
+        label: 'Discrete Mathematics' },
+      { keywords: ['sets, functions', 'functions, and relations', 'mathematical objects'],
+        label: 'Abstract Mathematics' },
+      { keywords: ['literature review', 'research methodology', 'bibliography'],
+        label: 'Research Methods' },
+    ];
+
+    let domainMismatch = null;
+    for (const domain of irrelevantDomains) {
+      if (domain.keywords.some(kw => coText.includes(kw))) {
+        domainMismatch = domain.label;
+        break;
+      }
+    }
+
+    // A CO with the wrong content AND a vague verb is reported as the content problem (the more serious
+    // one) and the description names the verb too. It used to be reported only as NON_MEASURABLE_VERB.
+    if (avoidHit && !domainMismatch) {
       // Suggest the dominant level from the weekly content
       const levelCounts = {};
       for (const w of mappedWeeks) {
@@ -850,25 +871,6 @@ function detectAlignmentGaps(cos, mappedWeeks) {
         suggested_rewrite:   `${suggestedVerbs[0].charAt(0).toUpperCase() + suggestedVerbs[0].slice(1)} the core concepts and skills described in this outcome.`,
       });
       continue;
-    }
-
-    // Check if CO text contains domain-irrelevant keywords
-    const coText = co.text.toLowerCase();
-    const irrelevantDomains = [
-      { keywords: ['mathematical induction', 'discrete math', 'set theory', 'boolean function', 'propositional logic'],
-        label: 'Discrete Mathematics' },
-      { keywords: ['sets, functions', 'functions, and relations', 'mathematical objects'],
-        label: 'Abstract Mathematics' },
-      { keywords: ['literature review', 'research methodology', 'bibliography'],
-        label: 'Research Methods' },
-    ];
-
-    let domainMismatch = null;
-    for (const domain of irrelevantDomains) {
-      if (domain.keywords.some(kw => coText.includes(kw))) {
-        domainMismatch = domain.label;
-        break;
-      }
     }
 
     // Find which weeks are most relevant to this CO (by position heuristic)
@@ -941,7 +943,8 @@ function detectAlignmentGaps(cos, mappedWeeks) {
 
       let gapDescription = '';
       if (hasDomainMismatch) {
-        gapDescription = `CO statement references ${domainMismatch} content, but the weekly syllabus covers engineering topics (${weekTopicSummary.slice(0, 120)}).`;
+        gapDescription = `CO statement references ${domainMismatch} content, but the weekly syllabus covers engineering topics (${weekTopicSummary.slice(0, 120)}).`
+          + (avoidHit ? ` It also uses the non-measurable verb "${avoidHit}".` : '');
       } else {
         gapDescription = `CO uses "${coVerb?.verb || 'unknown'}" (${coLevel} ${BLOOMS_NAMES[coLevel] || ''}), but Weeks ${weekStart + 1}–${weekEnd + 1} content maps to ${weekDominantLevel} ${BLOOMS_NAMES[weekDominantLevel] || ''} (${weekTopicSummary.slice(0, 100)}).`;
       }
@@ -971,6 +974,11 @@ function detectAlignmentGaps(cos, mappedWeeks) {
  * Filters out generic structural keywords (intro/case study/etc.) from the
  * topic list so the suggestion sounds like a real CO, not a table of contents.
  */
+function _hasWord(text, phrase) {
+  const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^a-z0-9])' + esc + '($|[^a-z0-9])').test(text);
+}
+
 function _buildRewriteHint(coText, targetLevel, verbs, relevantWeeks) {
   // Generic structural keywords that aren't real domain topics
   const STRUCTURAL_FILLERS = new Set([
@@ -981,8 +989,9 @@ function _buildRewriteHint(coText, targetLevel, verbs, relevantWeeks) {
   const topicKeywords = relevantWeeks
     .flatMap(w => {
       const t = w.topics.toLowerCase();
+      // whole words only: "ram" used to match inside "diagram" ("…of phasor and ram and impedance")
       return Object.keys(DOMAIN_TOPIC_MATRIX).filter(k =>
-        t.includes(k) && !STRUCTURAL_FILLERS.has(k)
+        !STRUCTURAL_FILLERS.has(k) && _hasWord(t, k)
       );
     })
     .filter((v, i, arr) => arr.indexOf(v) === i)
