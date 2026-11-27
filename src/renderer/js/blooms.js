@@ -307,6 +307,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         // Use mapCLOs with buffer to extract + analyze in one shot
         const courseCode = ((document.getElementById('blooms-clo-course') || {}).value || '').trim(); // blank: main takes it from the file name
         await runCloAnalysis(null, buffer, mimeType, courseCode, file.name);
+        // the status text must not stay behind: "Analyze CLOs" would analyse it
+        if (textarea && /^Extracting text from document/.test(textarea.value)) textarea.value = '';
       } catch (e) {
         if (textarea) textarea.value = '';
         alert('Failed to process document: ' + e.message);
