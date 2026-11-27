@@ -126,6 +126,7 @@ function loadModules() {
     } catch (_) {}
   } catch (err) {
     console.error('[main] Module load error:', err.message);
+    try { appLog(`[main] Module load error: ${err.stack || err.message}`); } catch (_) {}
     // App will still open but features dependent on native modules won't work
     // until VS Build Tools are installed and `npm install` re-run
   }
@@ -328,6 +329,11 @@ async function initStudentCrypto() {
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('com.shad.facultymind');
+  // B6: offline first run — copy the bundled embedding model + OCR data into userData when missing
+  if (app.isPackaged) {
+    try { require('../utils/offline-assets').seedOfflineAssets(process.resourcesPath, app.getPath('userData')); }
+    catch (e) { appLog(`[offline-assets] ${e.message}`); }
+  }
   loadModules();
   try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${e.stack || e}`); }
   createWindow();

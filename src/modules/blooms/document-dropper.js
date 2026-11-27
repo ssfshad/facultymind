@@ -218,6 +218,20 @@ async function ingestDocument(buffer, mimeType, onProgress) {
     } catch (_) { /* fall through to MarkItDown */ }
   }
 
+  // Word file: mammoth in-process (ms) with tables kept as rows, vs ~25 s for the MarkItDown converter,
+  // which the installer does not bundle (B6, 685 MB). Same guard as the PDF text layer.
+  if (!rawText && mimeType && /word|officedocument/.test(mimeType)) {
+    try {
+      const { extractDocxText } = require('../../utils/docx-text');
+      const { splitQuestions } = require('./clo-mapper-fast');
+      const fast = await extractDocxText(buffer);
+      if (fast && fast.replace(/\s+/g, '').length >= 100 && splitQuestions(stripDocumentNoise(fast)).length >= 2) {
+        rawText = fast;
+        step('extract_done', `Read the Word document (${fast.length} characters)`);
+      }
+    } catch (_) { /* fall through to MarkItDown */ }
+  }
+
   if (!rawText) try {
     const { extractWithMarkItDown, isAvailable } = require('./markitdown-extractor');
     if (isAvailable()) {

@@ -11,13 +11,10 @@ files:
   - src/**/*
   - assets/**/*
   - package.json
-  - "!src/database/seeds/**"
-  # Exclude native module binaries from ASAR — they must be unpacked
-  # so Node can load them via the filesystem at runtime.
-  - "!node_modules/better-sqlite3/build/**"
-  - "!node_modules/keytar/build/**"
-  - "!node_modules/onnxruntime-node/bin/**"
-  - "!node_modules/onnxruntime-node/lib/binding/**"
+  # src/database/seeds/ stays in: db.js requires seeder.js, and the ICE301 demo comes from there
+  # Native module binaries are NOT excluded here: asarUnpack (below) moves them out of the archive.
+  # Excluding them dropped better-sqlite3's .node from the build entirely, so the installed app
+  # could not open its database (found 2026-11-28 when the yml became the build config).
 
 # ── ASAR unpack: native binaries that cannot live inside the archive ─────────
 # electron-builder copies these alongside the ASAR so require() can find them.
@@ -37,6 +34,11 @@ asarUnpack:
 extraResources:
   - from: "src/database/seeds/clo-seed-dataset.json"
     to:   "seeds/clo-seed-dataset.json"
+    filter:
+      - "**/*"
+  # B6: embedding model + OCR data for an offline first run (scripts/prepare-offline-assets.js)
+  - from: "vendor/offline"
+    to:   "offline"
     filter:
       - "**/*"
 
@@ -68,8 +70,6 @@ mac:
   icon: assets/icon.icns
   category: public.app-category.education
   hardenedRuntime: true
-  entitlements: assets/entitlements.mac.plist
-  entitlementsInherit: assets/entitlements.mac.plist
 
 # ── Build options ─────────────────────────────────────────────────────────────
 asar: true

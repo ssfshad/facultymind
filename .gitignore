@@ -29,3 +29,6 @@ eval/data/private/
 
 # eval caches (regenerable)
 eval/.cache/
+
+# offline assets gathered at build time (scripts/prepare-offline-assets.js)
+/vendor/

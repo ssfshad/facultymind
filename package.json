@@ -8,9 +8,9 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:mac": "electron-builder --mac",
+    "build": "node scripts/prepare-offline-assets.js && electron-builder",
+    "build:win": "node scripts/prepare-offline-assets.js && electron-builder --win",
+    "build:mac": "node scripts/prepare-offline-assets.js && electron-builder --mac",
     "test": "node tests/run.js",
     "bench": "node bench/run.js",
     "eval": "node eval/run.js"
@@ -38,35 +38,5 @@
     "electron": "32.3.3",
     "electron-builder": "^25.1.8",
     "pdfkit": "^0.18.0"
-  },
-  "build": {
-    "appId": "com.shad.facultymind",
-    "productName": "FacultyMind",
-    "asar": true,
-    "asarUnpack": [
-      "node_modules/better-sqlite3/build/Release/*.node",
-      "node_modules/keytar/build/Release/*.node",
-      "node_modules/onnxruntime-node/bin/**",
-      "node_modules/onnxruntime-node/lib/binding/**",
-      "node_modules/@xenova/transformers/dist/*.wasm",
-      "node_modules/@xenova/transformers/dist/*.js"
-    ],
-    "win": {
-      "target": "nsis",
-      "icon": "assets/icon.ico"
-    },
-    "mac": {
-      "target": "dmg",
-      "icon": "assets/icon.icns"
-    },
-    "files": [
-      "src/**/*",
-      "assets/**/*",
-      "package.json",
-      "!node_modules/better-sqlite3/build/**",
-      "!node_modules/keytar/build/**",
-      "!node_modules/onnxruntime-node/bin/**",
-      "!node_modules/onnxruntime-node/lib/binding/**"
-    ]
   }
 }
