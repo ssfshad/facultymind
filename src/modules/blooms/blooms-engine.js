@@ -235,7 +235,10 @@ function parseChunkAnswers(text, n) {
 }
 
 // ── Local hybrid helpers ──────────────────────────────────────────────────────
-const LOCAL_ROUTED = new Set(['medium', 'low', 'flag']);
+// BUG-BL9 (2026-11-28): medium answers stay with the rules. On 257 real DIU questions (Claude's key)
+// qwen2.5:3b turned 94 right medium answers into 76 (54 moves to C1), while it lifted low ones 0 → 5.
+// The earlier 95.1% eval with medium routed was scored with gemma4:e2b's answers.
+const LOCAL_ROUTED = new Set(['low', 'flag']);
 const BLOOM_NAMES = { C1: 'Remember', C2: 'Understand', C3: 'Apply', C4: 'Analyze', C5: 'Evaluate', C6: 'Create' };
 
 /** Which rule-engine confidences the local hybrid sends to the model (never high / kb-verified / rejected). */

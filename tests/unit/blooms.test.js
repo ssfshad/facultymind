@@ -207,9 +207,10 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.deepEqual(c, ['high', 'medium', 'flag', 'rejected', 'low', 'high']);
   });
 
-  test('medium, flag and low questions go to the model one per call; high and rejected do not', async () => {
+  // BUG-BL9 (2026-11-28): medium answers stay with the rules (qwen2.5:3b made them worse on real DIU papers)
+  test('flag and low questions go to the model one per call; high, medium and rejected do not', async () => {
     const { calls } = await runWith(() => lean('C4'));
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2);
     for (const c of calls) {
       assert.equal((c.user.match(/^\d+\. /gm) || []).length, 1, 'one question per call');
       assert.equal(c.opts.model, 'ollama'); assert.equal(c.opts.preferLocal, true);
@@ -217,22 +218,22 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
       assert.match(c.opts.systemPrompt, /"verb":"string"/, 'lean prompt');
     }
     const sent = calls.map(c => c.user).join('\n');
-    for (const q of ['paging', 'recursion', 'Fourier']) assert.ok(sent.includes(q), q);
-    for (const q of ['deadlock', 'electronics', '4-bit']) assert.ok(!sent.includes(q), q);
+    for (const q of ['recursion', 'Fourier']) assert.ok(sent.includes(q), q);
+    for (const q of ['deadlock', 'paging', 'electronics', '4-bit']) assert.ok(!sent.includes(q), q);
   });
 
-  test('the model answer replaces medium / low / flag levels; high and rejected are untouched', async () => {
+  test('the model answer replaces low / flag levels; high, medium and rejected are untouched', async () => {
     const { r } = await runWith(() => lean('C4', 'analyze'));
     const m = byCode(r);
     assert.equal(m['CLO-Q1'].bloom_level, 'C1'); assert.equal(m['CLO-Q1'].confidence, 'high');
     assert.equal(m['CLO-Q6'].bloom_level, 'C6');
     assert.equal(m['CLO-Q4'].confidence, 'rejected'); assert.equal(m['CLO-Q4'].bloom_level, null);
-    for (const c of ['CLO-Q2', 'CLO-Q3', 'CLO-Q5']) {
+    for (const c of ['CLO-Q3', 'CLO-Q5']) {
       assert.equal(m[c].bloom_level, 'C4', c); assert.equal(m[c].confidence, 'medium', c); assert.equal(m[c]._engine, 'ai-hybrid', c);
     }
-    assert.equal(m['CLO-Q2']._rules_level, 'C2');
+    assert.equal(m['CLO-Q2'].bloom_level, 'C2'); assert.notEqual(m['CLO-Q2']._engine, 'ai-hybrid');
     assert.equal(r._engine, 'deterministic+local-hybrid');
-    assert.equal(r.level_distribution.C4, 3);
+    assert.equal(r.level_distribution.C4, 2);
   });
 
   test('a flag question keeps its non-measurable-verb warning after the model gives a level', async () => {
@@ -257,10 +258,10 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
   });
 
   test('BUG-BL1: near-JSON with one level is recovered; two levels for one question are dropped', async () => {
-    const { r } = await runWith((u) => has(u, 'paging') ? '{"clo_mappings":[{"clo_code":"1","bloom_level":"C4","verb":"x"}'
+    const { r } = await runWith((u) => has(u, 'recursion') ? '{"clo_mappings":[{"clo_code":"1","bloom_level":"C4","verb":"x"}'
       : has(u, 'Fourier') ? '{"clo_mappings":[{"bloom_level":"C1"},{"bloom_level":"C5"}' : lean('C2'));
     const m = byCode(r);
-    assert.equal(m['CLO-Q2'].bloom_level, 'C4');
+    assert.equal(m['CLO-Q3'].bloom_level, 'C4');
     assert.equal(m['CLO-Q5'].bloom_level, null); assert.equal(m['CLO-Q5'].confidence, 'low');
   });
 
@@ -288,21 +289,22 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     finally { mr.send = saved.send; mr.isOllamaAvailable = saved.avail; mr.getActiveModel = saved.active; }
   }
 
-  test('upload path: applyLocalHybrid sends only medium/low/flag questions to the local model', async () => {
+  test('upload path: applyLocalHybrid sends only low/flag questions to the local model', async () => {
     const { r, calls } = await hybridOn(() => lean('C4'));
-    assert.equal(calls.length, 3);
-    assert.equal(byCode(r)['CLO-Q2'].bloom_level, 'C4');
+    assert.equal(calls.length, 2);
+    assert.equal(byCode(r)['CLO-Q2'].bloom_level, 'C2');
+    assert.equal(byCode(r)['CLO-Q5'].bloom_level, 'C4');
     assert.equal(byCode(r)['CLO-Q1'].bloom_level, 'C1');
     assert.equal(r._engine, 'deterministic+local-hybrid');
   });
 
-  test('Claude login active + local model off: medium/low questions go to Claude (model claude-login), one per call', async () => {
+  test('Claude login active + local model off: low/flag questions go to Claude (model claude-login), one per call', async () => {
     const up = await hybridOn(() => lean('C4'), false, 'claude-login');
-    assert.equal(up.calls.length, 3);
+    assert.equal(up.calls.length, 2);
     assert.equal(up.calls.opts.model, 'claude-login');
     assert.equal(up.r._model_used, 'claude-login');
     const pasted = await runWith(() => lean('C4'), { ollamaUp: false, activeModel: 'claude-login' });
-    assert.equal(pasted.calls.length, 3);
+    assert.equal(pasted.calls.length, 2);
     assert.equal(pasted.calls[0].opts.model, 'claude-login');
   });
 

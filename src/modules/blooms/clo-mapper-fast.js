@@ -639,6 +639,35 @@ const CONTEXT_OVERRIDES = [
     test:  (t) => /\bdraw\b.{0,40}\b(timing\s+diagram|waveforms?|state\s+(?:diagram|table)|truth\s+table|k-?map|karnaugh|circuit\s+(?:for|that|to)|logic\s+circuit|flowchart\s+(?:for|to)|graph\s+of)\b/i.test(t),
     level: 'C3',
   },
+  // ── BUG-BL9 (2026-11-28): measured on 257 real DIU questions. Each rule below fixes a case
+  // where an independent answer key AND the level printed on the teacher's paper agree
+  // against the verb's default level.
+  {
+    verb:  'evaluate',
+    // "Evaluate the value of …", "Evaluate the integral", "Evaluate S-Norm between the sets",
+    // "Evaluate one of De Morgan's laws on the sets E, F and N": a calculation, C3 Apply.
+    test:  (t) => /\bevaluate\s+(?:the\s+)?(?:value|integral|expression|function|limit|derivative|determinant|[st]-?norm|one\s+of)\b|\bsignificant\s+(?:digits|figures)\b/i.test(t),
+    level: 'C3',
+  },
+  {
+    verb:  'explain',
+    // "Explain how a CMOS NAND gate works for input A=0 and B=1": tracing given values, C3.
+    test:  (t) => /\bfor\s+(?:the\s+)?inputs?\s+[A-Za-z]\s*=\s*\d/i.test(t),
+    level: 'C3',
+  },
+  {
+    verb:  'interpret',
+    // "Interpret the given equations to find V1 and V2", "Interpret the ASK … waveform for a
+    // message signal of 1001…": applying a method to given data, C3.
+    test:  (t) => /\binterpret\b.{0,80}\b(?:to\s+(?:find|calculate|determine|obtain)|for\s+(?:a|the)\s+(?:message|input|given)\b)/i.test(t),
+    level: 'C3',
+  },
+  {
+    verb:  'select',
+    // "If 4 students are selected randomly, find the probability that …": a probability calculation.
+    test:  (t) => /\b(?:find|calculate|determine)\s+the\s+probabilit/i.test(t),
+    level: 'C3',
+  },
   {
     verb:  'determine',
     // "Determine whether X is secure / suitable / adequate" — a judgement = C5
