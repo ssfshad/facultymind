@@ -196,6 +196,17 @@ function createWindow() {
     mainWindow.show();
     appLog('[WINDOW] shown (ready-to-show)');
 
+    // Pre-warm the local model in the background, whether or not Labs is on: the first
+    // hero-flow run otherwise pays the whole model load (57 s on the 8 GB laptop).
+    // Fire-and-forget; keep_alive (see sendOllama) keeps it resident between uses.
+    (async () => {
+      try {
+        if (!aiRouter || !(await aiRouter.isOllamaAvailable())) return;
+        console.log(`[main] Pre-warming Ollama model: ${aiRouter.getOllamaModel()}`);
+        aiRouter.send('hi', {}, { model: 'ollama', systemPrompt: 'You are a helpful assistant.', maxTokens: 5 }).catch(() => {});
+      } catch (_) {}
+    })();
+
     // ── Cortex startup sequence (Labs) ───────────────────────────────────────
     if (labsEnabled()) try {
       const activityLogger = require('../modules/cortex/activity-logger');
@@ -221,21 +232,6 @@ function createWindow() {
         const result = await triggerGreeting(dbHandle, aiRouter, activeKeystore);
         if (result && result.text && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('ai:proactive', { text: result.text, buttons: result.buttons || [] });
-        }
-      }
-
-      // 4. Pre-warm Ollama model if available (loads 14b into RAM before first real request)
-      if (aiRouter) {
-        const ollamaAvailable = await aiRouter.isOllamaAvailable();
-        if (ollamaAvailable) {
-          const ollamaModel = aiRouter.getOllamaModel();
-          console.log(`[main] Pre-warming Ollama model: ${ollamaModel}`);
-          // Fire-and-forget — don't await, just kick off the load
-          aiRouter.send('hi', {}, {
-            model: 'ollama',
-            systemPrompt: 'You are a helpful assistant.',
-            maxTokens: 5,
-          }).catch(() => {}); // ignore errors — this is just a warm-up
         }
       }
 

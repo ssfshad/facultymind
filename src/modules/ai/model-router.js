@@ -440,6 +440,7 @@ async function sendOllama(userMessage, context, options) {
     messages,
     stream: false,
     think: enableThinking,   // root-level — NOT inside options{}
+    keep_alive: options.keepAlive || '30m',  // Ollama default is 5 min: an idle pause meant a ~1 min cold reload
     // jsonObject: the caller expects ONE JSON object -> Ollama constrains decoding so the reply is always valid JSON
     // (small models otherwise slip a stray bracket). Opt-in: some callers expect a JSON array, which this mode rejects.
     // jsonSchema: a JSON schema the reply must follow exactly (fixed fields, allowed values, array sizes): stronger than 'json'
