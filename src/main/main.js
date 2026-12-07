@@ -339,7 +339,8 @@ app.whenReady().then(async () => {
   
   const { startEmailMonitor } = require('../modules/email/notifications');
   const activeKeystore = keychain || portableConfig;
-  if (activeKeystore && aiRouter && labsEnabled()) startEmailMonitor(activeKeystore, aiRouter);
+  // Shad, 2026-12-07: email is a core feature again; the monitor only polls when Gmail is connected.
+  if (activeKeystore && aiRouter) startEmailMonitor(activeKeystore, aiRouter, { assistantOn: labsEnabled });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -795,26 +796,57 @@ function setupIpcHandlers() {
   ipcMain.handle('email:fetch', async () => {
     try {
       const emailBackend = require('../modules/email/email-backend');
-      const { classifyBatch } = require('../modules/email/email-classifier');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error("No keystore available.");
-      
-      let emails = await emailBackend.fetchEmails(activeKeystore);
-      
-      // Perform AI categorization on the fetched batch
-      if (aiRouter && emails.length > 0) {
-        const activeModel = aiRouter.getActiveModel();
-        const { getApiKey, isUsable } = require('../modules/ai/api-key');
-        const apiKey = await getApiKey(activeKeystore, activeModel);
-        if (isUsable(activeModel, apiKey)) {
-           emails = await classifyBatch(aiRouter, emails, apiKey, activeModel);
-        }
-      }
-      
+
+      const notif = require('../modules/email/notifications');
+      notif.setContext(activeKeystore, aiRouter);
+      // BUG-EM2: list at once (instant + cached categories); AI categories are pushed later
+      const emails = notif.applyCategories(await emailBackend.fetchEmails(activeKeystore));
+      notif.rememberInbox(emails);
+      notif.classifyInBackground(emails);
       return { ok: true, data: emails };
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  });
+
+  // BUG-EM1: open one email in full (text, HTML, attachment list)
+  ipcMain.handle('email:get', async (_, id) => {
+    try {
+      if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(id)) throw new Error('Bad message id');
+      const activeKeystore = keychain || portableConfig;
+      if (!activeKeystore) throw new Error('No keystore available.');
+      const data = await require('../modules/email/email-backend').getEmail(activeKeystore, id);
+      return { ok: true, data };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // Attachments: 'open' writes to a private temp folder and opens with the default app;
+  // 'save' asks where to save. Programs and scripts from email are never opened directly.
+  ipcMain.handle('email:attachment', async (_, { messageId, attachmentId, partId, filename, action }) => {
+    try {
+      const path = require('path');
+      const { shell, dialog } = require('electron');
+      if (typeof messageId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(messageId)) throw new Error('Bad message id');
+      const safeName = (path.basename(String(filename || 'attachment')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150)) || 'attachment';
+      const risky = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|psm1|hta|lnk|jar|reg|cpl|dll|appx|msix|iso|img|vhd|docm|xlsm|pptm|xlam|dotm|one|chm)$/i.test(safeName);
+      const activeKeystore = keychain || portableConfig;
+      const buf = await require('../modules/email/email-backend').getAttachment(activeKeystore, messageId, attachmentId, partId);
+      if (action === 'save' || risky) {
+        const r = await dialog.showSaveDialog(mainWindow, { defaultPath: path.join(app.getPath('downloads'), safeName) });
+        if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+        fs.writeFileSync(r.filePath, buf);
+        return { ok: true, path: r.filePath, savedOnly: risky && action !== 'save' };
+      }
+      const dir = path.join(app.getPath('temp'), 'facultymind-attachments', messageId);
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, safeName);
+      fs.writeFileSync(file, buf);
+      const err = await shell.openPath(file);
+      if (err) return { ok: false, error: err, path: file };
+      return { ok: true, path: file };
+    } catch (e) { return { ok: false, error: e.message }; }
   });
 
   ipcMain.handle('email:signout', async () => {

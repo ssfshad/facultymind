@@ -287,12 +287,11 @@ function initPinLock(onSuccess) {
 
 // ─── Main App ─────────────────────────────────────────────────────────────────
 
-// Labs modules (secondary; hidden unless Labs is on in Settings)
-const LABS_VIEWS = ['email', 'vault', 'portal', 'diu-portal'];
+// Shad, 2026-12-07: Email, Vault and both portals are core features again and always shown.
+// The Settings switch now only controls the background assistant (Cortex check-ins).
 async function applyLabs() {
   let enabled = false, forced = false;
   try { ({ enabled, forced } = await window.api.labs.get()); } catch (_) {}
-  LABS_VIEWS.forEach(v => document.querySelectorAll(`.nav-item[data-view="${v}"]`).forEach(li => li.classList.toggle('hidden', !enabled)));
   const t = document.getElementById('labs-toggle');
   if (t) { t.checked = enabled; t.disabled = forced; }
   return enabled;
@@ -307,8 +306,8 @@ function initLabsToggle() {
     await applyLabs();
     const s = document.getElementById('labs-status');
     if (s) s.textContent = t.checked
-      ? 'On: Labs modules are shown. Restart FacultyMind to start email checking and the background assistant.'
-      : 'Off: FacultyMind shows only the accreditation tools. Restart to stop background work that is already running.';
+      ? 'On: the background assistant sends check-ins and daily summaries. Restart FacultyMind to start it.'
+      : 'Off: no background assistant. Restart FacultyMind to stop one that is already running.';
   });
 }
 

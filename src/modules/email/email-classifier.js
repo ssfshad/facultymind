@@ -80,7 +80,7 @@ async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
       if (!Array.isArray(parsed)) parsed = [];
     } catch (err) {
       console.error('[EmailClassifier] Parse error:', err.message, '| Raw:', response.text.slice(0, 200));
-      return emails.map(e => ({ ...e, ai_category: 'Unread', ai_priority: 'NORMAL', ai_summary: e.snippet || '' }));
+      return emails;   // BUG-EM2: unparsed → keep the instant category, try again next sync
     }
 
     return emails.map(e => {
@@ -95,7 +95,7 @@ async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
 
   } catch (err) {
     console.error('[EmailClassifier] Router error:', err.message);
-    return emails.map(e => ({ ...e, ai_category: 'Personal', ai_priority: 'NORMAL', ai_summary: e.snippet || '' }));
+    return emails;     // no AI (e.g. local model down) → keep the instant category
   }
 }
 

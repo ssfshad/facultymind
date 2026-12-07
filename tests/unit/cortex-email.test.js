@@ -131,7 +131,8 @@ describe('email monitor', () => {
     const ai = h.fakeAiRouter({ active: 'ollama', reply: JSON.stringify([{ id: 'x1', category: 'Work', priority: 'HIGH', summary: 's' }]) });
     n.setConnected({ getKey: async (s) => (s === 'gmail_refresh' ? 'tok' : null) }, ai);
     await new Promise(r => setTimeout(r, 100));
-    const update = h.sentToRenderer.find(m => m.channel === 'email:inbox-update');
+    // BUG-EM2: the list is pushed at once, the AI categories follow in a second push
+    const update = h.sentToRenderer.filter(m => m.channel === 'email:inbox-update').at(-1);
     assert.equal(update.payload.emails[0].ai_category, 'Work');
   });
 

@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld('api', {
     profile:         () => ipcRenderer.invoke('email:profile'),
     refresh:         () => ipcRenderer.invoke('email:refresh'),
     signout:         () => ipcRenderer.invoke('email:signout'),
+    get:             (id) => ipcRenderer.invoke('email:get', id),
+    attachment:      (opts) => ipcRenderer.invoke('email:attachment', opts),
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),
   },

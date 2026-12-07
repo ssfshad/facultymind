@@ -25,27 +25,68 @@ function pushToRenderer(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-// ── Full fetch + classify + push ─────────────────────────────────────────────
+// ── Categories: instant rules first, AI in the background, cached per message ──
+// BUG-EM2: the inbox is shown at once; AI categories arrive later and are never
+// computed twice for the same message.
+const _classified = new Map(); // message id -> { ai_category, ai_priority, ai_summary }
+let _classifying = null;
+
+function quickCategory(e) {
+  const t = `${e.subject} ${e.snippet} ${e.from_email}`.toLowerCase();
+  if (/\b(otp|verification code|one[- ]time|security code|login code|2-step|two-factor)\b/.test(t)) return 'OTP';
+  if (/\b(bkash|nagad|rocket|transaction|invoice|receipt|payment|debited|credited|bill|subscription)\b/.test(t)) return 'Payments';
+  if (/(@s\.diu\.edu\.bd|@std\.diu\.edu\.bd)/.test(t)) return 'Students';
+  if (/@daffodilvarsity\.edu\.bd/.test(t)) return 'Work';   // staff domain; @diu.edu.bd is shared with students → AI decides
+  if (/\b(unsubscribe|newsletter|% off|discount|sale|offer|deal|webinar|promo)\b/.test(t) || (e.labels || []).includes('CATEGORY_PROMOTIONS')) return 'Advertisement';
+  return null;
+}
+
+function applyCategories(emails) {
+  return emails.map(e => {
+    const c = _classified.get(e.id);
+    if (c) return { ...e, ...c };
+    const q = quickCategory(e);
+    return q ? { ...e, ai_category: q, ai_priority: 'NORMAL', ai_summary: '' } : e;
+  });
+}
+
+// Classify the messages not seen before, then push the updated inbox.
+function classifyInBackground(emails) {
+  if (!_aiRouter || !_keychain || _classifying) return;
+  const todo = emails.filter(e => !_classified.has(e.id));
+  if (!todo.length) return;
+  _classifying = (async () => {
+    try {
+      const activeModel = _aiRouter.getActiveModel();
+      const { getApiKey, isUsable } = require('../ai/api-key');
+      const apiKey = await getApiKey(_keychain, activeModel);
+      if (!isUsable(activeModel, apiKey)) return;
+      const { classifyBatch } = require('./email-classifier');
+      const done = await classifyBatch(_aiRouter, todo, apiKey, activeModel);
+      for (const e of done) {
+        if (e.ai_category) _classified.set(e.id, { ai_category: e.ai_category, ai_priority: e.ai_priority, ai_summary: e.ai_summary });
+      }
+      _cachedEmails = applyCategories(_cachedEmails.length ? _cachedEmails : emails);
+      pushToRenderer('email:inbox-update', { emails: _cachedEmails });
+    } catch (err) {
+      console.error('[Email] background categorising failed:', err.message);
+    } finally { _classifying = null; }
+  })();
+}
+
+// ── Full fetch + push (categories follow in the background) ─────────────────
 
 async function syncEmails() {
   if (!_keychain || !_isConnected) return;
   try {
     let emails = await fetchEmails(_keychain);
     if (!emails || emails.length === 0) return;
-
-    if (_aiRouter) {
-      const activeModel = _aiRouter.getActiveModel();
-      const { getApiKey, isUsable } = require('../ai/api-key');
-      const apiKey = await getApiKey(_keychain, activeModel);
-      if (isUsable(activeModel, apiKey)) {
-        const { classifyBatch } = require('./email-classifier');
-        emails = await classifyBatch(_aiRouter, emails, apiKey, activeModel);
-      }
-    }
+    emails = applyCategories(emails);
 
     // Push full inbox to renderer (handles both initial load and refresh)
     _cachedEmails = emails;
     pushToRenderer('email:inbox-update', { emails });
+    classifyInBackground(emails);
 
     // Detect genuinely new emails (arrived since last poll)
     if (latestSeenId) {
@@ -59,8 +100,9 @@ async function syncEmails() {
         pushToRenderer('email:new-count', { count: newEmails.filter(e => !['Advertisement','OTP'].includes(e.ai_category)).length });
 
         for (const mail of newEmails) {
-          // Let the proactive AI announce each email in chat
+          // Let the proactive AI announce each email in chat (background assistant only)
           try {
+            if (!_assistantOn()) throw new Error('assistant off');
             const alert = await triggerEmailAlert(null, _aiRouter, _keychain, mail);
             if (alert && alert.text) {
               pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons || [] });
@@ -92,9 +134,12 @@ async function syncEmails() {
 
 // ── Start the monitor ─────────────────────────────────────────────────────────
 
-function startEmailMonitor(keychain, aiRouter) {
+let _assistantOn = () => false;
+
+function startEmailMonitor(keychain, aiRouter, opts = {}) {
   _keychain  = keychain;
   _aiRouter  = aiRouter;
+  if (typeof opts.assistantOn === 'function') _assistantOn = opts.assistantOn;
 
   if (pollTimer) clearInterval(pollTimer);
   if (eodTimer)  clearInterval(eodTimer);
@@ -136,4 +181,11 @@ function setConnected(keychain, aiRouter) {
   }
 }
 
-module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails };
+// Called by the email:fetch IPC so the renderer gets the list without waiting for the AI.
+function setContext(keychain, aiRouter) {
+  if (keychain) _keychain = keychain;
+  if (aiRouter) _aiRouter = aiRouter;
+}
+function rememberInbox(emails) { _cachedEmails = emails; }
+
+module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory };

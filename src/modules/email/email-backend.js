@@ -166,106 +166,163 @@ async function fetchProfile(keychain) {
 }
 
 /**
- * Fetch the last 50 emails from the inbox.
+ * Fetch the inbox list (latest 20). BUG-EM2: headers + snippet only (format=metadata),
+ * which is much lighter than format=full; the whole message is loaded on click (getEmail).
  */
-async function fetchEmails(keychain) {
+async function fetchEmails(keychain, max = 20) {
   const auth = await getAuthClient(keychain);
   if (!auth) throw new Error("Gmail not connected");
 
   const gmail = google.gmail({ version: 'v1', auth });
-
-  const res = await gmail.users.messages.list({
-    userId: 'me',
-    maxResults: 20,
-    q: 'in:inbox'
-  });
-
+  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q: 'in:inbox' });
   const messages = res.data.messages || [];
 
-  // Fetch all messages in parallel (batches of 10 to avoid rate limits)
   async function fetchOne(msg) {
     try {
       const detail = await gmail.users.messages.get({
-        userId: 'me',
-        id: msg.id,
-        format: 'full',
+        userId: 'me', id: msg.id, format: 'metadata',
+        metadataHeaders: ['From', 'Subject', 'Date'],
       });
-
       const headers = detail.data.payload?.headers || [];
-      const fromHeader = headers.find(h => h.name === 'From')?.value    || '';
-      const subject    = headers.find(h => h.name === 'Subject')?.value || '(no subject)';
-      const date       = headers.find(h => h.name === 'Date')?.value    || '';
-
-      let fromName  = fromHeader;
-      let fromEmail = fromHeader;
-      const emailMatch = fromHeader.match(/<([^>]+)>/);
-      if (emailMatch) {
-        fromEmail = emailMatch[1];
-        fromName  = fromHeader.replace(/<[^>]+>/, '').trim().replace(/^"|"$/g, '');
-      }
-      if (!fromName) fromName = fromEmail;
-
-      let receivedAt = null;
-      try { receivedAt = date ? new Date(date).toISOString() : null; } catch (_) {}
-
+      const from = parseFrom(header(headers, 'From'));
       return {
         id:          msg.id,
-        snippet:     detail.data.snippet || '',
-        subject,
-        body:        extractBody(detail.data.payload),
-        from_name:   fromName  || 'Unknown',
-        from_email:  fromEmail || '',
-        received_at: receivedAt,
+        threadId:    detail.data.threadId,
+        snippet:     decodeEntities(detail.data.snippet || ''),
+        subject:     header(headers, 'Subject') || '(no subject)',
+        body:        '',
+        from_name:   from.name || 'Unknown',
+        from_email:  from.email,
+        received_at: toIso(header(headers, 'Date'), detail.data.internalDate),
         labels:      detail.data.labelIds || [],
+        unread:      (detail.data.labelIds || []).includes('UNREAD'),
+        has_attachment: false,
       };
     } catch (_) {
       return null; // skip malformed
     }
   }
 
-  // Run in 2 batches of 10 concurrently
-  const BATCH = 10;
-  const fullEmails = [];
-  for (let i = 0; i < messages.length; i += BATCH) {
-    const batch = messages.slice(i, i + BATCH);
-    const results = await Promise.all(batch.map(fetchOne));
-    results.forEach(r => { if (r) fullEmails.push(r); });
-  }
-
-  return fullEmails;
+  const results = await Promise.all(messages.map(fetchOne));
+  return results.filter(Boolean);
 }
 
 /**
- * Recursively extract plain text body from Gmail MIME payload.
- * Returns up to 800 chars — enough for classification, not wasteful.
+ * BUG-EM1: one whole message: text, HTML (inline cid: images turned into data: URLs),
+ * and the attachment list. Content is untrusted; the renderer shows HTML in a sandboxed frame.
+ */
+async function getEmail(keychain, id) {
+  const auth = await getAuthClient(keychain);
+  if (!auth) throw new Error('Gmail not connected');
+  const gmail = google.gmail({ version: 'v1', auth });
+  const { data } = await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
+
+  const headers = data.payload?.headers || [];
+  const parts = flattenParts(data.payload);
+  const texts = [], htmls = [], attachments = [], inline = [];
+  for (const p of parts) {
+    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
+    const cid = (header(p.headers || [], 'Content-ID') || '').replace(/[<>]/g, '');
+    const isFile = !!p.filename || disp.startsWith('attachment');
+    if (!isFile && p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
+    else if (!isFile && p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
+    else if (p.body?.attachmentId || p.body?.data) {
+      const item = {
+        attachmentId: p.body.attachmentId || null,
+        partId:       p.partId,
+        filename:     p.filename || (cid ? cid : 'attachment'),
+        mimeType:     p.mimeType || 'application/octet-stream',
+        size:         p.body.size || 0,
+      };
+      if (cid && item.mimeType.startsWith('image/') && !disp.startsWith('attachment')) inline.push({ cid, part: p, item });
+      else attachments.push(item);
+    }
+  }
+
+  let html = htmls.join('\n');
+  // Inline images referenced as cid: in the HTML (logos, signatures, pasted screenshots)
+  if (html && inline.length) {
+    await Promise.all(inline.map(async ({ cid, part, item }) => {
+      if (!html.includes('cid:' + cid)) { attachments.push(item); return; }
+      try {
+        let raw = part.body.data;
+        if (!raw && part.body.attachmentId && (part.body.size || 0) < 3 * 1024 * 1024) {
+          const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: part.body.attachmentId });
+          raw = r.data.data;
+        }
+        if (raw) html = html.split('cid:' + cid).join(`data:${item.mimeType};base64,${toStdB64(raw)}`);
+      } catch (_) { attachments.push(item); }
+    }));
+  } else {
+    inline.forEach(x => attachments.push(x.item));
+  }
+
+  const from = parseFrom(header(headers, 'From'));
+  return {
+    id,
+    threadId:    data.threadId,
+    subject:     header(headers, 'Subject') || '(no subject)',
+    from_name:   from.name || from.email || 'Unknown',
+    from_email:  from.email,
+    to:          header(headers, 'To'),
+    cc:          header(headers, 'Cc'),
+    received_at: toIso(header(headers, 'Date'), data.internalDate),
+    text:        texts.join('\n\n'),
+    html,
+    snippet:     decodeEntities(data.snippet || ''),
+    attachments,
+  };
+}
+
+/** Raw bytes of one attachment (Buffer). */
+async function getAttachment(keychain, messageId, attachmentId, partId) {
+  const auth = await getAuthClient(keychain);
+  if (!auth) throw new Error('Gmail not connected');
+  const gmail = google.gmail({ version: 'v1', auth });
+  if (attachmentId) {
+    const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId, id: attachmentId });
+    return Buffer.from(toStdB64(r.data.data || ''), 'base64');
+  }
+  // Small parts carry their data inline
+  const { data } = await gmail.users.messages.get({ userId: 'me', id: messageId, format: 'full' });
+  const p = flattenParts(data.payload).find(x => x.partId === partId);
+  if (!p?.body?.data) throw new Error('Attachment not found');
+  return Buffer.from(toStdB64(p.body.data), 'base64');
+}
+
+function flattenParts(payload, out = []) {
+  if (!payload) return out;
+  if (payload.parts && payload.parts.length) payload.parts.forEach(p => flattenParts(p, out));
+  else out.push(payload);
+  return out;
+}
+function header(headers, name) {
+  const h = headers.find(x => x.name.toLowerCase() === name.toLowerCase());
+  return h ? h.value : '';
+}
+function parseFrom(fromHeader) {
+  const m = (fromHeader || '').match(/<([^>]+)>/);
+  const email = m ? m[1] : (fromHeader || '');
+  const name = m ? fromHeader.replace(/<[^>]+>/, '').trim().replace(/^"|"$/g, '') : '';
+  return { name: name || email, email };
+}
+function toIso(dateHeader, internalDate) {
+  try { if (internalDate) return new Date(Number(internalDate)).toISOString(); } catch (_) {}
+  try { return dateHeader ? new Date(dateHeader).toISOString() : null; } catch (_) { return null; }
+}
+function toStdB64(s) { return String(s).replace(/-/g, '+').replace(/_/g, '/'); }
+function b64(s) { return Buffer.from(toStdB64(s), 'base64').toString('utf-8'); }
+function decodeEntities(s) {
+  return s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+/**
+ * Plain text body from a Gmail MIME payload (kept for callers that classify by body).
  */
 function extractBody(payload) {
-  if (!payload) return '';
-
-  // Direct plain text part
-  if (payload.mimeType === 'text/plain' && payload.body?.data) {
-    const decoded = Buffer.from(payload.body.data, 'base64').toString('utf-8');
-    return decoded.replace(/\s+/g, ' ').trim().slice(0, 2000);
-  }
-
-  // Multipart — recurse into parts, prefer text/plain over text/html
-  if (payload.parts && payload.parts.length) {
-    // Try text/plain first
-    for (const part of payload.parts) {
-      if (part.mimeType === 'text/plain' && part.body?.data) {
-        const decoded = Buffer.from(part.body.data, 'base64').toString('utf-8');
-        return decoded.replace(/\s+/g, ' ').trim().slice(0, 2000);
-      }
-    }
-    // Fallback: recurse into nested multipart
-    for (const part of payload.parts) {
-      const result = extractBody(part);
-      if (result) return result;
-    }
-  }
-
-  // Last resort: use snippet only
-  return '';
+  const parts = flattenParts(payload);
+  const t = parts.find(p => p.mimeType === 'text/plain' && p.body?.data && !p.filename);
+  return t ? b64(t.body.data).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
 }
 
 /**
@@ -279,6 +336,9 @@ async function signOut(keychain) {
 module.exports = {
   authenticate,
   fetchEmails,
+  getEmail,
+  getAttachment,
+  extractBody,
   fetchProfile,
   getAuthClient,
   signOut

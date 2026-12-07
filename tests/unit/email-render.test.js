@@ -16,23 +16,37 @@ function loadEmailModule() {
     if (!elements.has(id)) elements.set(id, {
       id, innerHTML: '', textContent: '', style: {}, disabled: false,
       classList: { add() {}, remove() {}, contains: () => false },
-      addEventListener() {},
+      addEventListener(type, fn) { (this.listeners ||= {})[type] = fn; },
+      querySelector: () => null,
+      querySelectorAll: () => [],
     });
     return elements.get(id);
   };
   let pushInbox = null;
+  const opened = {};
   const window = {
-    api: { email: { onInboxUpdate: (cb) => { pushInbox = cb; }, onNewCount() {} } },
+    api: { email: {
+      onInboxUpdate: (cb) => { pushInbox = cb; }, onNewCount() {},
+      profile: async () => ({ ok: false }),
+      get: async (id) => ({ ok: true, data: opened[id] }),
+    } },
   };
   const ctx = {
     window, console, setTimeout, Date,
-    document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [] },
+    document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
     confirm: () => false,
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(h.ROOT, 'src/renderer/js/email.js'), 'utf8'), ctx);
   ctx.window.EmailModule.init();
-  return { push: (emails) => pushInbox({ emails }), list: () => el('email-inbox-list').innerHTML };
+  const list = el('email-inbox-list');
+  // Click on a row: the list's delegated click handler gets a target whose closest() is the row
+  const clickRow = async (id) => {
+    list.listeners.click({ target: { closest: () => ({ dataset: { id } }) } });
+    await new Promise(r => setTimeout(r, 20));
+  };
+  return { push: (emails) => pushInbox({ emails }), list: () => list.innerHTML, opened, clickRow,
+    body: () => el('email-reader-body').innerHTML };
 }
 
 test('BUG-S4: HTML in sender, subject, category, summary and snippet is rendered as text', () => {
@@ -47,4 +61,27 @@ test('BUG-S4: HTML in sender, subject, category, summary and snippet is rendered
   assert.match(html, /&lt;img src=x onerror=&quot;document\.title=&#39;PWNED&#39;&quot;&gt;/);
   assert.match(html, /Result notice/);
   assert.match(html, /&lt;b&gt;X&lt;\/b&gt;/);
+});
+
+test('BUG-EM1: clicking an email opens the whole message with its attachments, all escaped', async () => {
+  const m = loadEmailModule();
+  const evil = `<img src=x onerror="document.title='PWNED'">`;
+  m.push([{ id: 'abc123', from_name: 'Dean', subject: 'Notice', snippet: 's', received_at: new Date().toISOString() }]);
+  m.opened.abc123 = {
+    id: 'abc123', threadId: 't1', subject: `Exam routine ${evil}`, from_name: `Dean ${evil}`, from_email: 'dean@x.edu',
+    to: 'me@x.edu', cc: '', received_at: new Date().toISOString(),
+    text: `Line one\nSee https://diu.edu.bd/notice ${evil}`, html: '',
+    attachments: [{ attachmentId: 'a1', partId: '1', filename: `routine${evil}.pdf`, mimeType: 'application/pdf', size: 20480 }],
+  };
+  await m.clickRow('abc123');
+  const html = m.list();
+  assert.ok(!/<img/i.test(html), 'raw tags must not reach innerHTML');
+  assert.match(html, /Exam routine &lt;img/);
+  assert.match(html, /1 attachment/);
+  assert.match(html, /routine&lt;img.*\.pdf/);
+  assert.match(html, /data-att-action="open"/);
+  assert.match(html, /data-att-action="save"/);
+  assert.match(html, /20 KB/);
+  assert.match(m.body(), /<div class="email-text">Line one/);
+  assert.match(m.body(), /<a href="https:\/\/diu\.edu\.bd\/notice"/);
 });
