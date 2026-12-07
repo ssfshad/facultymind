@@ -181,14 +181,14 @@
       $('#'+key+'-state').classList.toggle('set',!!set);
     }
     $('#cli-state').textContent=status.ai.cli?'Found':'Not found';$('#cli-state').classList.toggle('set',!!status.ai.cli);
-    $('#claude-status').textContent=status.ai.cli?'Claude Code is installed. If it is signed in, it answers and points with no key.':'Not installed. Not needed if you have a Gemini, Nvidia or Anthropic key.';
+    $('#claude-status').textContent=status.ai.cli?'Claude (my login) is set up on this computer. If it is signed in, it answers and points with no key.':'Not installed. Not needed if you have a Gemini, Nvidia or Anthropic key.';
     
     // Voice commands run on the built-in rules with no key (src/reflex/rules.js), so this step is
     // never "Not set". A saved FastRoute key is named beside it; it is optional.
     const answersOk=!!(s.keys.gemini||s.keys.nvidia||s.keys.anthropic||status.ai.cli);
     $('#step-voice').textContent=status.reflex.key?'Ready · FastRoute':'Ready';$('#step-voice').classList.add('set');
     $('#fastroute-state').textContent=status.reflex.key?'Set · '+status.reflex.keySource:'Optional';
-    $('#step-answers').textContent=answersOk?'Ready'+(s.keys.gemini?' · Gemini':s.keys.anthropic?' · Anthropic':s.keys.nvidia?' · Nvidia':' · Claude Code'):'Not set';$('#step-answers').classList.toggle('set',answersOk);
+    $('#step-answers').textContent=answersOk?'Ready'+(s.keys.gemini?' · Gemini':s.keys.anthropic?' · Anthropic':s.keys.nvidia?' · Nvidia':' · Claude (my login)'):'Not set';$('#step-answers').classList.toggle('set',answersOk);
     $('#voice-status').textContent='Whisper engine: '+(status.voice.whisper?'found':'missing')+' · Speech model: '+(status.voice.model?'found':'missing');
     $('#ptt-live').textContent=chord(status.ptt.accelerator);
     $('#ptt-input').placeholder=chord(status.ptt.accelerator);
@@ -282,7 +282,7 @@
     } else if(saved==='activity') {
       // What DASH asked an AI for, newest first: when, what, how it went, how long, which AI, cost.
       const a=await api.activity();
-      $('#saved-activity').innerHTML='<p class="activity-today">'+esc(a.today.line)+'</p>'+(a.rows.length?'<div class="activity-scroll"><table class="activity-table"><thead><tr><th>When</th><th>What</th><th>Result</th><th>Took</th><th>AI</th><th>Cost</th><th>Details</th></tr></thead><tbody>'+a.rows.map(r=>'<tr class="'+(r.ok?'':'not-ok')+'"><td>'+esc(r.when)+'</td><td>'+esc(r.feature)+'</td><td>'+esc(r.outcome)+'</td><td>'+esc(r.seconds)+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.cost)+'</td><td class="activity-note">'+esc(r.note)+'</td></tr>').join('')+'</tbody></table></div><p class="muted">The last '+a.rows.length+' requests. Kept only on this computer. Cost is an estimate at API prices; Claude Code on your own plan and free Gemini keys are not charged per request.</p>':'<p class="empty">Nothing yet. Ask DASH something and it shows up here.</p>');
+      $('#saved-activity').innerHTML='<p class="activity-today">'+esc(a.today.line)+'</p>'+(a.rows.length?'<div class="activity-scroll"><table class="activity-table"><thead><tr><th>When</th><th>What</th><th>Result</th><th>Took</th><th>AI</th><th>Cost</th><th>Details</th></tr></thead><tbody>'+a.rows.map(r=>'<tr class="'+(r.ok?'':'not-ok')+'"><td>'+esc(r.when)+'</td><td>'+esc(r.feature)+'</td><td>'+esc(r.outcome)+'</td><td>'+esc(r.seconds)+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.cost)+'</td><td class="activity-note">'+esc(r.note)+'</td></tr>').join('')+'</tbody></table></div><p class="muted">The last '+a.rows.length+' requests. Kept only on this computer. Cost is an estimate at API prices; Claude (my login) on your own plan and free Gemini keys are not charged per request.</p>':'<p class="empty">Nothing yet. Ask DASH something and it shows up here.</p>');
     } else {
       const rows=await api.notes();$('#saved-notes').innerHTML=rows.length?rows.map(n=>'<p class="card glass note">'+esc(n.replace(/^- /,''))+'</p>').join(''):'<p class="empty">Say “remember that” followed by your note.</p>';
     }
@@ -318,7 +318,7 @@
   },e.submitter);};
   $$('[data-clear]').forEach(b=>b.onclick=()=>run(async()=>{await api.settingsSet({apiKeys:{[b.dataset.clear]:''}});await settings();notice(b.dataset.clear==='fastroute'?'Saved FastRoute key cleared. An environment key, if present, still takes priority.':'Saved key cleared.');},b));
   // Test buttons: one round trip per key, the result lands on that row's badge.
-  const testLabels={fastroute:'Voice',gemini:'Gemini',nvidia:'Nvidia',anthropic:'Anthropic',cli:'Claude Code'};
+  const testLabels={fastroute:'Voice',gemini:'Gemini',nvidia:'Nvidia',anthropic:'Anthropic',cli:'Claude (my login)'};
   async function testKey(which){
     const badge=$('#'+(which==='cli'?'cli-state':which+'-state'));
     // The note sits directly under the row it is about.

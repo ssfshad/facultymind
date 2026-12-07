@@ -39,4 +39,11 @@ describe('AI picker inside FacultyMind (DASH-UI8)', () => {
     assert.doesNotMatch(code, /'Claude Code'|Install Claude Code|Not downloaded|'A model on this PC'|'the local model'/);
     assert.match(code, /fm\.aiPicker|aiPicker\(/);
   });
+  test('home page and its settings never call the login "Claude Code"', () => {
+    for (const f of ['home.js', 'index.html']) {
+      const src = fs.readFileSync(path.join(HOME, f), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+      const code = src.split(/\r?\n/).filter(l => !/^\s*\/\//.test(l)).join('\n');
+      assert.doesNotMatch(code, /Claude Code/, f);
+    }
+  });
 });
