@@ -103,7 +103,7 @@ describe('email monitor', () => {
     assert.equal(inChat + asOsNotification, 1, `new email announced ${inChat} time(s) in chat and ${asOsNotification} time(s) as OS notifications`);
   });
 
-  test('BUG-E3: a second important email within 10 minutes gets no alert of any kind', { todo: 'BUG-E3 throttled alerts are dropped, not queued' }, async () => {
+  test('BUG-E3: a second important email within 10 minutes gets no alert of any kind', async () => {
     delete require.cache[require.resolve(path.join(h.ROOT, 'src/modules/ai/proactive-engine'))]; // fresh throttle state
     let inbox = [email('w1')];
     const n = loadNotificationsWith(async () => inbox);

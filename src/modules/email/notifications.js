@@ -3,9 +3,7 @@
 const { Notification, BrowserWindow } = require('electron');
 const { fetchEmails } = require('./email-backend');
 const { classifyBatch } = require('./email-classifier');
-const { triggerEmailAlert } = require('../ai/proactive-engine');
 
-let latestSeenId    = null;
 let pollTimer       = null;
 let eodTimer        = null;
 let _keychain       = null;
@@ -74,13 +72,97 @@ function classifyInBackground(emails) {
   })();
 }
 
+// ── New-email alerts (DASH-5) ────────────────────────────────────────────────
+// Written by code (instant, no model). Buttons: summarise / show whole email, and
+// open-or-vault for the first 2 attachments. Attachment index i is the index in
+// getEmail(id).attachments, the same array 'email:attachment-at' reads.
+
+let _seen   = new Set();   // message ids already known (announced or present at start)
+let _seeded = false;
+let _fullLoader = null;    // main.js getEmailCached (shared cache → same attachment order)
+
+function setFullLoader(fn) { _fullLoader = typeof fn === 'function' ? fn : null; }
+
+function isAdvert(e) {
+  const labels = e.labels || [];
+  return e.ai_category === 'Advertisement' || labels.includes('CATEGORY_PROMOTIONS') || labels.includes('CATEGORY_SOCIAL');
+}
+
+async function loadAttachments(id) {
+  try {
+    let full;
+    if (_fullLoader) full = await _fullLoader(id);
+    else {
+      const backend = require('./email-backend');
+      if (typeof backend.getEmail !== 'function') return [];
+      full = await backend.getEmail(_keychain, id);
+    }
+    return Array.isArray(full && full.attachments) ? full.attachments : [];
+  } catch (_) { return []; }
+}
+
+function shortName(f) {
+  const s = String(f || 'file');
+  return s.length > 28 ? s.slice(0, 25) + '…' : s;
+}
+
+function emailButtons(id, attachments = []) {
+  const b = [{ label: 'Summarise', action: `email:summary:${id}` },
+             { label: 'Show whole email', action: `email:full:${id}` }];
+  attachments.slice(0, 2).forEach((a, i) => {
+    b.push({ label: `Open ${shortName(a.filename)}`, action: `email:att:${id}:${i}:open` });
+    b.push({ label: `${shortName(a.filename)} → Vault`, action: `email:att:${id}:${i}:vault` });
+  });
+  return b;
+}
+
+const MAX_LISTED = 5;
+
+/** Build the chat alert for the emails of one poll (newest first). */
+function buildAlert(items) {
+  const who = m => m.from_name || m.from_email || 'Someone';
+  const clip = s => { s = String(s || '(no subject)'); return s.length > 90 ? s.slice(0, 87) + '…' : s; };
+  const attNote = n => (n ? ` 📎 ${n} attachment${n > 1 ? 's' : ''}` : '');
+  const main = items.find(x => x.mail.ai_category !== 'OTP');   // OTP: short alert, no summary
+  let text;
+  if (items.length === 1) {
+    const { mail, attachments } = items[0];
+    text = mail.ai_category === 'OTP'
+      ? `🔐 Code email from ${who(mail)}: ${clip(mail.subject)}`
+      : `📧 New email from ${who(mail)}: ${clip(mail.subject)}` + (attachments.length ? `\n${attNote(attachments.length).trim()}` : '');
+  } else {
+    const lines = items.slice(0, MAX_LISTED).map(({ mail, attachments }) =>
+      `• ${mail.ai_category === 'OTP' ? '🔐 ' : ''}${who(mail)}: ${clip(mail.subject)}${attNote(attachments.length)}`);
+    if (items.length > MAX_LISTED) lines.push(`+ ${items.length - MAX_LISTED} more in the Email screen`);
+    text = `📧 ${items.length} new emails:\n${lines.join('\n')}`;
+  }
+  return { text, buttons: main ? emailButtons(main.mail.id, main.attachments) : [] };
+}
+
+async function announceNewEmails(mails) {
+  // Attachments are looked up only for the few listed non-OTP emails
+  const items = await Promise.all(mails.map(async (mail, i) => ({
+    mail,
+    attachments: i < MAX_LISTED && mail.ai_category !== 'OTP' ? await loadAttachments(mail.id) : [],
+  })));
+  const alert = buildAlert(items);
+  pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons, source: 'email' });
+  try {
+    const first = items[0].mail;
+    new Notification(items.length === 1
+      ? { title: `📬 New email from ${first.from_name || first.from_email || 'someone'}`, body: first.subject || '' }
+      : { title: `📬 ${items.length} new emails`, body: items.slice(0, MAX_LISTED).map(x => x.mail.subject).join('\n') }).show();
+  } catch (_) {}
+}
+
 // ── Full fetch + push (categories follow in the background) ─────────────────
 
 async function syncEmails() {
   if (!_keychain || !_isConnected) return;
   try {
     let emails = await fetchEmails(_keychain);
-    if (!emails || emails.length === 0) return;
+    if (!emails) return;
+    if (emails.length === 0) { _seeded = true; return; }
     emails = applyCategories(emails);
 
     // Push full inbox to renderer (handles both initial load and refresh)
@@ -88,43 +170,21 @@ async function syncEmails() {
     pushToRenderer('email:inbox-update', { emails });
     classifyInBackground(emails);
 
-    // Detect genuinely new emails (arrived since last poll)
-    if (latestSeenId) {
-      const newEmails = [];
-      for (const e of emails) {
-        if (e.id === latestSeenId) break;
-        newEmails.push(e);
-      }
+    // DASH-5 / BUG-E3: new = not seen before. The first fetch only fills the set (the
+    // existing inbox is never announced). Ids are marked seen before any await, so an
+    // overlapping poll cannot announce the same email twice.
+    const firstSync = !_seeded;
+    const newEmails = firstSync ? [] : emails.filter(e => e && e.id && !_seen.has(e.id));
+    for (const e of emails) if (e && e.id) _seen.add(e.id);
+    _seeded = true;
+    if (_seen.size > 500) _seen = new Set(emails.map(e => e.id));
 
-      if (newEmails.length > 0) {
-        pushToRenderer('email:new-count', { count: newEmails.filter(e => !['Advertisement','OTP'].includes(e.ai_category)).length });
-
-        for (const mail of newEmails) {
-          // Let the proactive AI announce each email in chat (background assistant only)
-          try {
-            if (!_assistantOn()) throw new Error('assistant off');
-            const alert = await triggerEmailAlert(null, _aiRouter, _keychain, mail);
-            if (alert && alert.text) {
-              pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons || [] });
-            }
-          } catch (_) {
-            // Fallback: OS notification for important emails
-            if (!['Advertisement'].includes(mail.ai_category)) {
-              new Notification({
-                title: `📬 ${mail.ai_category}: ${mail.subject}`,
-                body:  `${mail.from_name}: ${mail.ai_summary || mail.snippet}`,
-              }).show();
-            }
-          }
-
-          if (!['Advertisement', 'OTP'].includes(mail.ai_category)) {
-            suppressedQueue.push(mail);
-          }
-        }
-      }
+    const announce = newEmails.filter(e => !isAdvert(e));
+    if (announce.length > 0) {
+      pushToRenderer('email:new-count', { count: announce.filter(e => e.ai_category !== 'OTP').length });
+      await announceNewEmails(announce);
+      for (const mail of announce) if (mail.ai_category !== 'OTP') suppressedQueue.push(mail);
     }
-
-    latestSeenId = emails[0]?.id || null;
   } catch (err) {
     if (!err.message.includes('not connected') && !err.message.includes('refresh_token')) {
       console.error('[Email Monitor] Polling error:', err.message);
@@ -175,6 +235,7 @@ function setConnected(keychain, aiRouter) {
   _keychain    = keychain;
   _aiRouter    = aiRouter;
   _isConnected = true;
+  _seeded      = false;   // (re)connected: the next fetch only learns the inbox
   if (!pollTimer) {
     syncEmails();
     pollTimer = setInterval(syncEmails, POLL_INTERVAL);
@@ -188,4 +249,5 @@ function setContext(keychain, aiRouter) {
 }
 function rememberInbox(emails) { _cachedEmails = emails; }
 
-module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory };
+module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
+  setFullLoader, emailButtons, buildAlert };
