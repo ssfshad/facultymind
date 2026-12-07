@@ -1,4 +1,4 @@
-[FIXED] BUG-VC2 || Fix: no OpenAI key → says so in chat; a click instead of a hold → hint; release during mic start-up no longer leaves it recording | Fixed: 2026-12-07[FIXED] BUG-SET2 || Fix: empty journal shows a message | Fixed: 2026-12-07[FIXED] BUG-SCH3 || Fix: Delete class button in the edit modal (with confirm); Save now says what is missing and checks end > start | Fixed: 2026-12-07# FacultyMind — Bug Log
+# FacultyMind — Bug Log
 # Claude Code: READ THIS AT THE START OF EVERY SESSION.
 # Fix all OPEN bugs before adding any new feature.
 # Shad: add bugs here as you find them during testing.
@@ -35,10 +35,10 @@ Priority levels:
 [FIXED] BUG-EM4 | Email | MEDIUM | Expired/revoked Gmail login (invalid_grant, seen on this PC) shows only "Connect Gmail" with no reason; a fetch error would be a raw alert | Fix: reason shown, invalid_grant → reconnect prompt | Fixed: 2026-12-07
 [FIXED] BUG-SS6 | ShadSync | MEDIUM | Manage Data: empty/unknown Course ID → raw alert "Error saving data: FOREIGN KEY constraint failed"; Course ID is free text | Fix: Course is a dropdown of existing courses; required fields checked first; main returns plain messages (no course / unknown course / unknown student; FK and UNIQUE errors translated); saveMarks reports 0 rows matched | Fixed: 2026-12-07
 [RETRACTED] BUG-SS7 | ShadSync | Create IS in the CLO Bloom list; the sweep printed only the first 5 options
-[OPEN] BUG-SET2 | Settings | LOW | AI Thought Journal → Refresh with no thoughts stays on "Loading…" forever | Found: 2026-12-07
-[OPEN] BUG-SCH3 | Schedule | MEDIUM | A class can be edited but never deleted (edit modal has only Cancel/Save) | Found: 2026-12-07
+[FIXED] BUG-SET2 | Settings | LOW | AI Thought Journal → Refresh with no thoughts stays on "Loading…" forever | Fix: empty journal shows a message | Fixed: 2026-12-07
+[FIXED] BUG-SCH3 | Schedule | MEDIUM | A class can be edited but never deleted (edit modal has only Cancel/Save) | Fix: Delete class button in the edit modal (with confirm); Save now says what is missing and checks end > start | Fixed: 2026-12-07
 [FIXED] BUG-BL11 | Blooms/AI | HIGH | Lesson Plan ignores the chosen provider: "auto-routes" to OpenRouter (all 6 free models now 404) then the local model, so Claude (my login) is never used and it is slow | Fix: when the teacher has chosen Claude (my login), OpenRouter/local auto-routing is skipped (model-router keepsAutoRouting) | Fixed: 2026-12-07
-[OPEN] BUG-VC2 | Chat | LOW | Mic button: a click does nothing (press-and-hold only, no hint); needs an OpenAI key, otherwise "Transcription failed" after recording | Found: 2026-12-07
+[FIXED] BUG-VC2 | Chat | LOW | Mic button: a click does nothing (press-and-hold only, no hint); needs an OpenAI key, otherwise "Transcription failed" after recording | Fix: no OpenAI key → says so in chat; a click instead of a hold → hint; release during mic start-up no longer leaves it recording | Fixed: 2026-12-07
 Checked OK: Schedule add/edit/lesson modals, ShadSync refresh/course switch/Manage Data types/BAETE export (0.5-1.6 s), Bloom's CLO paste on Claude 3.5 s, saved analysis Open, hero flow (Bloom's 1.0 s, import 0.26 s, explanation 17 s local, PDF 0.5 s), Change PIN modal, Add Rule (3 s), DASH chat on Claude 5.3 s. Not clicked (real keychain): Gmail sign-out, key restore/save, API keys, Google creds, portable toggle, DB import/export.
 
 [FIXED] BUG-BL2 | Blooms/AI | MEDIUM | model-router isOllamaAvailable() reported Ollama down while it was running → Bloom's hybrid (and chat routing) silently skipped Ollama for 60 s. Cause: http.get {timeout:2000}, body never drained, no settled flag → the idle socket's timeout fired 2 s AFTER the 200 answer and overwrote "up" with "down". Repro: any call > 2 s after a check (4 of 9 live runs with a slow warm-up) | Fix: settle once + res.resume(). Test: blooms › BUG-BL2 (stubbed http.get). Live: 6/6 runs hybrid, incl. a 2.2 s warm-up | Found + fixed: 2026-11-22
