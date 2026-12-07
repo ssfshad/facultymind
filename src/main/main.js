@@ -814,8 +814,9 @@ function setupIpcHandlers() {
       // Only DASH's own commands, and only when they read cleanly ("write a short note on Bloom's" stays chat).
       const ruleHit = (options?.history && options.history.length > 0)
         ? require('../modules/ai/intent-rules').classifyByRules(message) : null;
-      // DASH-UI5: a short mid-chat "find <word>" that matches a saved vault title is a vault search.
-      const titleHit = (options?.history && options.history.length > 0 && !ruleHit && dbHandle)
+      // DASH-UI5: a short "find <word>" that matches a saved vault title is a vault search
+      // (DASH2-5c: on the first message too; vaultTitleHit's own guards keep "find a good example of …" as chat).
+      const titleHit = (dbHandle && !(ruleHit || require('../modules/ai/intent-rules').classifyByRules(message)))
         ? require('../modules/ai/entity-fixups').vaultTitleHit(dbHandle, message) : null;
       const isCommand = (!!ruleHit && midChatCommand(ruleHit, message)) || !!titleHit;
       if (options?.history && options.history.length > 0 && !isCommand) {

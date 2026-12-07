@@ -285,6 +285,46 @@ describe('DASH2-5: the turn in FacultyMind window (both chats, shared history, s
   });
 });
 
+// ── DASH2-5c: how offline speech-to-text writes FacultyMind's words ──────────
+describe('DASH2-5c: spoken words fixed before routing (voice only, whole words)', () => {
+  for (const [heard, want] of [
+    ['open shad sink', 'open ShadSync'],
+    ['show me shad sync', 'show me ShadSync'],
+    ['go to chad sync', 'go to ShadSync'],
+    ['open blooms', "open Bloom's"],
+    ["open blum's engine", "open Bloom's engine"],
+    ['open blooms taxonomy', "open Bloom's taxonomy"],
+    ['export the bait report for ICE301', 'export the BAETE report for ICE301'],
+    ['bait export for ice 301', 'BAETE export for ICE301'],
+    ['export the b a e t e report', 'export the BAETE report'],
+    ['make the baity report', 'make the BAETE report'],
+    ['show the weak clos for ice three oh one', 'show the weak clos for ICE301'],
+    ['weak CLOs for ice 3 0 1', 'weak CLOs for ICE301'],
+    ['open i c e 301 attainment', 'open ICE301 attainment'],
+    ['cse four nine nine attainment', 'CSE499 attainment'],
+    ['what is the attainment of c l o two', 'what is the attainment of CLO2'],
+    ['see low 2 is weak in ICE301', 'CLO2 is weak in ICE301'],
+    ['clo three attainment for ice401', 'CLO3 attainment for ICE401'],
+    // untouched
+    ['the bait shop opens at 9', 'the bait shop opens at 9'],
+    ['buy ice cream', 'buy ice cream'],
+    ['ice 3 is cold', 'ice 3 is cold'],
+    ['see low prices on amazon', 'see low prices on amazon'],
+    ['my kitchen sink is blocked', 'my kitchen sink is blocked'],
+    ['what is recursion', 'what is recursion'],
+  ]) {
+    test(`"${heard}" -> "${want}"`, () => assert.equal(R.fixSpoken(heard), want));
+  }
+  test('voice asks are fixed before deciding; typed asks are not', async () => {
+    const x = rig();
+    await x.r.route('open shad sink', { source: 'voice' });
+    await x.r.idle();
+    assert.equal(payloadOf(x.scripts[1]).user, 'open ShadSync');
+    assert.equal(payloadOf(x.scripts[1]).result.data.view, 'shadsync');
+    assert.equal(await x.r.route('open chad sync', { source: 'typed' }), false, 'typed words are taken as written');
+  });
+});
+
 // ── main.js: ai:send kept, the router installed with the real handleAiSend ──
 describe('DASH2-5: main.js wiring', () => {
   test('ai:send still answers; the host got the router; a voice ask runs the real chat path', async () => {
@@ -307,5 +347,21 @@ describe('DASH2-5: main.js wiring', () => {
     assert.deepEqual([r.branch, r.intent], ['vault', 'VAULT_SEARCH']);
     const c = await h.invoke('ai:peek-intent', 'find cheap flights', {});
     assert.equal(c.intent, null);
+  });
+  test('DASH2-5c: ai:send, FIRST message "find <saved title word>" is a vault search with no model call', async () => {
+    await h.bootMain();
+    const db = h.src('database/db').getDb();
+    if (!db) return;
+    db.prepare("INSERT INTO vault_items (title, type) VALUES ('firstchalk list', 'note')").run();
+    const ai = h.src('modules/ai/model-router');
+    const orig = ai.classifyIntent;
+    let classified = 0;
+    ai.classifyIntent = async (...a) => { classified++; return orig(...a); };
+    try {
+      const r = await h.invoke('ai:send', { message: 'find firstchalk', context: {}, options: {} });
+      if (r.locked) return;
+      assert.equal(r.intent, 'VAULT_SEARCH', JSON.stringify(r).slice(0, 200));
+      assert.equal(classified, 0, 'no classifier / model call');
+    } finally { ai.classifyIntent = orig; }
   });
 });
