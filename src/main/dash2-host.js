@@ -472,7 +472,25 @@ function shutdown() {
 function setAppRouter(fn) { appRouter = typeof fn === 'function' ? fn : null; }
 /** A short line on DASH's overlay (for replies from FacultyMind's router). */
 function say(text, ms) { try { if (companion && companion.flash) companion.flash(String(text || ''), ms || 6000); } catch (_) { /* overlay gone */ } }
+/**
+ * DASH2-5: a FacultyMind reply said aloud in DASH's voice (the overlay's own speech: local Kokoro
+ * or the Windows voice, and only when the person has speech on). Uses companion.sayLine when the
+ * companion offers it; otherwise sends the overlay the same 'guide:say' line DASH's short replies use.
+ */
+function speak(text) {
+  const line = String(text || '').trim();
+  if (!line || !companion) return false;
+  try {
+    if (typeof companion.sayLine === 'function') { companion.sayLine(line, 'voice'); return true; }
+    const { BrowserWindow } = require('electron');
+    const w = BrowserWindow.getAllWindows().find(x => !x.isDestroyed() && x.webContents
+      && /\/companion\/renderer\/index\.html$/i.test(String(x.webContents.getURL() || '').replace(/\\/g, '/')));
+    if (!w) return false;
+    w.webContents.send('guide:say', { text: line, first: true, sessionId: null, cached: false });
+    return true;
+  } catch (_) { return false; }
+}
 
-module.exports = { start, shutdown, setAppRouter, say, DASH_DIR, isStarted: () => started && !stopped,
-  // tests only: the electron that src/dash2 files see
-  _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; } } };
+module.exports = { start, shutdown, setAppRouter, say, speak, DASH_DIR, isStarted: () => started && !stopped,
+  // tests only: the electron that src/dash2 files see; the router main.js installed
+  _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter } };

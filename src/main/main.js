@@ -785,7 +785,9 @@ function setupIpcHandlers() {
 
   // ── AI ────────────────────────────────────────────────────────────────────
 
-  ipcMain.handle('ai:send', async (_, { message, context, options }) => {
+  // DASH2-5: the body of 'ai:send', shared with DASH's voice/typed asks (dash2-app-router.js).
+  // presetIntent is main-process only (the voice router's vault title hit); the IPC never passes it.
+  async function handleAiSend({ message, context, options }, presetIntent) {
     if (!aiRouter) return { ok: false, error: 'AI router not loaded' };
     try {
       const activeModel = options?.model || aiRouter.getActiveModel();
@@ -822,7 +824,7 @@ function setupIpcHandlers() {
       }
 
       // Step 1: Classify intent (first message, or a clear command mid-conversation)
-      const intent = titleHit || await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
+      const intent = titleHit || presetIntent || await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
 
       // Step 2: Route to correct module handler
       const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() };
@@ -854,7 +856,20 @@ function setupIpcHandlers() {
       return { ok: true, text: result.text, intent: intent.intent, data: result.data || null,
         branch: require('../modules/ai/intent-branch').intentToBranch(intent.intent, message) };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
-  });
+  }
+  ipcMain.handle('ai:send', (_, payload) => handleAiSend(payload));
+
+  // DASH2-5: DASH's voice and overlay asks run FacultyMind first: screens, hero flow, vault,
+  // schedule, reminders, email. Same handlers and replies as the chat; the turn lands in both chats.
+  try {
+    const host = require('./dash2-host');
+    host.setAppRouter(require('./dash2-app-router').createAppRouter({
+      handleAiSend, isLocked, host,
+      getWindow: () => mainWindow,
+      getDb: () => dbHandle,
+      log: appLog,
+    }).route);
+  } catch (e) { appLog(`[dash2] app router: ${e.message}`); }
 
   // DASH-UI2: which brain branch a message will use: rules only, instant, never calls a model.
   // Mid-conversation, a rule hit that ai:send would not route (midChatCommand) is plain chat.

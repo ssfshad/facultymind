@@ -1,0 +1,412 @@
+'use strict';
+/**
+ * dash2-app-router.js (DASH2-5) — DASH runs FacultyMind by voice or by a line typed to the overlay.
+ *
+ * DASH's companion calls hooks.routeToApp(text, { source, heardAt }) before its own routing
+ * (dash2-host.js setAppRouter). route() answers in a few milliseconds, with no model call:
+ *   true  -> FacultyMind takes the ask: the turn runs in the background through the chat's own
+ *            handleAiSend (same handlers, same replies, same confirm buttons), lands in the main and
+ *            the floating chat as one DASH turn, the window comes to the front, and a one-line
+ *            summary is shown (and, for a spoken ask, said) on DASH's overlay.
+ *   false -> DASH's own routing: the screen, PC control, Hands, Guide, general questions.
+ *
+ * decide() is the whole judgement, rules only:
+ *   1. hero phrases (BAETE export, the last analysed question paper)
+ *   2. DASH's things: another app named (Chrome, Gmail, Word ...), DASH's own dashboard
+ *   3. "open / go to / <screen> kholo": FacultyMind's screens
+ *   4. intent-rules + entity-fixups (the chat's instant path), gated so screen talk stays DASH's
+ *   5. a saved vault title, an email summary
+ *   6. anything else that names a FacultyMind thing (CLO, course code, vault, Bloom's ...) -> FacultyMind
+ * Student data: no new model calls here. FacultyMind's handlers keep their pii-guard; nothing in
+ * this file sends text anywhere but to FacultyMind's own window and DASH's local overlay.
+ */
+
+const rules = require('../modules/ai/intent-rules');
+const fixups = require('../modules/ai/entity-fixups');
+
+// ── words ───────────────────────────────────────────────────────────────────
+
+const SCREENS = [
+  { view: 'blooms', mode: 'btn-mode-syllabus', label: 'Syllabus Doctor', re: /^(the )?syllabus( doctor| checker| analy[sz]er)?$/ },
+  { view: 'blooms', mode: 'btn-mode-clo', label: 'the CLO Mapper', re: /^(the )?(clo|question paper) (mapper|mapping|analy[sz]er)$/ },
+  { view: 'blooms', mode: 'btn-mode-kb', label: 'the Knowledge Base', re: /^(the )?(clo )?knowledge ?base$/ },
+  { view: 'blooms', mode: 'btn-mode-lesson', label: 'Lesson Plan', re: /^(the )?lesson plan(ner|s)?$/ },
+  { view: 'blooms', label: "Bloom's Engine", re: /^(the )?(bloom'?s?|blooms?)( taxonomy)?( engine)?$/ },
+  { view: 'shadsync', label: 'ShadSync OBE', re: /^(the )?(shad ?sync|shad ?sink|obe)( obe)?( engine)?$/ },
+  { view: 'schedule', label: 'Schedule', re: /^(the |my )?(schedule|timetable|time table|routine|class schedule|class routine)$/ },
+  { view: 'email', label: 'Email', re: /^(the |my )?(e-?mails?|e-?mail intel(ligence)?|inbox|mail ?box|mails?)$/ },
+  { view: 'vault', label: 'Vault', re: /^(the |my )?(local )?(vault|stash ?board)$/ },
+  { view: 'diu-portal', label: 'DIU Teachers Portal', re: /^(the )?((diu )?teachers?'? portal|diu( teachers?'?)? portal|diu|portal)$/ },
+  { view: 'portal', label: 'Quick Portal', re: /^(the )?(quick portals?|portals|blc( portal)?|e-?learning( portal)?)$/ },
+  { view: 'settings', label: 'Settings', re: /^(the |my )?(facultymind'?s? |faculty mind'?s? |app )?(settings|preferences)$/ },
+  { view: 'chat', label: 'DASH chat', re: /^(the )?(dash( ai)?( chat)?|chat|ai chat)$/ },
+];
+
+const NAV_EN = /^(?:open(?: up)?|go to|goto|go back to|take me to|switch to|navigate to|bring up|pull up|jump to|launch|show(?: me)?|display)\s+(.+?)(?:\s+(?:screen|page|tab|module|section|view|window|mode))?$/;
+const NAV_BN = /^(?:amar\s+)?(.+?)(?:\s+(?:screen|page|tab))?\s+(?:kholo|khulo|khule dao|open koro|e jao|te jao|ey jao|a jao|e niye jao|niye jao|dekhao)$/;
+
+// Another app on the PC: DASH's Hands / Guide, never FacultyMind (unless the vault is named).
+const OTHER_APP = /\b(chrome|google chrome|edge|firefox|browser|gmail|outlook|(ms |microsoft )?word (doc|document|file|app)|in word|open word|excel|powerpoint|notepad|whatsapp|telegram|messenger|facebook|youtube|google|spotify|file explorer|explorer|vs ?code|visual studio|terminal|command prompt|cmd|zoom|ms teams|microsoft teams|skype|windows|desktop|task manager|calculator|camera|photos|discord|slack)\b/;
+// The screen in front of the person: DASH can see it, FacultyMind cannot.
+const TIME_THIS = /\bthis (morning|afternoon|evening|night|week|weekend|month|semester|term|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/g;
+const DEICTIC = /\b(this|these|those|here)\b|\b(on|in) (my|the) screen\b|\b(selected|highlighted)\b|\bthat (button|window|tab|page|link|text|error|file|word|line|box|field|menu|icon)\b/;
+const PC_VERB = /^(click|double click|right click|tap|press|hit|scroll|type|select|highlight|drag|drop|close|minimi[sz]e|maximi[sz]e|copy|paste|undo|redo|zoom|resize|play|pause|mute|unmute|turn (up|down)|volume|read (this|that|the screen))\b/;
+// DASH's own window ("open the dashboard"): FacultyMind's DASH tab, opened by DASH's own handler.
+const DASH_HOME = /\b(dashboard|home (screen|window|page))\b/;
+
+const DEPT_CODE = /\b(ice|cse|eee|swe|cis|ete|mct|nfe|mat|math|phy|chem|che|eng|bba|ged|txe|law|pha|ece|cs|it|te|ce|me)[\s-]?(\d{3,4}[a-z]?)\b/i;
+// Strong FacultyMind words: the ask is FacultyMind's even when no rule matched it.
+const FM_TERM = /\b(clos?|plos?|course outcomes?|program outcomes?|co\s?\d|po\s?\d|bloom'?s?|blooms|baete|shad ?sync|obe|attainment|syllabus|question papers?|marks? sheets?|lesson plans?|lesson log|vault|reminders?|facultymind|faculty mind|teachers? portal|diu portal|blc)\b|\bmy (class|classes|lectures?|e-?mails?|inbox|marks|attendance|schedule|routine|timetable|students?|courses?|sections?)\b/;
+
+// ── the judgement ───────────────────────────────────────────────────────────
+
+/** The words with a wake word / politeness in front and punctuation at the end taken off (case kept). */
+function cleanWords(text) {
+  let s = String(text || '').trim().replace(/\s+/g, ' ');
+  for (let i = 0; i < 4; i++) {
+    const before = s;
+    s = s.replace(/^(?:hey|hi|ok|okay|so|now|and|dash|ড্যাশ)[,!.:]?\s+/i, '')
+      .replace(/^(?:please|kindly|can you|could you|would you|will you|i want to|i'd like to|i would like to|let's|lets|just)\s+/i, '');
+    if (s === before) break;
+  }
+  return s.replace(/[\s,]*(?:please|for me|now|dash)?[\s.!?]*$/i, '').trim();
+}
+
+function courseIn(t, db) {
+  const m = DEPT_CODE.exec(t);
+  if (m) return (m[1] + m[2]).toUpperCase();
+  if (db) {
+    try {
+      for (const r of db.prepare('SELECT DISTINCT code FROM courses').all()) {
+        const code = String(r.code || '').toLowerCase().replace(/\s+/g, '');
+        if (code && new RegExp('\\b' + code.replace(/^([a-z]+)(\d)/, '$1\\s?-?$2') + '\\b').test(t)) return code.toUpperCase();
+      }
+    } catch (_) { /* no courses table */ }
+  }
+  return null;
+}
+
+/** A vault item whose title holds every search word of the ask. Titles are local plain text. */
+function vaultHas(db, text) {
+  if (!db) return false;
+  const words = fixups.vaultQuery(text).toLowerCase().split(/\s+/)
+    .filter(w => w.length >= 3 && !/^(notes?|files?|links?|passwords?|documents?|docs?|pdfs?|delete|remove|erase|cancel|drop)$/.test(w));
+  if (!words.length) return false;
+  try {
+    return db.prepare('SELECT title FROM vault_items').all()
+      .some(r => { const title = String(r.title || '').toLowerCase(); return words.every(w => title.includes(w)); });
+  } catch (_) { return false; }
+}
+
+const no = (why) => ({ handled: false, why });
+
+/**
+ * Is this ask FacultyMind's? Rules only, a few milliseconds, never a model call.
+ * @returns {{handled:boolean, why:string, kind?:'nav'|'intent'|'baete'|'lastPaper', text?:string,
+ *            view?:string, mode?:string, label?:string, intent?:string, presetIntent?:object, course?:string}}
+ */
+function decide(text, { db = null } = {}) {
+  const words = cleanWords(text);
+  if (!words) return no('empty');
+  const t = words.toLowerCase();
+  const base = { handled: true, text: words };
+  const course = courseIn(t, db);
+
+  // 1. hero phrases (BAETE / OBE words win over "desktop": the PDF goes to the Desktop)
+  if ((/\bbaete\b/.test(t) && /\b(report|pdf|export|download|print)\b/.test(t) && !/^(what|why|how|explain|tell me)\b/.test(t))
+    || (/\b(export|download|print|generate|make|create|prepare)\b/.test(t) && /\b(obe|attainment|accreditation|shad ?sync)\b.*\b(report|pdf)\b/.test(t))) {
+    return { ...base, kind: 'baete', why: 'BAETE report', course };
+  }
+  if (/\b(last|latest|recent|previous|most recent)\b/.test(t) && /\b(question papers?|papers?|bloom'?s? analys[ie]s|analys[ie]s|exam paper|question set)\b/.test(t)
+    && !/\b(e-?mails?|mails?|inbox)\b/.test(t)) {
+    return { ...base, kind: 'lastPaper', why: 'last analysed paper' };
+  }
+
+  // 2. DASH's things
+  if (OTHER_APP.test(t) && !/\bvault\b/.test(t)) return no('another app');
+  if (DASH_HOME.test(t) && !/\bportal\b/.test(t)) return no("DASH's dashboard");
+
+  // 3. FacultyMind's screens
+  const nav = NAV_EN.exec(t) || NAV_BN.exec(t);
+  if (nav) {
+    const name = nav[1].replace(/^(?:the |my )?(?:facultymind'?s? |faculty mind'?s? )/, '').trim();
+    const screen = SCREENS.find(s => s.re.test(name));
+    // "show my schedule" / "schedule dekhao" read the timetable (SCHEDULE_QUERY) instead
+    const asks = /^show\b/.test(t) || /\bdekhao$/.test(t);
+    if (screen && !(asks && screen.view === 'schedule')) {
+      return { ...base, kind: 'nav', why: 'screen', view: screen.view, mode: screen.mode || null, label: screen.label };
+    }
+  }
+
+  const deictic = DEICTIC.test(t.replace(TIME_THIS, ' '));
+  const named = FM_TERM.test(t) || !!course;
+
+  // 4. the chat's rules (instant path)
+  const hit = rules.classifyByRules(words);
+  if (hit && hit.intent !== 'GENERAL_CHAT') {
+    let quick = null;
+    try { quick = fixups.quickEntities(hit.intent, words); } catch (_) { quick = null; }
+    if (deictic && !quick && !named) return no('screen words (' + hit.intent + ')');
+    const ok = (() => {
+      switch (hit.intent) {
+        case 'MEMORY_STATUS': return named;                       // "what have you learned about me" is DASH's memory
+        case 'VAULT_SAVE':    return /\b(save|store|keep|vault|rakho)\b/.test(t) && (!!quick || /\bvault\b/.test(t));
+        case 'VAULT_SEARCH':  return /\b(vault|saved|stored|save kora|rakhsilam)\b/.test(t) || vaultHas(db, words);
+        case 'VAULT_DELETE':  return /\bvault\b/.test(t) || vaultHas(db, words);
+        case 'EMAIL_DRAFT':   return !deictic;
+        case 'DATA_ADD': case 'DATA_EDIT': case 'DATA_DELETE': case 'SHADSYNC_UPDATE':
+          return !PC_VERB.test(t) || named;
+        default: return true;
+      }
+    })();
+    if (ok) return { ...base, kind: 'intent', why: 'rule', intent: hit.intent, course: hit.entities?.course_code || course };
+    return no('rule not clear enough (' + hit.intent + ')');
+  }
+  if (hit) return no('general chat');
+
+  // 5. a saved vault title ("find chalkfile"), the inbox in words the rules leave to the model
+  const title = db ? fixups.vaultTitleHit(db, words) : null;
+  if (title) return { ...base, kind: 'intent', why: 'vault title', intent: 'VAULT_SEARCH', presetIntent: title };
+  if (/\b(e-?mails?|inbox|mails?)\b/.test(t) && !deictic
+    && (/\b(summar(y|ies|ise|ize)|digest|brief me|catch me up|latest|how many|any|kotogula|koyta)\b/.test(t) || /^(check|read|show|open)\b.*\bmy\b/.test(t))) {
+    return { ...base, kind: 'intent', why: 'email', intent: 'EMAIL_FETCH',
+      presetIntent: { intent: 'EMAIL_FETCH', confidence: 1, entities: {}, raw_query: words, source: 'rule' } };
+  }
+
+  // 6. it names a FacultyMind thing -> FacultyMind (the chat classifies it), else DASH
+  if (deictic || PC_VERB.test(t)) return no('the screen');
+  if (named) return { ...base, kind: 'intent', why: 'FacultyMind words', intent: null, course };
+  return no('not a FacultyMind command');
+}
+
+// ── the reply line on the overlay ───────────────────────────────────────────
+
+function summaryLine(result) {
+  if (!result) return '';
+  const raw = result.ok === false ? String(result.error || 'DASH could not answer.') : String(result.text || '');
+  const plain = raw.replace(/\*\*|__|`/g, '').replace(/^[^\p{L}\p{N}"'(]+/u, '');
+  const first = plain.split(/\n+/).map(s => s.trim()).find(Boolean) || '';
+  if (first.length <= 160) return first;
+  const cut = first.slice(0, 160);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, 157).trimEnd() + '…';
+}
+
+// ── in FacultyMind's window (serialised with toString(); runs in the renderer's main world) ──
+/* eslint-disable no-var */
+function applyTurn(phase, p) {
+  var W = window, cs = W.chatSync, DA = W.DashActions;
+  if (!cs) return false;
+  W.__fmVoiceTurns = W.__fmVoiceTurns || {};
+  W.sharedHistory = W.sharedHistory || [];
+  var hist = W.sharedHistory;
+  if (phase === 'start') {
+    cs.appendUserMsg(p.user);
+    hist.push({ role: 'user', content: p.user });
+    var busy = null;
+    try { busy = DA && DA.startSend ? DA.startSend(p.user, hist.length > 1) : null; } catch (_) { busy = null; }
+    W.__fmVoiceTurns[p.id] = { th: cs.appendThinking(), busy: busy };
+    return true;
+  }
+  var turn = W.__fmVoiceTurns[p.id];
+  delete W.__fmVoiceTurns[p.id];
+  if (turn) cs.removeThinking(turn.th);
+  else { cs.appendUserMsg(p.user); hist.push({ role: 'user', content: p.user }); }   // the window reloaded mid-turn
+  var r = p.result || {};
+  if (r.ok === false) {
+    for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].role === 'user' && hist[i].content === p.user) { hist.splice(i, 1); break; } }
+    cs.appendAiMsg('⚠️ ' + (r.error || 'DASH could not answer.'));
+  } else {
+    hist.push({ role: 'assistant', content: r.text });
+    if (DA && DA.showResult) DA.showResult(r); else cs.appendAiMsg(r.text, (r.data && r.data.buttons) || []);
+  }
+  while (hist.length > 30) hist.shift();
+  try { if (turn && turn.busy) turn.busy.done(r.branch); } catch (_) { /* the brain screen never breaks a turn */ }
+
+  var v = p.voice || {};
+  var byId = function (id) { return document.getElementById(id); };
+  var nav = function (view) { var el = document.querySelector('.nav-item[data-view="' + view + '"]'); if (el) el.click(); };
+  var until = function (test, then, ms) {
+    var t0 = Date.now();
+    (function tick() {
+      var ok = false;
+      try { ok = test(); } catch (_) { ok = false; }
+      if (ok) { then(); return; }
+      if (Date.now() - t0 < (ms || 10000)) setTimeout(tick, 120);
+    })();
+  };
+  if (v.view && !(r.data && r.data.action === 'navigate')) nav(v.view);
+  if (v.mode) setTimeout(function () { var b = byId(v.mode); if (b) b.click(); }, 0);
+  if (v.analysisId) {
+    until(function () { return document.querySelector('.saved-analysis-open[data-id="' + v.analysisId + '"]'); },
+      function () { document.querySelector('.saved-analysis-open[data-id="' + v.analysisId + '"]').click(); });
+  }
+  if (v.shadsync) {
+    // ShadSync's own init (run by the nav click) rebuilds the course list and loads ICE301 first:
+    // a marker option shows when that rebuild is done, then the course is chosen and, for the
+    // BAETE report, the export button is pressed once the attainment has loaded.
+    var sel = byId('shadsync-course-sel');
+    if (!sel) return true;
+    var loading = function () { var l = byId('shadsync-loading'); return !!l && !l.classList.contains('hidden'); };
+    var mark = document.createElement('option');
+    mark.value = '__fm_voice'; sel.appendChild(mark);
+    nav('shadsync');
+    var marked = function () { return !!sel.querySelector('option[value="__fm_voice"]'); };
+    until(function () { return !marked() && !loading(); }, function () {
+      var want = v.course ? String(v.course).toUpperCase() : sel.value;
+      var has = [].some.call(sel.options, function (o) { return o.value === want; });
+      if (!has) return;
+      if (sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event('change')); }
+      if (!v.exportBaete) return;
+      setTimeout(function () {
+        until(function () { return !loading() && sel.value === want; }, function () {
+          var b = byId('btn-shadsync-report');
+          if (b && !b.disabled) b.click();
+        }, 30000);
+      }, 60);
+    }, 15000);
+    setTimeout(function () { if (marked()) mark.remove(); }, 15500);
+  }
+  return true;
+}
+/* eslint-enable no-var */
+
+function rendererScript(phase, payload) {
+  return '(' + applyTurn.toString() + ')(' + JSON.stringify(phase) + ',' + JSON.stringify(payload) + ')';
+}
+
+// ── the router ──────────────────────────────────────────────────────────────
+
+/**
+ * @param {object} deps
+ *   handleAiSend({message, context, options}, presetIntent?) -> Promise<ai:send result>  (main.js)
+ *   isLocked() -> boolean            FacultyMind's PIN lock: nothing runs while it is locked
+ *   host  { say(text, ms), speak?(text) }   DASH's overlay (dash2-host.js)
+ *   getWindow() -> BrowserWindow     FacultyMind's main window
+ *   getDb() -> better-sqlite3 handle
+ *   log(line)                        never given the person's words (they can hold student names)
+ */
+function createAppRouter(deps = {}) {
+  const handleAiSend = deps.handleAiSend;
+  const isLocked = deps.isLocked || (() => false);
+  const host = deps.host || null;
+  const getWindow = deps.getWindow || (() => null);
+  const getDb = deps.getDb || (() => null);
+  const log = deps.log || (() => {});
+  const pending = new Set();
+  let seq = 0;
+
+  const liveWindow = () => { const w = getWindow(); return w && !(w.isDestroyed && w.isDestroyed()) ? w : null; };
+
+  function front() {
+    const w = liveWindow();
+    if (!w) return;
+    try { if (w.isMinimized && w.isMinimized()) w.restore(); if (w.show) w.show(); if (w.focus) w.focus(); } catch (_) { /* window closing */ }
+  }
+
+  function overlay(line, source, ms) {
+    if (!host || !line) return;
+    try { host.say(line, ms || 6000); } catch (_) { /* overlay gone */ }
+    if (source === 'voice' && typeof host.speak === 'function') { try { host.speak(line); } catch (_) { /* no voice */ } }
+  }
+
+  async function inRenderer(phase, payload) {
+    const w = liveWindow();
+    if (!w || !w.webContents) return false;
+    try {
+      return (await w.webContents.executeJavaScript(rendererScript(phase, payload), true)) === true;
+    } catch (e) {
+      log('[dash2-router] renderer: ' + e.message);
+      if (phase === 'end' && payload.result) {   // the chat could not take the turn: the reply still shows
+        const r = payload.result;
+        try { w.webContents.send('ai:proactive', { text: r.ok === false ? '⚠️ ' + (r.error || '') : r.text, buttons: r.data?.buttons || [] }); } catch (_) { /* window gone */ }
+      }
+      return false;
+    }
+  }
+
+  /** What FacultyMind answers, and what the window should do after it. */
+  async function resultFor(d) {
+    const db = getDb();
+    if (d.kind === 'nav') {
+      return { result: { ok: true, text: `Opening **${d.label}**.`, intent: 'NAV', data: { action: 'navigate', view: d.view }, branch: 'chat' },
+        voice: d.mode ? { mode: d.mode } : {} };
+    }
+    if (d.kind === 'baete') {
+      let codes = [];
+      try { codes = db ? db.prepare('SELECT DISTINCT code FROM courses').all().map(r => String(r.code || '').toUpperCase().replace(/\s+/g, '')) : []; } catch (_) { codes = []; }
+      if (d.course && codes.length && !codes.includes(d.course)) {
+        return { result: { ok: true, intent: 'BAETE_EXPORT', text: `I couldn't find **${d.course}** in ShadSync. Your courses: ${codes.join(', ')}.`, data: null }, voice: {} };
+      }
+      const which = d.course ? `**${d.course}**` : 'the course open in ShadSync';
+      return { result: { ok: true, intent: 'BAETE_EXPORT', branch: 'chat',
+        text: `Exporting the BAETE report for ${which}. ShadSync is loading the attainment; the PDF is saved to your Desktop.`, data: null },
+        voice: { shadsync: true, course: d.course || null, exportBaete: true } };
+    }
+    if (d.kind === 'lastPaper') {
+      let row = null, full = null;
+      try {
+        const q = require('../database/queries/blooms-analyses');
+        row = db ? q.listAnalyses(db, 1)[0] || null : null;
+        full = row ? q.getAnalysis(db, row.id) : null;
+      } catch (_) { row = null; }
+      if (!row) {
+        return { result: { ok: true, intent: 'BLOOM_LAST', text: "No question paper has been analysed yet. Opening Bloom's Engine → CLO Mapper: upload the paper there.",
+          data: { action: 'navigate', view: 'blooms' } }, voice: { mode: 'btn-mode-clo' } };
+      }
+      const dist = (full && full.result && full.result.level_distribution) || {};
+      const levels = Object.keys(dist).filter(k => dist[k]).map(k => `${k} ${dist[k]}`).join(' · ');
+      const n = row.item_count;
+      return { result: { ok: true, intent: 'BLOOM_LAST',
+        text: `Your last analysed paper: **${row.course_code}** · ${n} question${n === 1 ? '' : 's'}${row.title ? ` (${row.title})` : ''}.`
+          + (levels ? `\nBloom's levels: ${levels}.` : '') + "\nOpening it in Bloom's Engine → CLO Mapper.",
+        data: { action: 'navigate', view: 'blooms' } }, voice: { mode: 'btn-mode-clo', analysisId: row.id } };
+    }
+    // the chat's own path: classify (rules first) -> module handler
+    if (typeof handleAiSend !== 'function') return { result: { ok: false, error: 'FacultyMind is still starting.' }, voice: {} };
+    const r = await handleAiSend({ message: d.text, context: {}, options: {} }, d.presetIntent || undefined);
+    const voice = {};
+    if (r && r.ok && r.data && r.data.action === 'open_shadsync') { voice.shadsync = true; voice.course = r.data.course_code || d.course || null; }
+    return { result: r || { ok: false, error: 'No answer.' }, voice };
+  }
+
+  async function runTurn(d, source) {
+    const id = 'fmv' + (++seq) + '-' + Date.now();
+    front();
+    await inRenderer('start', { id, user: d.text });
+    let slow = null;
+    if (d.kind !== 'nav') slow = setTimeout(() => overlay('Working on it in FacultyMind…', 'typed', 2500), 700);
+    let out;
+    try { out = await resultFor(d); } catch (e) { out = { result: { ok: false, error: e.message }, voice: {} }; } finally { if (slow) clearTimeout(slow); }
+    await inRenderer('end', { id, user: d.text, result: out.result, voice: out.voice });
+    overlay(summaryLine(out.result), source);
+    log(`[dash2-router] ${source} -> ${d.kind}${d.intent ? ' ' + d.intent : ''}${d.view ? ' ' + d.view : ''}: ${out.result && out.result.ok === false ? 'error' : 'ok'}`);
+    return { decision: d, result: out.result, voice: out.voice };
+  }
+
+  /** hooks.routeToApp: true = FacultyMind took the ask (the turn finishes in the background). */
+  async function route(text, meta = {}) {
+    let d;
+    try { d = decide(text, { db: getDb() }); } catch (e) { log('[dash2-router] decide: ' + e.message); return false; }
+    if (!d.handled) return false;
+    const source = meta && meta.source === 'typed' ? 'typed' : 'voice';
+    if (isLocked()) {
+      front();
+      overlay('FacultyMind is locked. Enter your PIN in FacultyMind first.', source);
+      log('[dash2-router] ' + source + ' -> ' + d.kind + ': locked');
+      return true;
+    }
+    const p = runTurn(d, source).catch(e => { log('[dash2-router] turn: ' + e.message); return null; });
+    pending.add(p);
+    p.finally(() => pending.delete(p));
+    route.last = p;
+    return true;
+  }
+
+  /** Tests / live checks: wait for every turn in flight. */
+  route.idle = () => Promise.all([...pending]);
+  route.decide = (text) => decide(text, { db: getDb() });
+  return { route, decide: route.decide, runTurn, idle: route.idle };
+}
+
+module.exports = { createAppRouter, decide, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
