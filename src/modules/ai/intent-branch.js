@@ -36,6 +36,23 @@ const INTENT_LABELS = {
 const SCHEDULE_WORDS = /\b(class|classes|schedule|routine|section|lecture|session|room|timetable)\b/i;
 const SYLLABUS_WORDS = /\b(syllabus|syllabi|course outline|course outlines)\b/i;
 
+// DASH-UI4: what a message is about, by its words. Used when the rules have no intent (the model
+// classifies it later), and mid-conversation, where ai:send answers most questions as plain chat:
+// "which emails need a reply today" must still light Email. First match wins.
+const TOPICS = [
+  ['syllabus', SYLLABUS_WORDS],
+  ['email',    /\b(e-?mails?|e-?mailed|inbox|gmail|mailbox|unread mails?)\b/i],
+  ['vault',    /\b(vault|notes?|saved links?|links? i saved|passwords?|my files?|[\w-]+\.(txt|pdf|docx?|xlsx?|pptx?|csv))\b/i],
+  ['blooms',   /\b(bloom'?s?|taxonomy|question papers?|cognitive levels?)\b/i],
+  ['shadsync', /\b(clos?|clo\d|po\d+|co\d|program outcomes?|attainment|obe|shadsync|marks?|grades?|attendance|students?|ct\s?\d|cgpa|gpa|failing|at risk|results?)\b/i],
+  ['schedule', /\b(class|classes|schedule|routine|timetable|remind|reminders?|teach|teaching|lectures?|meetings?|calendar)\b/i],
+];
+function topicBranch(message) {
+  const m = String(message || '');
+  for (const [b, re] of TOPICS) if (re.test(m)) return b;
+  return null;
+}
+
 /**
  * @param {string|null} intent  e.g. 'VAULT_SEARCH'
  * @param {string} [message]    the user's text (decides DATA_* and the syllabus fallback)
@@ -54,7 +71,7 @@ function intentToBranch(intent, message) {
     // classes / sections / routine → Schedule; students, courses, marks → ShadSync
     return SCHEDULE_WORDS.test(m) && !/\bstudents?\b/i.test(m) ? 'schedule' : 'shadsync';
   }
-  if ((!i || i === 'GENERAL_CHAT' || i === 'GENERAL') && SYLLABUS_WORDS.test(m)) return 'syllabus';
+  if (!i || i === 'GENERAL_CHAT' || i === 'GENERAL') return topicBranch(m) || 'chat';
   return 'chat';
 }
 
@@ -69,4 +86,4 @@ function branchLabel(branch, intent) {
   return LABELS[b];
 }
 
-module.exports = { intentToBranch, branchLabel, BRANCHES };
+module.exports = { intentToBranch, branchLabel, topicBranch, BRANCHES };

@@ -73,14 +73,50 @@ describe('ai:peek-intent IPC', () => {
     const r = await h.invoke('ai:peek-intent', 'open todo.txt from the vault', {});
     assert.deepEqual(r, { branch: 'vault', label: 'Searching your vault…', intent: 'VAULT_SEARCH' });
   });
-  test('mid-conversation: a rule hit ai:send would not route is plain chat', async () => {
+  test('mid-conversation: a rule hit ai:send answers as chat has no intent, its words pick the branch', async () => {
     await h.bootMain();
     const first = await h.invoke('ai:peek-intent', 'map my CLOs to Bloom verbs for ICE301', {});
-    assert.equal(first.branch, 'blooms');
+    assert.deepEqual([first.branch, first.intent], ['blooms', 'BLOOM_CLO_MAP']);
     const r = await h.invoke('ai:peek-intent', 'map my CLOs to Bloom verbs for ICE301', { midChat: true });
-    assert.equal(r.branch, 'chat');
+    assert.deepEqual([r.branch, r.intent], ['blooms', null]);
+    const e = await h.invoke('ai:peek-intent', 'any new emails?', { midChat: true });   // EMAIL_FETCH is not routed mid-chat
+    assert.deepEqual([e.branch, e.intent], ['email', null]);
     const v = await h.invoke('ai:peek-intent', 'what are my reminders', { midChat: true });
-    assert.equal(v.branch, 'schedule');
+    assert.deepEqual([v.branch, v.intent], ['schedule', 'REMINDER_LIST']);
+    const c = await h.invoke('ai:peek-intent', 'tell me a joke', { midChat: true });
+    assert.equal(c.branch, 'chat');
+  });
+  // DASH-UI4 (Shad, live): "which emails need a reply today" lit Chat & Voice. The rules have no intent
+  // for most natural phrasings (the model classifies them later) and mid-chat most are answered as chat,
+  // so the peek falls back to the message's words. Checked first message AND mid-chat.
+  const PHRASES = {
+    email: ['which emails need a reply today', 'any new emails?', 'show my emails', 'emails from today', 'check my email',
+      'do I have any unread mail', 'what did the dean email me', 'summarise my inbox', 'any important emails',
+      'draft a reply to the last email', 'did anyone email me about the exam', 'read my latest email'],
+    vault: ['find todo.txt', 'open todo.txt from the vault', 'what notes do I have', 'show my saved links', 'search my vault for exam',
+      'find my exam notes', 'save a note: buy chalk', 'what is my wifi password', 'list my vault files', 'delete the todo note from my vault'],
+    schedule: ['remind me to call the dean at 5pm', 'what classes do I have today', 'my schedule tomorrow', 'what are my reminders',
+      'cancel my 5pm reminder', 'when is my next class', 'any classes on Sunday', 'covered sampling theorem in ICE301 today',
+      'set a reminder for the meeting tomorrow', 'what do I teach on Monday'],
+    shadsync: ['which CLO is weakest', 'which CLO is weakest in ICE301', 'show CLO attainment for ICE301', 'how did students do in CT1',
+      'PO attainment for ICE301', 'which students are failing', 'average marks in ICE301', 'attendance of ICE301 students',
+      'is CLO2 attained', 'which students are at risk'],
+    chat: ['hi', 'what is entropy', 'tell me a joke', 'explain photosynthesis', 'how are you', 'thanks', 'what is a PO box'],
+  };
+  for (const [want, list] of Object.entries(PHRASES)) {
+    test(`${want}: ${list.length} natural phrasings, first message and mid-chat`, async () => {
+      await h.bootMain();
+      for (const m of list) {
+        for (const midChat of [false, true]) {
+          const r = await h.invoke('ai:peek-intent', m, { midChat });
+          assert.equal(r.branch, want, `"${m}" (midChat ${midChat})`);
+        }
+      }
+    });
+  }
+  test('reply fallback: a chat answer about email flashes Email', () => {
+    assert.equal(ib.intentToBranch('GENERAL_CHAT', 'which emails need a reply today'), 'email');
+    assert.equal(ib.intentToBranch('GENERAL_CHAT', 'hello'), 'chat');
   });
   test('never throws on bad input', async () => {
     await h.bootMain();
