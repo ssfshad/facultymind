@@ -192,4 +192,12 @@ contextBridge.exposeInMainWorld('api', {
     // Poison prevention — call before saving a manual level override
     checkConflict:  (rootVerb, bloomLevel) => ipcRenderer.invoke('clo-kb:check-conflict', { rootVerb, bloomLevel }),
   },
+
+  // DASH 2.0 dashboard sub-tabs (DASH2-4, main/dash2-view.js): where the home page
+  // lives and whether DASH 2.0 is up; pushes for "open sub-tab" and readiness.
+  dash2: {
+    home:    ()   => ipcRenderer.invoke('dash2:home'),
+    onShow:  (cb) => ipcRenderer.on('dash2:show',  (_, p) => cb(p)),
+    onReady: (cb) => ipcRenderer.on('dash2:ready', (_, p) => cb(p)),
+  },
 });

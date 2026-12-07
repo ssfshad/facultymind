@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="styles/dash-orb.css" />
   <link rel="stylesheet" href="styles/fonts.css" />
   <link rel="stylesheet" href="styles/dash-brain.css" />
+  <link rel="stylesheet" href="styles/dash-tabs.css" />
 </head>
 <body>
 
@@ -225,6 +226,24 @@
         <div id="recording-indicator" class="hidden">
           <span class="pulse-dot"></span> Recording… release to transcribe
         </div>
+        </div>
+        <!-- DASH 2.0 sub-tabs (DASH2-4): js/dash-tabs.js. Chat = the screen above, unchanged;
+             the others show DASH 2.0's dashboard in a <webview> laid over it. -->
+        <nav id="d2-bar" class="d2-bar" role="tablist" aria-label="DASH">
+          <button type="button" role="tab" class="d2-tab active" data-d2tab="chat" aria-selected="true">Chat</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="start" aria-selected="false">Dashboard</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="mydash" aria-selected="false">My DASH</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="saved" aria-selected="false">Saved</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="map" aria-selected="false">Map</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="folders" aria-selected="false">Folders</button>
+          <button type="button" role="tab" class="d2-tab" data-d2tab="settings" aria-selected="false">DASH Settings</button>
+        </nav>
+        <div id="d2-pane" class="d2-pane" role="tabpanel" aria-label="DASH dashboard" hidden>
+          <div id="d2-state" class="d2-state" role="status" aria-live="polite" hidden>
+            <span class="d2-dot" aria-hidden="true"></span>
+            <div><strong id="d2-state-title">DASH is starting…</strong><p id="d2-state-line"></p></div>
+            <button type="button" id="d2-state-retry" class="d2-retry" hidden>Try again</button>
+          </div>
         </div>
       </section>
 
@@ -1141,6 +1160,7 @@
   <script src="js/dash-actions.js"></script>
   <script src="js/dash-brain-svg.js"></script>
   <script src="js/dash-brain.js"></script>
+  <script src="js/dash-tabs.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/schedule.js"></script>
   <script src="js/shadsync.js"></script>
