@@ -1478,9 +1478,16 @@ function createTray() {
     // The PNG is 512px, which Windows scales for the tray but the macOS menu
     // bar would draw at full size. Menu bar icons are 18pt (36px @2x).
     // FacultyMind (one app, one tray): the host passes FacultyMind's icon; a click opens FacultyMind.
-    const iconPath = (typeof hooks.trayIcon === 'string' && fs.existsSync(hooks.trayIcon)) ? hooks.trayIcon : path.join(__dirname, 'tray-icon.png');
-    const icon = IS_MAC ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 }) : iconPath;
-    tray = new Tray(icon);
+    // Packaged, Tray cannot read an .ico inside app.asar: use the asarUnpack copy beside it.
+    const unpacked = (p) => { const u = String(p || '').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1'); return u !== p && fs.existsSync(u) ? u : p; };
+    const fallback = path.join(__dirname, 'tray-icon.png');
+    const iconPath = (typeof hooks.trayIcon === 'string' && fs.existsSync(hooks.trayIcon)) ? unpacked(hooks.trayIcon) : fallback;
+    const iconOf = (p) => IS_MAC ? nativeImage.createFromPath(p).resize({ width: 18, height: 18 }) : p;
+    try { tray = new Tray(iconOf(iconPath)); } catch (e) {
+      if (iconPath === fallback) throw e;
+      console.log('[dash] tray icon ' + path.basename(iconPath) + ' failed (' + e.message + '), using the PNG');
+      tray = new Tray(iconOf(fallback));
+    }
     tray.on('click', () => { noteEngaged(); if (typeof hooks.showApp === 'function') hooks.showApp(); else toggleOverlay(); });
     updateTrayMenu();
   } catch (e) {

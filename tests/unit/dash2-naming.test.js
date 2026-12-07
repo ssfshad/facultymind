@@ -80,6 +80,19 @@ describe('one app: DASH is FacultyMind\'s assistant', () => {
     assert.match(idx, /label: 'Quit FacultyMind'/);
     assert.match(idx, /setToolTip\(`FacultyMind/);
     assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'icon.ico')), true);
+    // The .ico must be well formed (the old one pointed its entries inside its own directory, so
+    // Windows could not load it: no tray icon, no window/notification icon). 16..256 px, data in bounds.
+    const ico = fs.readFileSync(path.join(ROOT, 'assets', 'icon.ico'));
+    const n = ico.readUInt16LE(4), sizes = [];
+    assert.equal(ico.readUInt16LE(2), 1);
+    for (let i = 0; i < n; i++) {
+      const e = 6 + 16 * i, size = ico.readUInt32LE(e + 8), off = ico.readUInt32LE(e + 12);
+      assert.ok(off >= 6 + 16 * n && off + size <= ico.length, 'entry ' + i + ' in bounds');
+      const head = ico.readUInt32LE(off);
+      assert.ok(head === 40 || ico.slice(off, off + 4).toString('hex') === '89504e47', 'entry ' + i + ' is a BMP or PNG');
+      sizes.push(ico[e] || 256);
+    }
+    for (const s of [16, 24, 32, 48, 64, 256]) assert.ok(sizes.includes(s), 'icon has ' + s + 'px');
     // FacultyMind's main process creates no tray of its own: DASH's is the only one.
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8'), /new Tray\(/);
   });

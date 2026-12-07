@@ -37,6 +37,8 @@ asarUnpack:
   - "node_modules/sherpa-onnx-node/**"
   - "node_modules/sherpa-onnx-win-x64/**"
   - "src/dash2/**/*.ps1"
+  # The tray icon (FacultyMind's single tray): Windows' Tray cannot load an .ico from inside app.asar.
+  - "assets/icon.ico"
 
 # ── Extra resources (outside ASAR, accessible via process.resourcesPath) ─────
 # The ONNX model cache lives in userData (set in embedding-engine.js) so it
