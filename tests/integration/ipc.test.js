@@ -279,3 +279,12 @@ describe('BUG-SS6: Manage Data gives plain messages, not SQLite errors', () => {
     for (const r of [noCourse, unknown, noStudent, ghost]) assert.doesNotMatch(r.error, /FOREIGN KEY|constraint/i);
   });
 });
+
+describe('DASH-1: a clear command is routed mid-conversation', () => {
+  test('"what classes do I have today" after earlier chat still goes to the Schedule module', async () => {
+    const history = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }];
+    const r = await h.invoke('ai:send', { message: 'What classes do I have today?', context: {}, options: { history } });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.intent, 'SCHEDULE_QUERY');
+  });
+});

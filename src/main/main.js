@@ -627,14 +627,18 @@ function setupIpcHandlers() {
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
       }
 
-      // If history is present, this is a multi-turn chat — skip intent classification
-      // and go straight to general AI chat to preserve context
-      if (options?.history && options.history.length > 0) {
+      // If history is present, this is a multi-turn chat: general AI chat keeps the context.
+      // DASH-1 (2026-12-07): a clear command ("save a note …", "remind me …", "find … in my vault")
+      // is still routed to its module mid-conversation; before, only the first message ever was.
+      const ruleHit = (options?.history && options.history.length > 0)
+        ? require('../modules/ai/intent-rules').classifyByRules(message) : null;
+      const isCommand = !!ruleHit && ruleHit.intent !== 'GENERAL_CHAT';
+      if (options?.history && options.history.length > 0 && !isCommand) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
       }
 
-      // Step 1: Classify intent (first message, no history)
+      // Step 1: Classify intent (first message, or a clear command mid-conversation)
       const intent = await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
 
       // Step 2: Route to correct module handler
