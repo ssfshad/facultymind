@@ -50,7 +50,7 @@ const BloomsModule = (() => {
         <button id="btn-mode-lesson" class="fm-tab active-mode">📄 Lesson Plan</button>
         <button id="btn-mode-clo"    class="fm-tab">🎯 CLO Mapper</button>
         <button id="btn-mode-kb"     class="fm-tab">📚 Knowledge Base</button>
-        <button id="btn-mode-syllabus" class="fm-tab">📋 Syllabus</button>
+        <button id="btn-mode-syllabus" class="fm-tab">📋 Syllabus Doctor</button>
       </div>
 
       <!-- CLO Mapper section (hidden by default) -->

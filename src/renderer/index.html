@@ -20,6 +20,9 @@
   <link rel="stylesheet" href="styles/settings.css" />
   <link rel="stylesheet" href="styles/main.css" />
   <link rel="stylesheet" href="styles/bento-theme.css" />
+  <link rel="stylesheet" href="styles/dash-orb.css" />
+  <link rel="stylesheet" href="styles/fonts.css" />
+  <link rel="stylesheet" href="styles/dash-brain.css" />
 </head>
 <body>
 
@@ -182,6 +185,23 @@
 
       <!-- ── Chat (NL Interface) ──────────────────────────── -->
       <section id="view-chat" class="view dash-screen">
+        <!-- DASH brain (DASH-UI1): js/dash-brain.js mounts the SVG and switches empty / split layout -->
+        <div id="db-stage" class="db-stage">
+          <div class="db-intro">
+            <p class="db-kicker">Meet DASH</p>
+            <h1>The AI brain inside FacultyMind</h1>
+            <p class="db-sub-line">English &amp; Banglish · student data stays on this laptop</p>
+          </div>
+          <div class="db-brain"><div id="db-wrap" class="db-wrap"></div></div>
+          <div class="db-try">
+            <p class="db-try-label">Try asking DASH</p>
+            <button type="button" class="db-chip" data-ask="Why is CLO2 below target?">Why is CLO2 below target?</button>
+            <button type="button" class="db-chip" data-ask="Which emails need a reply today?">Which emails need a reply today?</button>
+            <button type="button" class="db-chip" data-ask="ajke 3tay ki class ache?">ajke 3tay ki class ache?</button>
+          </div>
+          <span id="db-status-live" class="db-status-live" role="status" aria-live="polite"></span>
+        </div>
+        <div id="db-chat-panel" class="db-chat-panel">
         <div id="chat-header" class="dash-topbar">
           <h2 class="dash-topbar-title">DASH AI</h2>
           <div id="model-badge-wrap">
@@ -204,6 +224,7 @@
         </div>
         <div id="recording-indicator" class="hidden">
           <span class="pulse-dot"></span> Recording… release to transcribe
+        </div>
         </div>
       </section>
 
@@ -1118,6 +1139,8 @@
   <!-- Modules -->
   <script src="js/actions.js"></script>
   <script src="js/dash-actions.js"></script>
+  <script src="js/dash-brain-svg.js"></script>
+  <script src="js/dash-brain.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/schedule.js"></script>
   <script src="js/shadsync.js"></script>

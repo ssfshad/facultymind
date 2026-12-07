@@ -166,6 +166,9 @@
   }
 
   async function runAction(kind, verb, rest, arg, action, el) {
+    if (kind === 'nav' && verb === 'syllabus') { // Syllabus Doctor = the Syllabus mode of the Bloom's screen
+      nav('blooms'); return setTimeout(() => document.getElementById('btn-mode-syllabus')?.click(), 0);
+    }
     if (kind === 'nav') return nav(verb);
     if (kind === 'ask') return ask([verb, ...rest].join(':'));
 
