@@ -18,8 +18,12 @@ function getRecentEmails() { return _cachedEmails; }
 
 // ── Push email update to renderer window ─────────────────────────────────────
 
+// DASH2-2: FacultyMind's main window, passed in by main.js (startEmailMonitor opts.getWindow).
+// getAllWindows()[0] could be one of DASH 2.0's overlay windows.
+let _getWindow = () => BrowserWindow.getAllWindows()[0];
+
 function pushToRenderer(channel, payload) {
-  const win = BrowserWindow.getAllWindows()[0];
+  const win = _getWindow();
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
@@ -200,6 +204,7 @@ function startEmailMonitor(keychain, aiRouter, opts = {}) {
   _keychain  = keychain;
   _aiRouter  = aiRouter;
   if (typeof opts.assistantOn === 'function') _assistantOn = opts.assistantOn;
+  if (typeof opts.getWindow === 'function') _getWindow = opts.getWindow;
 
   if (pollTimer) clearInterval(pollTimer);
   if (eodTimer)  clearInterval(eodTimer);

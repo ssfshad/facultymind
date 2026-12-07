@@ -1,0 +1,462 @@
+'use strict';
+/**
+ * dash2-host.js (DASH2-2) — starts DASH 2.0 (src/dash2) inside FacultyMind's main
+ * process. Modelled on DASH's own src/main-companion.js, minus everything that
+ * made it a separate product: no app.setName / setPath('userData') /
+ * AppUserModelId, no crash handlers, no hosted sign-in gate, stats, feedback,
+ * account, update channel, autostart, exam guard (Shad 2026-12-07: nothing
+ * happens on a lockdown browser) or first-run Notepad hello.
+ *
+ *   - DASH's data lives in <FacultyMind userData>/dash2. A require hook gives
+ *     every file under src/dash2 an `electron` whose app.getPath('userData')
+ *     answers that folder, so FacultyMind's own userData (and its DB) is never
+ *     touched and never moved.
+ *   - The dashboard is FacultyMind's DASH tab (dash2-view.js webview); "open the
+ *     dashboard" focuses FacultyMind's main window, never a second window.
+ *   - main.js calls start() after ready-to-show (setImmediate + try/catch, so a
+ *     DASH failure never breaks FacultyMind) and shutdown() from its run-once
+ *     before-quit.
+ */
+
+const path = require('path');
+const fs = require('fs');
+const Module = require('module');
+
+const DASH_DIR = path.join(__dirname, '..', 'dash2');
+const DASH_PREFIX = DASH_DIR + path.sep;
+
+let started = false, stopped = false;
+let app = null, dash2View = null, log = (m) => console.log(m);
+let companion = null, folders = null, api = null, store = null, ai = null, aiSource = null;
+let dataRoot = '';
+const timers = [];
+
+// ── userData for DASH: a require hook, only for files under src/dash2 ─────────
+let shimmedElectron = null;
+function electronFor(real) {
+  if (shimmedElectron) return shimmedElectron;
+  const realApp = real.app;
+  const noop = () => {};
+  const appProxy = new Proxy(realApp, {
+    get(target, key) {
+      if (key === 'getPath') return (name, ...rest) => (name === 'userData' ? dataRoot : target.getPath(name, ...rest));
+      // DASH must never rename the app, move FacultyMind's profile or change its taskbar identity.
+      if (key === 'setPath' || key === 'setName' || key === 'setAppUserModelId' || key === 'requestSingleInstanceLock') return noop;
+      const v = Reflect.get(target, key, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+  const shim = {};
+  for (const key of Object.getOwnPropertyNames(real)) {
+    if (key === 'app') Object.defineProperty(shim, 'app', { enumerable: true, value: appProxy });
+    else Object.defineProperty(shim, key, { enumerable: true, get: () => real[key] });
+  }
+  shimmedElectron = shim;
+  return shim;
+}
+let hookInstalled = false;
+function installElectronShim() {
+  if (hookInstalled) return;
+  hookInstalled = true;
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    const out = origLoad.apply(this, arguments);
+    if (request === 'electron' && parent && typeof parent.filename === 'string' && parent.filename.startsWith(DASH_PREFIX) && out && out.app) return electronFor(out);
+    return out;
+  };
+}
+
+function dash(rel) { return require(path.join(DASH_DIR, rel)); }
+
+// ── pushes to the dashboard webview ──────────────────────────────────────────
+function send(channel, value) {
+  const wc = dash2View && dash2View.getHomeContents();
+  if (wc) { try { wc.send(channel, value); } catch (_) { /* webview gone */ } }
+}
+function showView(view, extra) {
+  dash2View.show(view);
+  if (extra) setTimeout(() => send('home:view', Object.assign({ view }, extra)), 600);
+  return dash2View.getWindow();
+}
+function parentWindow() { return dash2View.getWindow() || undefined; }
+
+// ── which AI answers DASH (companion/src/ai-source.js), as in main-companion.js ──
+function createAiSources() {
+  const { createLLM, setSourceTracker } = dash('companion/src/llm');
+  const aiSourceMod = dash('companion/src/ai-source');
+  const localModel = dash('companion/src/local-model');
+  aiSource = aiSourceMod.create({ file: path.join(dataRoot, 'companion', 'ai-source.json'), onChange: () => { try { send('home:ai', aiSource.status()); } catch (_) { /* ok */ } } });
+  setSourceTracker(aiSource);
+  const announce = () => { try { const line = aiSource.notice(); if (line && companion && companion.flash) companion.flash(line, 7000); } catch (_) { /* ok */ } };
+  let localJob = null;
+  async function refreshAiReady() {
+    const s = store.getSettings();
+    let cli = false; try { cli = !!(await ai.status()).cli && !ai.signedOutResting(); } catch (_) { /* ok */ }
+    let local = false;
+    try {
+      let st = await localModel.state();
+      if (!st.running && st.installed && s.localModel && !localJob) { await localModel.start(); st = await localModel.state(); if (st.running) localModel.warm(s.localModel); }
+      local = st.running && !!s.localModel && st.models.includes(s.localModel);
+    } catch (_) { /* ok */ }
+    aiSource.setReady({ 'claude-code': cli, gemini: !!(s.apiKeys && s.apiKeys.gemini), local });
+    announce();
+  }
+  async function viaOtherSource(p, o) {
+    const llm = createLLM(store.getSettings());
+    if (!llm.ready) return null;
+    try { const text = await llm.complete({ system: o && o.system, turns: [{ role: 'user', text: p }], imageDataUrl: o && o.image, maxTokens: (o && o.maxTokens) || 1024, onDelta: o && o.onDelta, signal: o && o.signal }); return { text: String(text || ''), via: llm.provider, model: llm.model }; } catch (_) { return null; }
+  }
+  async function completeWithFallback(p, o) {
+    const a = aiSource.active();
+    if (aiSource.choice && a.source && a.source !== 'claude-code') { const r = await viaOtherSource(p, o); if (r) return r; }
+    const r = await ai.complete(p, o);
+    if (r && r.error && r.error !== 'no_ai') {
+      const reason = aiSourceMod.classifyFailure('claude-code', r);
+      if (reason) aiSource.markDown('claude-code', reason);
+      announce();
+      const b = aiSource.active();
+      if (b.source && b.source !== 'claude-code') { const alt = await viaOtherSource(p, o); if (alt) return alt; }
+    } else if (r && !r.error) aiSource.markUp('claude-code');
+    return r;
+  }
+  timers.push(setTimeout(() => refreshAiReady().catch(() => {}), 3000));
+  timers.push(setInterval(() => refreshAiReady().catch(() => {}), 60 * 1000));
+  for (const t of timers) if (t.unref) t.unref();
+  return { refreshAiReady, completeWithFallback, localModel, createLLM, getJob: () => localJob, setJob: (j) => { localJob = j; } };
+}
+
+// ── settings the dashboard may change (main-companion.js settingsPatch, minus stats/hosted/sync) ──
+function publicSettings() {
+  const s = store.getSettings();
+  const { apiKeys, ...rest } = s;
+  return { ...rest, keys: Object.fromEntries(Object.entries(apiKeys || {}).map(([k, v]) => [k, !!v])), openMic: s.openMic ?? (process.env.DASH_REFLEX_OPENMIC === '1') };
+}
+function settingsPatch(patch) {
+  const { screen } = require('electron');
+  const { normalizeFeeds } = dash('companion/src/reflex/focus-guard');
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Invalid settings.');
+  const clean = {};
+  for (const key of ['openMic', 'persistTranscripts', 'saveAudio', 'speakReplies', 'smart', 'proactive', 'hideFromCapture', 'sounds', 'focusGuard', 'tasks', 'hands', 'knotIsland', 'autoOpus', 'learning']) if (typeof patch[key] === 'boolean') clean[key] = patch[key];
+  if (typeof patch.aiModel === 'string' && (patch.aiModel === 'auto' || dash('src/model-policy').known(patch.aiModel))) clean.aiModel = patch.aiModel;
+  if (Array.isArray(patch.focusGuardFeeds) || typeof patch.focusGuardFeeds === 'string') clean.focusGuardFeeds = normalizeFeeds(patch.focusGuardFeeds);
+  if (patch.voice === 'system' || patch.voice === 'fable') clean.voice = patch.voice;
+  for (const key of ['micDeviceId', 'micDeviceLabel']) if (typeof patch[key] === 'string' && patch[key].length <= 512) clean[key] = patch[key];
+  if (patch.speechModel === 'whisper' || patch.speechModel === 'parakeet') clean.speechModel = patch.speechModel;
+  if (patch.apiKeys && typeof patch.apiKeys === 'object') {
+    clean.apiKeys = {};
+    for (const key of ['fastroute', 'gemini', 'anthropic', 'openai', 'nvidia']) if (typeof patch.apiKeys[key] === 'string' && patch.apiKeys[key].length <= 4096) clean.apiKeys[key] = patch.apiKeys[key].trim();
+    const current = store.getSettings().apiKeys || {};
+    if (clean.apiKeys.gemini) clean.provider = 'gemini';
+    else if (clean.apiKeys.anthropic && !current.gemini) clean.provider = 'anthropic';
+    else if (clean.apiKeys.gemini === '' && (clean.apiKeys.anthropic || current.anthropic) && store.getSettings().provider === 'gemini') clean.provider = 'anthropic';
+  }
+  if (Number.isFinite(patch.audioRetentionDays)) clean.audioRetentionDays = Math.max(1, Math.min(365, Math.round(patch.audioRetentionDays)));
+  if (['tl', 'tr', 'bl', 'br'].includes(patch.knotCorner)) clean.knotCorner = patch.knotCorner;
+  if (patch.knotDisplayId === null || screen.getAllDisplays().some(d => d.id === patch.knotDisplayId)) clean.knotDisplayId = patch.knotDisplayId;
+  companion.setSettings(clean);
+  if (clean.apiKeys && Object.prototype.hasOwnProperty.call(clean.apiKeys, 'anthropic')) {
+    try { if (clean.apiKeys.anthropic) ai.setApiKey(clean.apiKeys.anthropic); else ai.clearApiKey(); } catch (e) { log('[dash2] anthropic key mirror failed: ' + e.message); }
+  }
+  return publicSettings();
+}
+async function testKeys(which) {
+  const s = store.getSettings();
+  const keys = Object.values(s.apiKeys || {});
+  const fastroute = dash('companion/src/reflex/fastroute');
+  const getStarted = dash('companion/src/get-started');
+  const { createLLM } = dash('companion/src/llm');
+  const timed = async (fn) => { const t0 = Date.now(); try { const r = await fn(); return { ok: r === true || (r && r.ok !== false && !r.error), ms: Date.now() - t0, error: r && r.error ? String(r.error) : '' }; } catch (e) { return { ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }; } };
+  const scrub = (t) => { let out = String(t || '').slice(0, 400); for (const k of keys) if (k && k.length > 6) out = out.split(k).join('[key]'); return out; };
+  const ping = provider => async () => {
+    const llm = createLLM({ ...s, provider, smart: false, forceProvider: true });
+    if (!llm.ready) return { error: 'no key' };
+    await llm.complete({ system: 'Reply with exactly the word OK.', turns: [{ role: 'user', text: 'ping' }], maxTokens: 8 });
+    return { ok: true };
+  };
+  const none = (error) => ({ ok: false, ms: 0, error });
+  const tests = {
+    fastroute: () => fastroute.ready() ? timed(() => fastroute.systemOne({ state: { ping: 'ping' }, questions: { ok: fastroute.noul('Is the state a ping?') }, timeoutMs: 4000, retries: 0 })) : none('no key'),
+    gemini: () => s.apiKeys.gemini ? timed(ping('gemini')) : none('no key'),
+    nvidia: () => s.apiKeys.nvidia ? timed(ping('nvidia')) : none('no key'),
+    anthropic: () => s.apiKeys.anthropic ? timed(ping('anthropic')) : none('no key'),
+    cli: async () => (await ai.status()).cli ? timed(() => ai.testConnection()) : none('not installed'),
+  };
+  const out = {};
+  for (const k of (tests[which] ? [which] : Object.keys(tests))) { out[k] = await tests[k](); out[k].error = scrub(out[k].error); if (!out[k].ok && out[k].error) out[k].message = getStarted.plainKeyError(k, out[k].error); }
+  return out;
+}
+
+// ── home:* IPC, trusted only from the DASH tab's webview ─────────────────────
+function registerHomeIpc(sources) {
+  const { ipcMain, dialog, shell, screen, clipboard, nativeImage } = require('electron');
+  const { inside } = dash('companion/home/folders');
+  const routines = dash('companion/src/reflex/routines');
+  const { INTENTS } = dash('companion/src/reflex/router');
+  const solveBudget = dash('companion/src/guide/solve-budget');
+  const routinesFile = path.join(dataRoot, 'reflex-routines.json');
+  const notesFile = path.join(dataRoot, 'companion', 'notes.md');
+  const notes = () => { try { return fs.readFileSync(notesFile, 'utf8').split(/\r?\n/).filter(Boolean); } catch (_) { return []; } };
+  const ALLOWED_EXTERNAL = new Set(['https://aistudio.google.com/apikey', 'https://console.anthropic.com', 'https://platform.openai.com/api-keys']);
+  const pick = (opts) => dialog.showOpenDialog(parentWindow(), opts);
+  function handle(channel, fn) {
+    ipcMain.handle(channel, (event, ...args) => {
+      const wc = dash2View.getHomeContents();
+      if (!wc || event.sender !== wc || event.senderFrame !== wc.mainFrame || !dash2View.isHomeSrc(event.senderFrame.url)) throw new Error('Untrusted home caller.');
+      return fn(...args);
+    });
+  }
+  handle('home:status', async () => ({ ...companion.status(), ai: await ai.status(), llmReady: sources.createLLM(store.getSettings()).ready, hosted: { on: false }, version: app.getVersion(),
+    hotkeys: { ptt: companion.status().ptt.accelerator, assist: store.getSettings().shortcuts.assist, select: 'Ctrl+Shift+T', toggle: 'Ctrl+Shift+Space', panic: 'Ctrl+Shift+X' },
+    displays: screen.getAllDisplays().map(d => ({ id: d.id, label: d.label || d.size.width + ' × ' + d.size.height })),
+    contentProtection: companion.status().captureHidden !== false, captureForcedOff: Boolean(process.env.DASH_NO_PROTECT),
+    usage: companion.usage ? companion.usage(1) : null, spend: companion.spend ? companion.spend() : null, learned: companion.learned ? companion.learned() : null,
+    voice: companion.voiceStatus ? companion.voiceStatus() : null, speech: companion.speechStatus ? companion.speechStatus() : null,
+    assignmentSpend: solveBudget.summary(path.join(dataRoot, 'companion', 'assignment-budget.json')) }));
+  handle('home:settings:get', publicSettings);
+  handle('home:settings:set', settingsPatch);
+  handle('home:ai:status', async () => { await sources.refreshAiReady(); const j = sources.getJob(); return { ...aiSource.status(), localModel: store.getSettings().localModel || '', job: j ? j.progress : null }; });
+  handle('home:ai:choose', async (source) => { if (!aiSource.setChoice(String(source || ''))) throw new Error('Unknown source.'); await sources.refreshAiReady(); return aiSource.status(); });
+  handle('home:ai:gemini-limit', (n) => { aiSource.setGeminiLimit(n); return aiSource.status(); });
+  handle('home:ai:plan', async () => {
+    const lm = sources.localModel;
+    const hw = await lm.detectHardware(); const st = await lm.state(); const s = store.getSettings();
+    return { hw, ollama: st, rec: lm.recommend(hw, { installed: st.installed, have: st.models }), models: lm.MODELS, runtimeGb: lm.OLLAMA_SETUP_GB, claude: !!(await ai.status()).cli, geminiKey: !!(s.apiKeys && s.apiKeys.gemini), localModel: s.localModel || '', aiStudioUrl: dash('companion/src/get-started').AI_STUDIO_URL };
+  });
+  handle('home:ai:local:setup', async (tag, select) => {
+    const lm = sources.localModel;
+    const model = lm.MODELS.find((m) => m.tag === String(tag || ''));
+    if (!model) throw new Error('Unknown model.');
+    if (sources.getJob()) throw new Error('A download is already running.');
+    const ctl = new AbortController();
+    const job = { ctl, progress: { stage: 'starting', done: 0, total: 0 } };
+    sources.setJob(job);
+    const report = (p) => { job.progress = p; send('home:ai-progress', p); };
+    try {
+      let st = await lm.state();
+      if (!st.installed) await lm.install(path.join(dataRoot, 'companion', 'downloads'), report, ctl.signal);
+      else if (!st.running) await lm.start();
+      st = await lm.state();
+      if (!st.models.includes(model.tag)) await lm.pull(model.tag, report, ctl.signal);
+      report({ stage: 'warming', done: 0, total: 0 });
+      await lm.warm(model.tag);
+      store.setSettings({ localModel: model.tag });
+      await sources.refreshAiReady();
+      if (select) aiSource.setChoice('local');
+      report({ stage: 'done', done: 1, total: 1 });
+      return { ok: true };
+    } catch (e) {
+      const msg = ctl.signal.aborted ? 'Download cancelled.' : String((e && e.message) || e);
+      report({ stage: 'error', message: msg });
+      return { ok: false, message: msg };
+    } finally { sources.setJob(null); }
+  });
+  handle('home:ai:local:cancel', () => { const j = sources.getJob(); if (j) j.ctl.abort(); return { ok: true }; });
+  handle('home:learned:forget', (kind, id) => (companion.learnedForget ? companion.learnedForget(kind, id) : null));
+  handle('home:learned:clear', (kind) => (companion.learnedClear ? companion.learnedClear(kind) : null));
+  handle('home:learned:export', () => (companion.learnedExport ? companion.learnedExport() : null));
+  handle('home:learned:set', (on) => (companion.learnedSet ? companion.learnedSet(on) : null));
+  handle('home:calibrate', () => (companion.calibrate ? companion.calibrate() : false));
+  handle('home:share-card', (dataUrl) => {
+    const url = String(dataUrl || '');
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url) || url.length > 12e6) return { ok: false };
+    const img = nativeImage.createFromDataURL(url);
+    if (img.isEmpty()) return { ok: false };
+    clipboard.writeImage(img);
+    let file = '';
+    try { const dir = path.join(app.getPath('pictures'), 'DASH'); fs.mkdirSync(dir, { recursive: true }); file = path.join(dir, 'my-week-' + new Date().toISOString().slice(0, 10) + '.png'); fs.writeFileSync(file, img.toPNG()); } catch (_) { file = ''; }
+    return { ok: true, file };
+  });
+  handle('home:my-dash', () => companion.myDash());
+  handle('home:keys:test', (which) => testKeys(String(which || '')));
+  handle('home:tasks:list', () => companion.tasksHome());
+  handle('home:task:action', (p) => companion.taskAction(p));
+  handle('home:project:continue', (id) => companion.projectContinue(id));
+  handle('home:knot:word', () => companion.knotWord());
+  handle('home:tour:state', () => companion.tourState());
+  handle('home:tour:start', () => { companion.startTour('home'); return companion.tourState(); });
+  handle('home:tour:skip', () => { api.setPreference('tour_done', true); return companion.tourState(); });
+  handle('home:sessions', () => api.listCompanionSessions());
+  handle('home:messages', (id) => api.listCompanionMessages(Number(id)));
+  handle('home:search', (q) => api.searchCompanionMessages(String(q || '').trim().slice(0, 500)));
+  handle('home:session:export', async (id) => {
+    const session = api.listCompanionSessions().find(s => s.id === Number(id));
+    if (!session) throw new Error('Session not found.');
+    const picked = await pick({ properties: ['openDirectory'] });
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+    const root = fs.realpathSync(picked.filePaths[0]);
+    const file = path.resolve(root, 'dash-session-' + session.id + '-' + Date.now() + '.md');
+    if (!inside(root, file) || path.dirname(file) !== root) throw new Error('Export is outside the chosen folder.');
+    const text = '# ' + (session.title || 'DASH session') + '\n\n' + session.started_at + '\n\n' + api.listCompanionMessages(session.id).map(m => '**' + m.channel + '** (' + m.ts + ')\n\n' + m.text).join('\n\n');
+    fs.writeFileSync(file, text + '\n', { encoding: 'utf8', flag: 'wx' });
+    return { ok: true, path: file };
+  });
+  handle('home:keeps:list', () => companion.keeps());
+  handle('home:keeps:forget', (key) => { companion.forgetKeep(String(key)); return companion.keeps(); });
+  handle('home:tasks:delete', () => companion.deleteTaskData());
+  handle('home:memory:panel', () => companion.memoryPanel());
+  handle('home:memory:add', (key, value) => { companion.memoryAdd(String(key || 'note').slice(0, 40), String(value || '').slice(0, 500)); return companion.memoryPanel(); });
+  handle('home:memory:remove', (id) => { companion.memoryRemove(String(id || '')); return companion.memoryPanel(); });
+  handle('home:memory:import', (source, text) => { if (!['chatgpt', 'claude', 'gemini', 'ai'].includes(source)) throw new Error('Unknown source.'); companion.memoryImport(source, String(text || '').slice(0, 40000)); return companion.memoryPanel(); });
+  handle('home:memory:forget-source', (source) => { companion.memoryForgetSource(String(source || '')); return companion.memoryPanel(); });
+  handle('home:memory:prompt', () => companion.memoryPrompt());
+  handle('home:recall:panel', () => companion.recallPanel());
+  handle('home:recall:vault', async () => { const p = await pick({ title: 'Choose your notes folder', properties: ['openDirectory'] }); return p.canceled || !p.filePaths[0] ? { canceled: true } : companion.recallSetVault(fs.realpathSync(p.filePaths[0])); });
+  handle('home:recall:vault-clear', () => companion.recallSetVault(''));
+  handle('home:recall:import-folder', () => companion.recallImportFolder());
+  handle('home:recall:import-file', async () => { const p = await pick({ title: 'Import an export (ChatGPT, Claude, Google Takeout, Apple Notes)', properties: ['openFile'], filters: [{ name: 'Export', extensions: ['zip', 'json', 'md'] }] }); return p.canceled || !p.filePaths[0] ? { canceled: true } : companion.recallImportFile(p.filePaths[0]); });
+  handle('home:recall:topics', () => companion.recallTopics());
+  handle('home:recall:watch', (on) => companion.recallSetWatch({ watchImports: Boolean(on) }));
+  handle('home:recall:watch-folder', async (clear) => { if (clear) return companion.recallSetWatch({ watchFolder: '' }); const p = await pick({ title: 'Also watch this folder for exports', properties: ['openDirectory'] }); return p.canceled || !p.filePaths[0] ? { canceled: true } : companion.recallSetWatch({ watchFolder: fs.realpathSync(p.filePaths[0]) }); });
+  handle('home:recall:forget', () => companion.recallForgetChats());
+  handle('home:voice:status', () => companion.voiceStatus());
+  handle('home:voice:install', (name) => companion.voiceInstall(String(name || 'fable')));
+  handle('home:speech:status', () => companion.speechStatus());
+  handle('home:speech:install', () => companion.speechInstall());
+  handle('home:activity', () => companion.activity());
+  handle('home:reminders:list', () => companion.reminders());
+  handle('home:reminders:remove', (id) => companion.reminderRemove(String(id || '')));
+  handle('home:routines:list', () => routines.load(routinesFile));
+  handle('home:routines:delete', (savedAt) => {
+    const rows = routines.load(routinesFile).filter(r => r.savedAt !== savedAt);
+    fs.writeFileSync(routinesFile + '.tmp', JSON.stringify({ routines: rows }, null, 2));
+    fs.renameSync(routinesFile + '.tmp', routinesFile); return rows;
+  });
+  handle('home:notes:list', notes);
+  handle('home:folders:list', () => folders.list().map(f => ({ ...f, topFiles: folders.files(f.id) })));
+  handle('home:folders:add', async () => { const p = await pick({ properties: ['openDirectory'] }); return p.canceled || !p.filePaths[0] ? { canceled: true } : folders.add(p.filePaths[0]); });
+  handle('home:folders:remove', (id) => folders.remove(String(id)));
+  handle('home:folders:toggle', (id, enabled) => folders.toggle(String(id), enabled));
+  handle('home:folders:reindex', (id) => folders.reindex(String(id)));
+  handle('home:intents', () => INTENTS);
+  handle('home:ptt:set', (value) => companion.setPttShortcut(value));
+  handle('home:open-external', (url) => { if (!ALLOWED_EXTERNAL.has(url)) throw new Error('Link is not allowed.'); return shell.openExternal(url); });
+  handle('home:map:get', () => { const p = api.getPreferences(); return { layout: p.companion_map_layout || {}, viewport: p.companion_map_viewport || null }; });
+  handle('home:map:set', (key, value) => {
+    if (!['companion_map_layout', 'companion_map_viewport'].includes(key) || !value || typeof value !== 'object' || JSON.stringify(value).length > 150000) throw new Error('Invalid map preference.');
+    const finite = v => Number.isFinite(v) && Math.abs(v) <= 100000;
+    if (key.endsWith('viewport') ? !(finite(value.offsetX) && finite(value.offsetY) && value.scale >= 0.2 && value.scale <= 2) : !Object.values(value).every(p => p && finite(p.x) && finite(p.y))) throw new Error('Invalid map coordinates.');
+    api.setPreference(key, value); return { ok: true };
+  });
+  handle('home:control', (action) => {
+    const actions = { show: () => companion.show(), hide: () => companion.hide(), tutorial: () => companion.startTour() };
+    for (const corner of ['tl', 'tr', 'bl', 'br']) actions['move-' + corner] = () => { companion.moveKnot({ corner }); return companion.status(); };
+    if (!actions[action]) throw new Error('Unknown control.');
+    return actions[action]();
+  });
+}
+
+/** What DASH knows about the desktop for its prompts (main-companion.js lifestyleSnapshot). */
+function lifestyleSnapshot() {
+  const routines = dash('companion/src/reflex/routines');
+  const keeps = companion ? companion.keeps() : [];
+  const grouped = new Map();
+  for (const item of keeps) { const name = item.app.process; if (!grouped.has(name)) grouped.set(name, []); grouped.get(name).push(item.task); }
+  return { schema_version: 1, generated_at: new Date().toISOString(), product: 'DASH',
+    folders: (folders ? folders.list() : []).map(f => ({ label: f.label, files: f.files, enabled: f.enabled })),
+    routines: routines.load(path.join(dataRoot, 'reflex-routines.json')).map(r => ({ name: r.name, steps: r.steps.length })),
+    keeps: [...grouped].map(([a, tasks]) => ({ app: a, tasks })),
+    sessions_today: api.listCompanionSessions().filter(s => new Date(s.started_at).toDateString() === new Date().toDateString()).length,
+    notes: 0, next_moves: [] };
+}
+
+/**
+ * Start DASH 2.0. opts: { app, dash2View, log }. Resolves when the overlay,
+ * tray, talk key and dashboard IPC are up. Throws on failure (main.js logs it).
+ */
+async function start(opts) {
+  if (started) return companion;
+  started = true;
+  const t0 = Date.now();
+  app = opts.app; dash2View = opts.dash2View; if (opts.log) log = opts.log;
+  dataRoot = path.join(app.getPath('userData'), 'dash2');
+  fs.mkdirSync(path.join(dataRoot, 'companion'), { recursive: true });
+  // Unpackaged, Electron's own resources folder has none of DASH's models or helpers.
+  // Packaged, electron-builder puts them in process.resourcesPath (extraResources).
+  if (!app.isPackaged) { try { Object.defineProperty(process, 'resourcesPath', { value: path.join(__dirname, '..', '..', 'resources'), configurable: true, writable: true }); } catch (_) { /* packaged lookup only */ } }
+  installElectronShim();
+
+  store = dash('companion/src/store');
+  store.setStandalone(true);
+  ai = dash('src/ai');
+  const secrets = dash('src/secrets');
+  const sttLocal = dash('src/stt-local');
+  const db = dash('src/db');
+  api = db.api;
+  const database = await db.open(path.join(dataRoot, 'data'));
+  secrets.init(dataRoot);
+  sttLocal.init({ userData: dataRoot });
+  const sources = createAiSources();
+
+  // Fable (DASH's own voice) loads early when it is on disk, so DASH's first word is Fable.
+  try {
+    const { createVoice } = dash('companion/src/voice');
+    global.__dashVoice = createVoice({ userData: dataRoot, settings: { get: () => store.getSettings() }, log: (m) => log('[voice] ' + m) });
+    const st = global.__dashVoice.status();
+    if (st.installed && st.voice !== 'system') global.__dashVoice.warm().catch(() => {});
+  } catch (e) { log('[voice] at start: ' + e.message); }
+
+  const { createFolders } = dash('companion/home/folders');
+  folders = createFolders({ api, database, userData: dataRoot, onProgress: (value) => send('home:indexing', value) });
+
+  companion = dash('companion').initCompanion({
+    standalone: true,
+    desktopComplete: (p, o) => sources.completeWithFallback(p, o),
+    desktopWarm: (o) => ((!aiSource.choice || aiSource.active().source === 'claude-code') ? ai.warm(o) : false),
+    audioRoot: () => path.join(dataRoot, 'companion', 'audio'),
+    showDesktop: () => showView('start'),
+    showMyDash: () => showView('mydash'),
+    showSettings: (section) => showView('settings', section ? { section: String(section) } : null),
+    onCapturePolicy: () => { /* FacultyMind's window follows its own rules */ },
+    onVoiceState: (s) => send('home:voice', s),
+    onSpeechState: (s) => send('home:speech', s),
+    onReminders: (rows) => send('home:reminders', rows),
+    onRecall: (panel) => send('home:recall', panel),
+    onStateChange: (s) => send('home:state', s),
+    getDesktopState: lifestyleSnapshot,
+    folderContext: (q) => folders.context(q),
+    onSettingsChanged: () => send('home:settings', publicSettings()),
+    onTaskEvent: (p) => send('home:tasks', p),
+    onKnotWord: (w) => send('home:knot', w),
+    tourPrefs: { get: () => api.getPreferences(), set: (k, v) => api.setPreference(k, v) },
+    onTourState: (s) => send('home:tour', s),
+    tourAi: async () => ({ cli: !!(await ai.status()).cli, key: sources.createLLM(store.getSettings()).ready, hosted: false }),
+    tourTestKey: (which) => testKeys(String(which || '')),
+    tourSaveKey: (kind, key) => settingsPatch({ apiKeys: { [kind]: String(key || '') } }),
+    // FacultyMind's own windows (chat mic, clipboard): allowed, as before the merge.
+    permissionFallback: () => true,
+    onSessionStart: (meta) => (store.getSettings().persistTranscripts === false ? null : api.addCompanionSession(meta)),
+    onSessionEnd: (id, meta) => { const first = api.listCompanionMessages(id)[0]; api.updateCompanionSession(id, { ended_at: meta.ended_at, audio_path: meta.audio_path || '', title: first ? first.text.slice(0, 80) : 'Silent session' }); api.flushPersist(); send('home:state', companion.status()); },
+    onMessage: (id, turn) => { if (store.getSettings().persistTranscripts !== false) api.addCompanionMessage(id, turn); send('home:state', companion.status()); },
+  });
+  registerHomeIpc(sources);
+  db.setSaveStateListener((s) => send('home:save-state', s));
+  // DASH's quiet moment (weekly report, morning line): every five minutes, from two minutes in.
+  const first = setTimeout(() => {
+    if (stopped) return;
+    try { companion.channelTick(); } catch (_) { /* best effort */ }
+    const every = setInterval(() => { try { companion.channelTick(); } catch (_) { /* best effort */ } }, 5 * 60000);
+    if (every.unref) every.unref();
+    timers.push(every);
+  }, 120000);
+  if (first.unref) first.unref();
+  timers.push(first);
+  dash2View.setReady(true);
+  log('[dash2] host started in ' + (Date.now() - t0) + ' ms (data ' + dataRoot + ')');
+  return companion;
+}
+
+/** Run once from main.js's before-quit: DASH's windows, helpers and its database flush. */
+function shutdown() {
+  if (stopped || !started) return;
+  stopped = true;
+  for (const t of timers) { clearTimeout(t); clearInterval(t); }
+  try { if (dash2View) dash2View.setReady(false); } catch (_) { /* window gone */ }
+  try { if (companion && companion.shutdown) companion.shutdown(); } catch (e) { log('[dash2] shutdown: ' + e.message); }
+  try { if (global.__dashVoice && global.__dashVoice.close) global.__dashVoice.close(); } catch (_) { /* already closed */ }
+  try { if (api && api.flushPersist) api.flushPersist(); } catch (e) { log('[dash2] flush: ' + e.message); }
+  log('[dash2] host stopped');
+}
+
+module.exports = { start, shutdown, DASH_DIR, isStarted: () => started && !stopped,
+  // tests only: the electron that src/dash2 files see
+  _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; } } };

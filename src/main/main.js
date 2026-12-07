@@ -1,6 +1,24 @@
+// DASH2-2: DASH 2.0's screen-capture worker is this same exe started with capture-worker.js
+// (src/dash2/companion/src/guide/capture-client.js). It must run before anything else, and
+// before the single-instance lock, or it would only focus FacultyMind and exit.
+{ const worker = process.argv.find(a => /capture-worker[.]js$/i.test(a)); if (worker) { require(worker); return; } }
+
 const { app, BrowserWindow, ipcMain, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
+
+// DASH2-2: one FacultyMind per profile. A second launch focuses the first (its window,
+// with DASH inside) and exits. (The test harness's fake app has no lock: treated as held.)
+if (typeof app.requestSingleInstanceLock === 'function' && !app.requestSingleInstanceLock()) { app.quit(); return; }
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
+// DASH2-4: DASH 2.0's dashboard screens as the DASH tab's sub-tabs (a webview).
+const dash2View = require('./dash2-view');
 
 const studentCrypto = require('../modules/security/student-crypto');
 
@@ -191,12 +209,25 @@ function createWindow() {
   mainWindow.on('closed', () => {
     appLog('[WINDOW] closed');
     mainWindow = null;
+    // Shad, 2026-12-07: closing FacultyMind quits everything, DASH included (its overlay
+    // and tray windows would otherwise keep the app alive with no window-all-closed).
+    app.quit();
   });
 
   mainWindow.once('ready-to-show', async () => {
     if (mainWindow.isDestroyed()) return;
     mainWindow.show();
     appLog('[WINDOW] shown (ready-to-show)');
+
+    // DASH2-2: DASH 2.0 (voice, overlay, tray, dashboard) starts after FacultyMind is on screen,
+    // on its own turn of the event loop; a DASH failure is logged and never breaks FacultyMind.
+    setImmediate(() => {
+      if (process.env.FM_NO_DASH2 === '1') return;
+      try {
+        require('./dash2-host').start({ app, dash2View, log: appLog })
+          .catch(e => appLog(`[dash2] start failed: ${e.stack || e}`));
+      } catch (e) { appLog(`[dash2] start failed: ${e.stack || e}`); }
+    });
 
     // Pre-warm the local model in the background, whether or not Labs is on: the first
     // hero-flow run otherwise pays the whole model load (57 s on the 8 GB laptop).
@@ -284,7 +315,10 @@ function installNavigationGuards(win) {
     }
   });
   win.webContents.setWindowOpenHandler(openHttpsExternally);
+  dash2View.attach(win);
   win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    // DASH2-4: DASH 2.0's own dashboard page gets its locked-down prefs in dash2-view.js.
+    if (dash2View.prepareWebview(webPreferences, params)) return;
     delete webPreferences.preload;
     delete webPreferences.preloadURL;
     webPreferences.nodeIntegration = false;
@@ -350,22 +384,33 @@ app.whenReady().then(async () => {
   const { startEmailMonitor } = require('../modules/email/notifications');
   const activeKeystore = keychain || portableConfig;
   // Shad, 2026-12-07: email is a core feature again; the monitor only polls when Gmail is connected.
-  if (activeKeystore && aiRouter) startEmailMonitor(activeKeystore, aiRouter, { assistantOn: labsEnabled });
+  if (activeKeystore && aiRouter) startEmailMonitor(activeKeystore, aiRouter, { assistantOn: labsEnabled, getWindow: () => mainWindow });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
-app.on('window-all-closed', async () => {
+// ─── Quit: one run-once cleanup (DASH2-2) ─────────────────────────────────────
+// Closing the window quits everything (Shad, 2026-12-07). DASH's overlay and tray
+// windows mean window-all-closed may never fire, so the cleanup that lived there
+// runs from before-quit instead: once, the quit held until it finishes, capped at
+// 30 s in total. Deleting the decrypted vault/email temp copies comes first, always.
+const QUIT_CAP_MS = 30000;
+let quitState = 'idle';   // idle -> running -> done
+
+async function quitCleanup() {
+  wipeOpenedCopies();
   if (scheduleNotifyInterval) clearInterval(scheduleNotifyInterval);
   if (reminderInterval) clearInterval(reminderInterval);
-  wipeOpenedCopies();
   if (cortexPeriodicInterval) clearInterval(cortexPeriodicInterval);
-  
+  // DASH 2.0: its windows, tray, talk key, helper processes; its own database is flushed.
+  try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${e.message}`); }
+  // The shared Claude Code pool (FacultyMind + DASH): spares killed, prompt files deleted.
+  try { require('../modules/ai/claude-pool').closePool(); } catch (_) {}
+
   try {
      const aiRouter = require('../modules/ai/model-router');
-     const keychainModule = require('../modules/security/keychain');
      const { storeReflection } = require('../modules/memory/memory-manager');
      const activeModel = aiRouter.getActiveModel();
      const { getApiKey, isUsable } = require('../modules/ai/api-key');
@@ -380,8 +425,21 @@ app.on('window-all-closed', async () => {
   if (dbModule) try { dbModule.close(); } catch (_) {}
   // Terminate Tesseract OCR worker if it was used this session
   try { const { terminateWorker } = require('../modules/blooms/ocr-engine'); await terminateWorker(); } catch (_) {}
-  if (process.platform !== 'darwin') app.quit();
+}
+
+app.on('before-quit', (event) => {
+  if (quitState === 'done') return;
+  event.preventDefault();
+  if (quitState === 'running') return;
+  quitState = 'running';
+  appLog('[QUIT] cleanup started');
+  let capTimer = null;
+  const cap = new Promise(resolve => { capTimer = setTimeout(() => { appLog('[QUIT] cleanup cap reached (30 s)'); resolve(); }, QUIT_CAP_MS); });
+  Promise.race([quitCleanup().catch(e => appLog(`[QUIT] cleanup: ${e.stack || e}`)), cap])
+    .finally(() => { clearTimeout(capTimer); quitState = 'done'; appLog('[QUIT] cleanup done'); app.quit(); });
 });
+
+app.on('window-all-closed', () => app.quit());
 
 // ─── Schedule notification loop ───────────────────────────────────────────────
 
@@ -754,14 +812,17 @@ function setupIpcHandlers() {
       // Only DASH's own commands, and only when they read cleanly ("write a short note on Bloom's" stays chat).
       const ruleHit = (options?.history && options.history.length > 0)
         ? require('../modules/ai/intent-rules').classifyByRules(message) : null;
-      const isCommand = !!ruleHit && midChatCommand(ruleHit, message);
+      // DASH-UI5: a short mid-chat "find <word>" that matches a saved vault title is a vault search.
+      const titleHit = (options?.history && options.history.length > 0 && !ruleHit && dbHandle)
+        ? require('../modules/ai/entity-fixups').vaultTitleHit(dbHandle, message) : null;
+      const isCommand = (!!ruleHit && midChatCommand(ruleHit, message)) || !!titleHit;
       if (options?.history && options.history.length > 0 && !isCommand) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
       }
 
       // Step 1: Classify intent (first message, or a clear command mid-conversation)
-      const intent = await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
+      const intent = titleHit || await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
 
       // Step 2: Route to correct module handler
       const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() };
