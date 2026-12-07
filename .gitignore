@@ -32,3 +32,9 @@ eval/.cache/
 
 # offline assets gathered at build time (scripts/prepare-offline-assets.js)
 /vendor/
+
+# DASH 2.0 large binaries (DASH2-1): copied by scripts/fetch-dash2-resources.js, never committed.
+# resources/win/*.ps1 is small and IS committed.
+/resources/whisper/
+/resources/whisper-models/
+/resources/embed-models/

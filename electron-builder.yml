@@ -11,6 +11,12 @@ files:
   - src/**/*
   - assets/**/*
   - package.json
+  # DASH2-1: licence texts travel with the app (upstream MIT notice, Parakeet CC-BY-4.0 credit)
+  - LICENSE
+  - NOTICE
+  - THIRD_PARTY_NOTICES
+  # DASH 2.0's own tests are not shipped
+  - "!src/dash2/test/**"
   # src/database/seeds/ stays in: db.js requires seeder.js, and the ICE301 demo comes from there
   # Native module binaries are NOT excluded here: asarUnpack (below) moves them out of the archive.
   # Excluding them dropped better-sqlite3's .node from the build entirely, so the installed app
@@ -26,6 +32,11 @@ asarUnpack:
   # @xenova/transformers ships WASM fallback files that must be on disk
   - "node_modules/@xenova/transformers/dist/*.wasm"
   - "node_modules/@xenova/transformers/dist/*.js"
+  # DASH 2.0 (DASH2-1): offline speech (sherpa-onnx N-API + its DLLs) and the PowerShell helpers,
+  # which powershell.exe cannot read from inside app.asar (win/ocr.js reads app.asar.unpacked).
+  - "node_modules/sherpa-onnx-node/**"
+  - "node_modules/sherpa-onnx-win-x64/**"
+  - "src/dash2/**/*.ps1"
 
 # ── Extra resources (outside ASAR, accessible via process.resourcesPath) ─────
 # The ONNX model cache lives in userData (set in embedding-engine.js) so it
@@ -41,6 +52,16 @@ extraResources:
     to:   "offline"
     filter:
       - "**/*"
+  # DASH 2.0 (DASH2-1): whisper.cpp + model, the recall embedding model, PowerShell helpers.
+  # The large folders come from scripts/fetch-dash2-resources.js (not in git).
+  - from: "resources/whisper"
+    to:   "whisper"
+  - from: "resources/whisper-models"
+    to:   "whisper-models"
+  - from: "resources/embed-models"
+    to:   "embed-models"
+  - from: "resources/win"
+    to:   "win"
 
 # ── Windows installer ─────────────────────────────────────────────────────────
 win:

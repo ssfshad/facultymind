@@ -1,0 +1,8 @@
+FacultyMind
+===========
+
+Copyright (c) 2026 Shad. FacultyMind is distributed under the MIT License (see LICENSE).
+
+FacultyMind includes DASH 2.0 (src/dash2), MIT-licensed, Copyright (c) 2026 Pranav Desu and
+Copyright (c) 2026 shad, and downloads the NVIDIA NeMo Parakeet speech model (CC BY 4.0) on
+first use of offline speech. Full texts and the other third-party components: THIRD_PARTY_NOTICES.

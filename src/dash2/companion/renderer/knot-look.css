@@ -1,0 +1,25 @@
+/* DASH's accent by state. The engine (knot-engine.js) draws the mark from
+   the same colours in knot-spec.js; these rules give the rest of the CSS
+   (glows, the fallback mark) the matching value. A test keeps the two equal.
+   White at rest, orchid listening, amber working and thinking, blue reading
+   and speaking. The numbers are character.accent in knot-spec.js. */
+#orb, #orb.k3d { --knot-accent: #F5F5F7; }
+#toolbar[data-knot-state='listening'] #orb { --knot-accent: #C58AFF; }
+#toolbar[data-knot-state='thinking'] #orb { --knot-accent: #FFC76A; }
+#toolbar[data-knot-state='reading'] #orb { --knot-accent: #59B9FF; }
+#toolbar[data-knot-state='working'] #orb { --knot-accent: #FFC76A; }
+/* Focus guard: coral while it is keeping the feeds shut, green for a beat when
+   it lets go. The working states above still paint over it. */
+#toolbar[data-knot-state='idle'] #orb[data-guard='active'], #toolbar[data-knot-state='ready'] #orb[data-guard='active'] { --knot-accent: #F2735E; --knot-accent-soft: rgba(242,115,94,.6); }
+#toolbar[data-knot-state='idle'] #orb[data-guard='done'], #toolbar[data-knot-state='ready'] #orb[data-guard='done'] { --knot-accent: #5BC48C; --knot-accent-soft: rgba(91,196,140,.6); }
+
+/* DASH credit: a small signature under the mark. It sits on a dark pill so it reads over any window,
+   uses whole-pixel sizes and no transform so the text is drawn crisp, and never takes a click. */
+#dash-credit {
+  position: absolute; left: 50%; margin-left: -32px; width: 64px; bottom: 2px;
+  height: 12px; line-height: 12px; text-align: center; white-space: nowrap;
+  z-index: 6; border-radius: 6px; background: rgba(8, 10, 20, .8);
+  font: 600 9px/12px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
+  color: #f5f5f7; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+}

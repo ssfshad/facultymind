@@ -1,0 +1,10 @@
+DASH
+====
+DASH is distributed under the MIT License (see LICENSE). Portions are derived from MIT-licensed
+software whose copyright notice is kept in LICENSE.
+
+Third-party components keep their own licenses:
+  - Electron and Chromium (a packaged build includes LICENSES.chromium.html)
+  - whisper.cpp / ggml (MIT), all-MiniLM-L6-v2 (Apache-2.0), onnxruntime (MIT), sherpa-onnx (Apache-2.0)
+  - The NVIDIA NeMo Parakeet speech model, downloaded on first run from its public release
+    (CC-BY-4.0): https://github.com/k2-fsa/sherpa-onnx

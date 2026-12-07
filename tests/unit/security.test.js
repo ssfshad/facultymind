@@ -91,12 +91,21 @@ describe('encryption: anonymise / reAssociate', () => {
       assert.ok(src.includes(`sendCloud(${fn},`), `${fn} is never routed through sendCloud`);
     }
     // No other file talks to a cloud AI endpoint directly (WhisperFlow audio is the known Labs exception)
+    // DASH 2.0 own cloud calls: privacy is Shad's decision (2026-12-07), not gated by pii-guard.
+    // Named files only (never the whole src/dash2 folder); a new DASH file that calls a cloud API fails here.
+    const DASH2_OWN_CLOUD = new Set([
+      'src/dash2/companion/src/ask-error.js',  // only names the provider in an error line ("generativelanguage" -> Gemini)
+      'src/dash2/companion/src/llm.js',        // DASH's own Gemini / Anthropic / OpenAI answer providers (the person's keys)
+      'src/dash2/companion/src/stt.js',        // DASH's cloud speech-to-text fallback (OpenAI / Gemini keys)
+      'src/dash2/src/ai.js',                   // DASH's Anthropic API path (the person's own key)
+    ]);
     const hits = [];
     (function walk(dir) {
       for (const f of fs.readdirSync(dir)) {
         const p = path.join(dir, f);
         if (fs.statSync(p).isDirectory()) { if (!/renderer/.test(p)) walk(p); continue; }
         if (!p.endsWith('.js') || p.endsWith('model-router.js') || p.endsWith('whisperflow.js')) continue;
+        if (DASH2_OWN_CLOUD.has(path.relative(h.ROOT, p).split(path.sep).join('/'))) continue;
         if (/api\.anthropic\.com|api\.openai\.com|generativelanguage|openrouter\.ai\/api|@anthropic-ai\/sdk|require\('openai'\)|@google\/generative-ai/.test(fs.readFileSync(p, 'utf8'))) hits.push(p);
       }
     })(path.join(h.ROOT, 'src'));
