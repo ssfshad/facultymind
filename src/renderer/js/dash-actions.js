@@ -129,7 +129,8 @@
 
     if (kind === 'reminder' && verb === 'done') {
       const r = await window.api.reminders.done(Number(arg));
-      return say(r.ok ? `✓ Done: **${r.title}**. I won't remind you about it again.` : `⚠️ ${r.error}`);
+      const cancelled = /Cancel/.test(el?.textContent || '');
+      return say(r.ok ? (cancelled ? `✕ Cancelled: **${r.title}**.` : `✓ Done: **${r.title}**. I won't remind you about it again.`) : `⚠️ ${r.error}`);
     }
     if (kind === 'reminder' && verb === 'snooze') {
       const r = await window.api.reminders.snooze(Number(arg), 10);

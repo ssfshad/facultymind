@@ -391,7 +391,7 @@ async function handleShadsyncQuery(intent, { db }) {
     
     return { 
       text: responseText,
-      data: { action: 'open_shadsync', course_code: courseCode }
+      data: { action: 'open_shadsync', course_code: courseCode, buttons: [{ label: 'Open ShadSync OBE', action: 'nav:shadsync' }] }
     };
   } catch (err) {
     if (isPolicyError(err)) throw err;

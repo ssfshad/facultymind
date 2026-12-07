@@ -9,6 +9,8 @@
 
 ---
 
+> **DASH by chat (2026-12-07, later):** Vault (notes, links, any file encrypted, find/open/delete), Schedule (add/delete class, lesson log), reminders that go off, and new-email alerts with Summarise / Show whole email / attachment Open or → Vault. Verified live on the scratch profile (email part only with fakes until Gmail is reconnected). Commits b0a7dae..9df8993.
+
 > **MVP sweep (2026-12-07, for the Dec 13 show):** every screen clicked through on a scratch demo profile with Claude (my login). Email, Vault, Quick Portal and DIU Teachers Portal are core again (always shown). Fixed: LAB2, EM1-EM4 (email reader with attachments, inbox at once), BL11 (Claude login wins over auto-routing), AI3 (Claude login was switched to Local AI at every start), SS6, SS8, SCH3, SET2, VC2, VA4, VA5, PT1. Open: EM5 (Gmail sign-in expired; reconnect), SY2 (accuracy). 409 tests, 0 fail, 14 todo. Details: .claude/BUGLOG.md.
 
 > **Hero flow (2026-11-27): runs end to end in the app UI.** Question paper (Bloom's, saved as an analysis, migration 008) → plain per-question marks sheet joined to the paper (max marks + Bloom's from the paper, CLO per question suggested then confirmed) → CLO/CO/PO attainment → AI explanation of each weak CLO (local model, every number fact-checked, code-written fallback) → BAETE PDF with the explanation. VERIFIED on the Desktop demo files, scratch profile, qwen2.5:3b: ≈ 18 s machine time (Bloom's 8.4 s, explanation 9.1 s). Fixed on the way: BL3 (labels glued, max marks dropped), BL4 (MarkItDown 17-20 s per PDF → text layer, 141/141 questions identical), BL5, LAB1 (no Labs flag: email classification + Cortex ran on every start; now default off). 381 tests, 0 fail, 14 todo.

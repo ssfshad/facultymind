@@ -6,6 +6,15 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-07 (later): DASH works with the Vault, Schedule, reminders and Email by chat** (commits b0a7dae, 3cfdfdc, eb3e231, 9df8993).
+   - [x] DASH-1 commands routed mid-conversation (only clean DASH commands; chat follow-ups stay chat).
+   - [x] DASH-2 Vault: any file kept encrypted (Add > File, drop, floating chat "save it to my vault", chat "create a file named x.txt with: …"); find by part of the name or note text; "open X" opens the one clear match; delete by chat with a confirm button.
+   - [x] DASH-3 add/delete class by chat (confirm button), lesson log by chat.
+   - [x] DASH-4 reminders actually go off (Windows notification + DASH message, Done / Snooze); list and cancel by chat; no flood of old reminders.
+   - [x] DASH-5 new email → DASH message with Summarise / Show whole email / attachment Open or → Vault (code-written, instant; student-looking emails summarised by the local model only).
+   - [ ] **Shad: reconnect Gmail**, then test the email alert + Summarise + attachment → Vault live.
+   - [ ] Flag for Shad (Rule 5): the email *classifier* (classifyBatch) still sends sender + snippet to the cloud model when Claude is the provider. Recommended: classify with rules + local model only.
+
 **2026-12-07: MVP show on Dec 13 (Shad).** Priorities he set: every visible button works, the app is fast,
 Gmail works (click an email → whole email + attachments), AI on **Claude (my login)** for now; accuracy,
 local-model tuning and the clean-PC install come later; after the MVP, AI update + DASH work (Shad has a plan).
