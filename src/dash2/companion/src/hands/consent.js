@@ -8,7 +8,7 @@
 // A spoken "yes" that answers DASH's own question counts once, for that
 // step, never for money. Pure functions and one small pending-card store.
 
-// DASH: wider than upstream. Also asks for move / rename / overwrite, installs, power actions, and
+// DASH: wider than before. Also asks for move / rename / overwrite, installs, power actions, and
 // permission prompts (Allow, Grant, Run as administrator), on top of delete / send / pay / post.
 const RISKY_LABEL = /\b(buy|purchase|pay|checkout|check out|place order|order now|confirm order|send|submit|delete|remove|discard|erase|trash|transfer|subscribe|sign out|log out|logout|book|publish|post|share|merge|deploy|uninstall|reset|format|empty|clear all|apply|save changes|turn in|hand in|move|move to|cut|rename|overwrite|replace|replace all|install|restart|shut ?down|sleep|hibernate|permanently|run as administrator|allow|grant|authori[sz]e|disable|turn off|wipe|clean up)\b/i;
 const SAFE_LABEL = /\b(apply (filters?|changes?|settings?)|sort|filter|search|cancel|close|back|next|previous|open|view|show|details?|more|less|expand|collapse|refresh|reload|home|help)\b/i;

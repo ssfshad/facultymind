@@ -3,7 +3,7 @@
 //
 // Model: sentence-transformers/all-MiniLM-L6-v2 (Apache-2.0), the ONNX export
 // with int8 weights (Xenova/all-MiniLM-L6-v2, onnx/model_quantized.onnx, 23 MB),
-// the same model Odysseus loads through fastembed. 384 numbers per passage,
+// a small, well-known sentence model. 384 numbers per passage,
 // mean-pooled and unit length, so a dot product is the cosine similarity.
 // Run with onnxruntime-node on this machine's CPU: no network, no cloud.
 //
