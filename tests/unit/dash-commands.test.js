@@ -288,4 +288,16 @@ describe('DASH-UI5: "find <file-like name>" is a vault search, also mid-conversa
     const c = await h.invoke('ai:peek-intent', 'find a good example of recursion', { midChat: true });
     assert.equal(c.intent, null);
   });
+  // Live: mid-chat "find chalkfile" (no file-like token) went to the chat model, which invented a vault answer.
+  test('"find <word of a saved title>" is a vault search only when a saved title has that word', () => {
+    const { db } = h.freshDb();
+    db.prepare("INSERT INTO vault_items (title, type) VALUES ('a3-chalkfile.txt', 'file'), ('Exam duty', 'note')").run();
+    assert.equal(fix.vaultTitleHit(db, 'find chalkfile')?.entities.query, 'chalkfile');
+    assert.equal(fix.vaultTitleHit(db, 'where is my exam duty note?')?.intent, 'VAULT_SEARCH');
+    for (const msg of ['find recursion examples', 'find a good example of recursion', 'tell me about chalkfile', 'find the chalkfile email',
+      'find chalkfile and then explain how merge sort works step by step']) {
+      assert.equal(fix.vaultTitleHit(db, msg), null, msg);
+    }
+    assert.equal(fix.vaultTitleHit(null, 'find chalkfile'), null);
+  });
 });

@@ -164,4 +164,28 @@ function quickEntities(intent, text, now = new Date()) {
   return null;
 }
 
-module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery };
+/**
+ * DASH-UI5: mid-conversation "find chalkfile" has no rule hit, so the chat model answered it and made up
+ * a vault result. A short find whose search words all appear in one saved vault title is a vault search.
+ * Returns a full rule-style classification, or null. Titles are plain text; nothing leaves the machine.
+ */
+function vaultTitleHit(db, text) {
+  const m = String(text || '').trim();
+  const t = m.toLowerCase().replace(/\s+/g, ' ');
+  if (!db || !m || t.split(' ').length > 6) return null;
+  if (!/^(please\s+)?(find|search( for)?|look (up|for)|locate|where is|where's)\b/.test(t)) return null;
+  if (/\b(e-?mails?|mail|inbox|portal|blc)\b/.test(t)) return null;
+  const q = vaultQuery(m);
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length >= 3 && !/^(notes?|files?|links?|passwords?|documents?|docs?|pdfs?)$/.test(w));
+  if (!words.length) return null;
+  let titles;
+  try { titles = db.prepare('SELECT title FROM vault_items').all().map(r => String(r.title || '').toLowerCase()); } catch (_) { return null; }
+  if (!titles.some(title => words.every(w => title.includes(w)))) return null;
+  return {
+    intent: 'VAULT_SEARCH', confidence: 1,
+    entities: { course_code: null, student_name: null, datetime: null, reminder_text: null, model: null, email_category: null, portal: null, clo_text: null, query: q },
+    raw_query: m, source: 'rule',
+  };
+}
+
+module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit };
