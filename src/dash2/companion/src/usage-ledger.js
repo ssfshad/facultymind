@@ -113,7 +113,7 @@ const OUTCOME_LABELS = { ok: 'Done', explain: 'Answered in words', 'step-failed'
 function providerLabel(provider) {
   const p = String(provider || '').toLowerCase();
   if (!p) return '';
-  if (/claude \(desktop\)|claude code|cli/.test(p)) return 'Claude Code';
+  if (/claude \(desktop\)|claude code|cli/.test(p)) return 'Claude (my login)';
   if (/anthropic|claude/.test(p)) return 'Claude';
   if (/gemini|google/.test(p)) return 'Gemini';
   if (/openai|gpt/.test(p)) return 'OpenAI';

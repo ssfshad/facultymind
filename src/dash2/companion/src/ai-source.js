@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SOURCES = ['claude-code', 'gemini', 'local'];
-const NAMES = { 'claude-code': 'Claude Code', gemini: 'Gemini', local: 'the local model' };
+const NAMES = { 'claude-code': 'Claude (my login)', gemini: 'Gemini', local: 'Local AI' };
 const DEFAULT_GEMINI_LIMIT = 20;
 // A source that failed is left alone this long unless its own reset time is known.
 const DOWN_MS = { quota: 60 * 60 * 1000, signedout: 10 * 60 * 1000, unreachable: 2 * 60 * 1000 };

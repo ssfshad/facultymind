@@ -2928,7 +2928,7 @@ function guideLlm(feature = 'guide') {
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
       if (!r || r.error) {
         const code = r && r.error;
-        if (code === 'no_ai') throw new Error('no AI is set up. Paste a free Gemini key in DASH Settings, or sign in to Claude Code');
+        if (code === 'no_ai') throw new Error('no AI is set up. Paste a free Gemini key in DASH Settings, or sign in to Claude (Settings → AI model → Claude (my login))');
         throw new Error(code + (r && r.detail ? ': ' + r.detail : ''));
       }
       return r.text || '';

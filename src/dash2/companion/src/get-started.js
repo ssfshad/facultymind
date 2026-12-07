@@ -80,6 +80,6 @@ function answerSource({ keys = {}, cli = false, cliOk = false } = {}) {
   return null;
 }
 
-const SOURCE_LABELS = { gemini: 'Gemini', anthropic: 'Anthropic', nvidia: 'Nvidia', 'claude-code': 'Claude Code' };
+const SOURCE_LABELS = { gemini: 'Gemini', anthropic: 'Anthropic', nvidia: 'Nvidia', 'claude-code': 'Claude (my login)' };
 
 module.exports = { AI_STUDIO_URL, SOURCE_LABELS, geminiKeyShape, plainKeyError, answerSource };
