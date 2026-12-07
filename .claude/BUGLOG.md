@@ -37,7 +37,7 @@ Priority levels:
 [OPEN] BUG-SS7 | ShadSync | LOW | Manage Data → Define CLO: Bloom level list stops at Evaluate (no Create) | Found: 2026-12-07
 [OPEN] BUG-SET2 | Settings | LOW | AI Thought Journal → Refresh with no thoughts stays on "Loading…" forever | Found: 2026-12-07
 [OPEN] BUG-SCH3 | Schedule | MEDIUM | A class can be edited but never deleted (edit modal has only Cancel/Save) | Found: 2026-12-07
-[OPEN] BUG-BL11 | Blooms/AI | HIGH | Lesson Plan ignores the chosen provider: "auto-routes" to OpenRouter (all 6 free models now 404) then the local model, so Claude (my login) is never used and it is slow | Found: 2026-12-07
+[FIXED] BUG-BL11 | Blooms/AI | HIGH | Lesson Plan ignores the chosen provider: "auto-routes" to OpenRouter (all 6 free models now 404) then the local model, so Claude (my login) is never used and it is slow | Fix: when the teacher has chosen Claude (my login), OpenRouter/local auto-routing is skipped (model-router keepsAutoRouting) | Fixed: 2026-12-07
 [OPEN] BUG-VC2 | Chat | LOW | Mic button: a click does nothing (press-and-hold only, no hint); needs an OpenAI key, otherwise "Transcription failed" after recording | Found: 2026-12-07
 Checked OK: Schedule add/edit/lesson modals, ShadSync refresh/course switch/Manage Data types/BAETE export (0.5-1.6 s), Bloom's CLO paste on Claude 3.5 s, saved analysis Open, hero flow (Bloom's 1.0 s, import 0.26 s, explanation 17 s local, PDF 0.5 s), Change PIN modal, Add Rule (3 s), DASH chat on Claude 5.3 s. Not clicked (real keychain): Gmail sign-out, key restore/save, API keys, Google creds, portable toggle, DB import/export.
 

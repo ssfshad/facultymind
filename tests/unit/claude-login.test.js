@@ -55,3 +55,37 @@ describe('claude-login provider', () => {
     router.setLocalEnabled(was);
   });
 });
+
+describe('BUG-BL11: the chosen Claude login wins over auto-routing', () => {
+  test('structured tasks (preferOpenRouter / preferLocal) go to Claude login, not OpenRouter or the local model', async () => {
+    const cp = require('child_process');
+    const { EventEmitter } = require('events');
+    const origSpawn = cp.spawn;
+    const calls = [];
+    cp.spawn = (cmd, args) => {
+      calls.push(cmd);
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+      child.kill = () => {};
+      child.stdin = { end: () => setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({ result: '{"ok":true}', usage: {} }));
+        child.emit('close', 0);
+      }) };
+      return child;
+    };
+    const guard = h.src('modules/security/pii-guard');
+    const { db } = h.freshDb();
+    guard.setDbSource(() => db);
+    const was = router.getActiveModel();
+    router.setActiveModel('claude-login');
+    try {
+      assert.equal(router.keepsAutoRouting('claude-login'), false);
+      assert.equal(router.keepsAutoRouting('claude'), true);
+      const r1 = await router.send('Make a lesson plan', {}, { preferOpenRouter: true, openrouterApiKey: 'or-key', systemPrompt: 'x' });
+      const r2 = await router.send('Classify this', {}, { preferLocal: true, systemPrompt: 'x' });
+      assert.equal(r1.model, 'claude-login');
+      assert.equal(r2.model, 'claude-login');
+      assert.deepEqual(calls, ['claude', 'claude']);
+    } finally { cp.spawn = origSpawn; router.setActiveModel(was); }
+  });
+});

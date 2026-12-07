@@ -99,6 +99,11 @@ async function isOllamaAvailable() {
 
 // ─── Main Send ────────────────────────────────────────────────────────────────
 
+/** Whether structured tasks may be re-routed away from the chosen model (OpenRouter / local). */
+function keepsAutoRouting(model) {
+  return model !== 'claude-login';
+}
+
 /**
  * Send a prompt to the active (or specified) AI model.
  *
@@ -127,7 +132,10 @@ async function send(userMessage, context = {}, options = {}) {
   // route to OpenRouter when an OpenRouter key is available — regardless of active
   // model. OpenRouter free-tier 70B models are 50-100x faster than Ollama qwen2.5:14b
   // on CPU and far more accurate. Falls back to Ollama if OpenRouter fails or no key.
-  if (options.preferOpenRouter && model !== 'openrouter' && options.openrouterApiKey) {
+  // BUG-BL11 (Shad, 2026-12-07: "for now the whole thing should work with Claude"): when the teacher
+  // has chosen Claude (my login), that choice wins over both auto-routes below.
+  const honourChoice = !keepsAutoRouting(model);
+  if (!honourChoice && options.preferOpenRouter && model !== 'openrouter' && options.openrouterApiKey) {
     console.log('[ai-router] Auto-routing to OpenRouter (preferred for structured task)');
     try {
       return await sendCloud(sendOpenRouter, userMessage, context, {
@@ -146,7 +154,7 @@ async function send(userMessage, context = {}, options = {}) {
   // CLO mapping) AND Ollama is available, route to Ollama regardless of active model.
   // This gives offline, zero-cost inference. Also serves as fallback when
   // preferOpenRouter is set but OpenRouter is unavailable / no key.
-  if ((options.preferLocal || options.preferOpenRouter) && model !== 'ollama') {
+  if (!honourChoice && (options.preferLocal || options.preferOpenRouter) && model !== 'ollama') {
     const ollamaUp = await isOllamaAvailable();
     if (ollamaUp) {
       console.log('[ai-router] Auto-routing to Ollama (local model available)');
@@ -907,4 +915,5 @@ ${snippet}
   }
 }
 
-module.exports = { send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument };
+module.exports = {
+  keepsAutoRouting, send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument };
