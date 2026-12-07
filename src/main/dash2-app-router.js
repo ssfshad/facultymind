@@ -58,6 +58,31 @@ const DEPT_CODE = /\b(ice|cse|eee|swe|cis|ete|mct|nfe|mat|math|phy|chem|che|eng|
 // Strong FacultyMind words: the ask is FacultyMind's even when no rule matched it.
 const FM_TERM = /\b(clos?|plos?|course outcomes?|program outcomes?|co\s?\d|po\s?\d|bloom'?s?|blooms|baete|shad ?sync|obe|attainment|syllabus|question papers?|marks? sheets?|lesson plans?|lesson log|vault|reminders?|facultymind|faculty mind|teachers? portal|diu portal|blc)\b|\bmy (class|classes|lectures?|e-?mails?|inbox|marks|attendance|schedule|routine|timetable|students?|courses?|sections?)\b/;
 
+// ── DASH2-5c: how offline speech-to-text writes FacultyMind's words (voice asks only) ──
+const DIGIT = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
+const DTOK = '(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\\d)';
+const DEPT_SPOKEN = '(ice|cse|eee|swe|cis|ete|mct|i c e|c s e|e e e|s w e|c i s|e t e)';
+const toDigits = (s) => s.trim().split(/\s+/).map(w => DIGIT[w.toLowerCase()] ?? w).join('');
+const BAETE_NEAR = '(?:reports?|exports?|pdfs?|criteria|accreditation)';
+
+function fixSpoken(text) {
+  let s = String(text || '');
+  s = s.replace(/\b(?:shad|chad|shed)\s?(?:sink|sync|sinc|synch)\b/gi, 'ShadSync');
+  s = s.replace(/\b(?:blooms|bloom's|blum's|blums|blumes)\b(?!\s+(?:in|of)\s+(?:the\s+)?(?:garden|spring))/gi, "Bloom's");
+  s = s.replace(/\bb\s+a\s+e\s+t\s+e\b|\bbaity\b|\bbaety\b/gi, 'BAETE');
+  // "bait" only next to report / export / criteria ("the bait shop" stays)
+  s = s.replace(new RegExp('\\bbait\\b(?=\\s+(?:\\w+\\s+)?' + BAETE_NEAR + '\\b)', 'gi'), 'BAETE')
+    .replace(new RegExp('(\\b' + BAETE_NEAR + '\\s+(?:\\w+\\s+)?(?:the\\s+)?)bait\\b', 'gi'), '$1BAETE');
+  // course codes: "ice three oh one", "ice 3 0 1", "i c e 301", "cse four nine nine"
+  s = s.replace(new RegExp('\\b' + DEPT_SPOKEN + '\\s+((?:' + DTOK + '\\s+){2,3}' + DTOK + ')\\b', 'gi'),
+    (_, d, n) => d.replace(/\s+/g, '').toUpperCase() + toDigits(n));
+  s = s.replace(new RegExp('\\b' + DEPT_SPOKEN + '\\s?(\\d{3,4})\\b', 'gi'), (_, d, n) => d.replace(/\s+/g, '').toUpperCase() + n);
+  // "c l o two", "see low 2", "clo three" -> CLO2 / CLO3
+  s = s.replace(new RegExp('\\b(?:c\\s+l\\s+o|see\\s+low|sea\\s+low|c\\s+low|clo)\\s+(' + DTOK + ')\\b(?!\\s*(?:prices?|cost))', 'gi'),
+    (_, n) => 'CLO' + toDigits(n));
+  return s;
+}
+
 // ── the judgement ───────────────────────────────────────────────────────────
 
 /** The words with a wake word / politeness in front and punctuation at the end taken off (case kept). */
@@ -387,7 +412,8 @@ function createAppRouter(deps = {}) {
   /** hooks.routeToApp: true = FacultyMind took the ask (the turn finishes in the background). */
   async function route(text, meta = {}) {
     let d;
-    try { d = decide(text, { db: getDb() }); } catch (e) { log('[dash2-router] decide: ' + e.message); return false; }
+    const voiced = !(meta && meta.source === 'typed');
+    try { d = decide(voiced ? fixSpoken(text) : text, { db: getDb() }); } catch (e) { log('[dash2-router] decide: ' + e.message); return false; }
     if (!d.handled) return false;
     const source = meta && meta.source === 'typed' ? 'typed' : 'voice';
     if (isLocked()) {
@@ -409,4 +435,4 @@ function createAppRouter(deps = {}) {
   return { route, decide: route.decide, runTurn, idle: route.idle };
 }
 
-module.exports = { createAppRouter, decide, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
+module.exports = { createAppRouter, decide, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
