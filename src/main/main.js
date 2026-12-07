@@ -876,7 +876,9 @@ function setupIpcHandlers() {
   ipcMain.handle('ai:peek-intent', (_, message, opts) => {
     try {
       const ib = require('../modules/ai/intent-branch');
-      const hit = require('../modules/ai/intent-rules').classifyByRules(message);
+      // a short "find <word>" naming a saved vault title is a vault search (as ai:send reads it)
+      const hit = require('../modules/ai/intent-rules').classifyByRules(message)
+        || (dbHandle ? require('../modules/ai/entity-fixups').vaultTitleHit(dbHandle, message) : null);
       const intent = hit && (!opts?.midChat || midChatCommand(hit, message)) ? hit.intent : null;
       const branch = ib.intentToBranch(intent, message);
       return { branch, label: ib.branchLabel(branch, intent), intent };

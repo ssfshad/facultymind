@@ -297,4 +297,15 @@ describe('DASH2-5: main.js wiring', () => {
     assert.equal(r.intent, 'REMINDER_LIST');
     assert.equal(await route("what's on my screen", { source: 'voice' }), false);
   });
+  test('ai:peek-intent: a first-message "find <saved title word>" lights the vault branch, as ai:send reads it', async () => {
+    await h.bootMain();
+    const db = h.src('database/db').getDb();
+    if (!db) return;   // no DB in this boot: covered by the vault title test above
+    db.prepare("INSERT INTO vault_items (title, type) VALUES ('peekchalk notes', 'note')").run();
+    const r = await h.invoke('ai:peek-intent', 'find peekchalk', {});
+    if (r.locked) return;
+    assert.deepEqual([r.branch, r.intent], ['vault', 'VAULT_SEARCH']);
+    const c = await h.invoke('ai:peek-intent', 'find cheap flights', {});
+    assert.equal(c.intent, null);
+  });
 });
