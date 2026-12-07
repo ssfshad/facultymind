@@ -10,6 +10,11 @@ async function handleNlQuery(db, userMessage, courseCode) {
     return `I couldn't find a course matching "${courseCode}". Please select an active course or add one first.`;
   }
 
+  // BUG-SS8 (answered from the data, no AI call needed): "which CLO is weakest / lowest" got the generic fallback (no numbers)
+  if (/\b(weak|weakest|lowest|worst|poorest|struggl\w*|problem)\b/i.test(userMessage) && !/student|who\b/i.test(userMessage)) {
+    return weakestAnswer(course.code, engine.calculateCourseAttainment(db, course.id));
+  }
+
   // Generate prompt
   const prompt = prompts.shadsyncQueryPrompt(userMessage, course.code);
 
@@ -92,10 +97,34 @@ async function handleNlQuery(db, userMessage, courseCode) {
     return `${avg.toFixed(1)} out of ${data.meta.max_marks.final} (${pct.toFixed(0)}%)`;
   }
 
-  // Provide general descriptive fallback
-  return `Okay, here is what I found based on your request:\n${parsed.response_template}\n\n(For detailed breakdown please check the ShadSync dashboard)`;
+  // Fallback: the course's real numbers instead of a sentence with none (BUG-SS8)
+  return `${course.code} at a glance: ${summaryLine(attainment)}\nOpen ShadSync OBE for the full breakdown and the AI explanation of weak CLOs.`;
+}
+
+function outcomeRows(attainment) {
+  // Courses imported from a marks sheet may map straight to COs (no CLOs)
+  const clo = Object.entries(attainment.clo || {}).filter(([, v]) => v && v.avg !== null && v.avg !== undefined);
+  return clo.length ? clo : Object.entries(attainment.co || {}).filter(([, v]) => v && v.avg !== null && v.avg !== undefined);
+}
+
+function summaryLine(attainment) {
+  const rows = outcomeRows(attainment);
+  if (!rows.length) return 'no attainment data yet (import a marks sheet first).';
+  return rows.map(([code, v]) => `${code} ${v.avg}%${v.below_threshold ? ' (below target)' : ''}`).join(', ') + '.';
+}
+
+function weakestAnswer(courseCode, attainment) {
+  const rows = outcomeRows(attainment).sort((a, b) => a[1].avg - b[1].avg);
+  if (!rows.length) return `${courseCode} has no attainment data yet. Import a marks sheet in ShadSync OBE first.`;
+  const [code, v] = rows[0];
+  const below = rows.filter(([, x]) => x.below_threshold).map(([c, x]) => `${c} (${x.avg}%)`);
+  let text = `The weakest outcome in ${courseCode} is ${code} at ${v.avg}%${v.below_threshold ? ', below the target' : ''}.`;
+  if (below.length > 1) text += ` Below target: ${below.join(', ')}.`;
+  else if (!below.length) text += ' All outcomes meet the target.';
+  text += `\nAll outcomes: ${summaryLine(attainment)}\nShadSync OBE explains why each weak outcome is low and what to change.`;
+  return text;
 }
 
 module.exports = {
-  handleNlQuery
+  handleNlQuery, weakestAnswer, summaryLine
 };

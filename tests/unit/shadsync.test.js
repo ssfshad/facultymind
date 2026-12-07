@@ -102,3 +102,22 @@ describe('ShadSync bugs', () => {
     assert.ok(!/_enc$/.test(row.name_enc), `name_enc is "${row.name_enc}"`);
   });
 });
+
+describe('BUG-SS8: chat questions about weak outcomes are answered with the real numbers', () => {
+  test('"which CLO is weakest" names the lowest CLO and its %, without an AI call', async () => {
+    const { db } = h.freshDb();
+    const router = h.src('modules/shadsync/shadsync-router');
+    const engine = h.src('modules/shadsync/shadsync-engine');
+    const course = db.prepare("SELECT id, code FROM courses WHERE lower(code)='ice301'").get();
+    const att = engine.calculateCourseAttainment(db, course.id);
+    const rows = Object.entries(att.clo).filter(([, v]) => v.avg !== null).sort((a, b) => a[1].avg - b[1].avg);
+    const answer = await router.handleNlQuery(db, 'Which CLO is weakest in ICE301?', 'ICE301');
+    assert.match(answer, new RegExp(`weakest outcome in ${course.code} is ${rows[0][0]} at ${rows[0][1].avg}%`));
+    assert.doesNotMatch(answer, /here is what I found/);
+  });
+
+  test('no attainment data → says to import a marks sheet', () => {
+    const router = h.src('modules/shadsync/shadsync-router');
+    assert.match(router.weakestAnswer('X1', { clo: {}, co: {} }), /no attainment data yet/);
+  });
+});
