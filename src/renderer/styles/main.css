@@ -806,8 +806,11 @@ input:focus { outline: none; border-color: var(--accent-primary); }
   width: 9px; height: 9px; border-radius: 50%;
   background: var(--color-success);
   box-shadow: 0 0 0 0 rgba(52,211,153,0.7);
-  animation: cortexPulse 2s infinite;
+  animation: cortexPulse 2s 3;   /* DASH-UI8: a few pulses, not forever (idle CPU) */
 }
+/* DASH-UI8: still while the brain is paused (window hidden/unfocused) and for reduced motion */
+#view-chat.db-paused .cortex-pulse { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cortex-pulse { animation: none; } }
 @keyframes cortexPulse {
   0%   { box-shadow: 0 0 0 0 rgba(52,211,153,0.7); }
   70%  { box-shadow: 0 0 0 7px rgba(52,211,153,0); }
