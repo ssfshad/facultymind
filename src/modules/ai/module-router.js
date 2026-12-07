@@ -30,6 +30,8 @@ const handlers = {
   EMAIL_DRAFT:      handleEmailDraft,
   VAULT_SAVE:       handleVaultSave,
   VAULT_SEARCH:     handleVaultSearch,
+  VAULT_DELETE:     (intent, { db }) => (db ? dash.vaultDeleteAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),
+  REMINDER_CANCEL:  (intent, { db }) => (db ? dash.reminderCancelAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),
   REMINDER_LIST:    (intent, { db }) => (db ? dash.reminderList(db) : { text: 'The database is not ready yet.' }),
   LESSON_LOG:       (intent, { db }) => (db ? dash.lessonLog(db, intent.raw_query || '', intent.entities?.course_code) : { text: 'The database is not ready yet.' }),
   PORTAL_OPEN:      handlePortalOpen,
@@ -101,16 +103,16 @@ async function handleScheduleQuery(intent, { db }) {
     const classes = schedule.filter(c => c.day_of_week === targetDay);
 
     if (!classes.length) {
-      return { text: `You have no classes on ${dayLabel === 'today' ? 'today' : dayLabel}.` };
+      return { text: `You have no classes ${dayLabel === 'today' ? 'today' : 'on ' + dayLabel}.` };
     }
 
     const list = classes
       .sort((a, b) => a.start_time.localeCompare(b.start_time))
-      .map(c => `• **${c.course_code}** — ${c.start_time}–${c.end_time}${c.room ? ` (${c.room})` : ''}`)
+      .map(c => `• **${String(c.course_code || '').toUpperCase()}** — ${c.start_time}–${c.end_time}${c.room ? ` (${c.room})` : ''}`)
       .join('\n');
 
     return {
-      text: `Your classes on ${dayLabel}:\n\n${list}`,
+      text: `Your classes ${dayLabel === 'today' ? 'today' : 'on ' + dayLabel}:\n\n${list}`,
       data: classes,
     };
   } catch (err) {
@@ -221,7 +223,7 @@ async function handleVaultSearch(intent, { db }) {
   // BUG-V2: read raw_query (the field the router sets), not intent.raw
   const query = intent.entities?.query || require('./entity-fixups').vaultQuery(intent.raw_query || '');
   try {
-    return dash.vaultSearch(db, query);
+    return dash.vaultSearch(db, query, { open: /^\s*(please\s+)?(open|fetch|get)\b/i.test(intent.raw_query || '') });
   } catch (e) {
     return { text: `⚠️ Vault search failed: ${e.message}` };
   }
@@ -416,7 +418,7 @@ async function handleModelSwitch(intent, { aiRouter }) {
 // ─── General Chat ─────────────────────────────────────────────────────────────
 
 async function handleGeneralChat(intent, { aiRouter, apiKey, activeModel, db }) {
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama')) {
+  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
     return { text: 'AI is not available. Please set your API key in Settings.' };
   }
   // Forward conversation history so the AI keeps full context in multi-turn chats
@@ -474,7 +476,7 @@ async function handleEmailFetch(intent, { db }) {
 }
 
 async function handleEmailRule(intent, { aiRouter, apiKey, activeModel }) {
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama')) {
+  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
     return { text: 'AI is not available. Please set your API key in Settings to save rules.' };
   }
   const resultText = await parseAndAddRule(aiRouter, intent.raw_query, apiKey, activeModel);
@@ -482,7 +484,7 @@ async function handleEmailRule(intent, { aiRouter, apiKey, activeModel }) {
 }
 
 async function handleEmailDraft(intent, { aiRouter, apiKey, activeModel }) {
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama')) {
+  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
     return { text: 'AI is not available. Please set your API key in Settings to draft emails.' };
   }
   const prompt = `Write a professional faculty email reply based on this intent/request: "${intent.raw_query}". Output ONLY the email body without any markdown wrap.`;
@@ -766,7 +768,7 @@ Identify what they want to delete:
 
 async function handleBloomCloMap(intent, { db, aiRouter, apiKey, activeModel }) {
   if (!db) return { text: 'Database not available.' };
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama')) return { text: 'AI is not available. Please set your API key in Settings.' };
+  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) return { text: 'AI is not available. Please set your API key in Settings.' };
 
   const courseCode = intent.entities?.course_code || 'ICE301';
 

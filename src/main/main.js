@@ -325,8 +325,16 @@ async function initStudentCrypto() {
   if (vault.legacyKey || vault.masterKey || vault.plaintext || vault.unreadable) appLog(`[student-crypto] vault: ${JSON.stringify(vault)}`);
 }
 
+// Decrypted copies opened from the vault / email live only while the app runs
+function wipeOpenedCopies() {
+  for (const d of ['facultymind-vault', 'facultymind-attachments']) {
+    try { fs.rmSync(path.join(app.getPath('temp'), d), { recursive: true, force: true }); } catch (_) { /* a file still open in Word: next time */ }
+  }
+}
+
 app.whenReady().then(async () => {
   app.setAppUserModelId('com.shad.facultymind');
+  wipeOpenedCopies();
   // B6: offline first run — copy the bundled embedding model + OCR data into userData when missing
   if (app.isPackaged) {
     try { require('../utils/offline-assets').seedOfflineAssets(process.resourcesPath, app.getPath('userData')); }
@@ -351,6 +359,8 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   if (scheduleNotifyInterval) clearInterval(scheduleNotifyInterval);
+  if (reminderInterval) clearInterval(reminderInterval);
+  wipeOpenedCopies();
   if (cortexPeriodicInterval) clearInterval(cortexPeriodicInterval);
   
   try {
@@ -631,6 +641,22 @@ function setupIpcHandlers() {
     return result;
   });
 
+  // DASH-1: which rule hits are routed in the middle of a conversation
+  function midChatCommand(hit, message) {
+    const t = String(message).toLowerCase();
+    const quick = () => !!require('../modules/ai/entity-fixups').quickEntities(hit.intent, message);
+    switch (hit.intent) {
+      case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
+        return true;
+      case 'REMINDER_SET': return /^(please\s+)?(remind me|set (a |an )?reminder)\b/.test(t) && quick();
+      case 'VAULT_SAVE':   return /\b(save|store|keep|vault)\b/.test(t) && quick();
+      case 'VAULT_SEARCH': return quick();
+      case 'DATA_ADD': case 'DATA_DELETE':
+        return /\bclass\b/.test(t) && /\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/.test(t);
+      default: return false;
+    }
+  }
+
   // ── Files: vault folder, open/save delivery, email cache (DASH-2/5) ─────────
   function vaultDir() {
     const p = dbModule && dbModule.getDbPath ? dbModule.getDbPath() : path.join(app.getPath('userData'), 'facultymind.db');
@@ -653,6 +679,10 @@ function setupIpcHandlers() {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, safeName);
     fs.writeFileSync(file, buf);
+    // Mark-of-the-Web: Office opens it in Protected View and blocks macros, like a browser download
+    if (process.platform === 'win32') {
+      try { fs.writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n'); } catch (_) { /* non-NTFS drive */ }
+    }
     const err = await shell.openPath(file);
     if (err) return { ok: false, error: err, path: file };
     return { ok: true, path: file };
@@ -721,9 +751,10 @@ function setupIpcHandlers() {
       // If history is present, this is a multi-turn chat: general AI chat keeps the context.
       // DASH-1 (2026-12-07): a clear command ("save a note …", "remind me …", "find … in my vault")
       // is still routed to its module mid-conversation; before, only the first message ever was.
+      // Only DASH's own commands, and only when they read cleanly ("write a short note on Bloom's" stays chat).
       const ruleHit = (options?.history && options.history.length > 0)
         ? require('../modules/ai/intent-rules').classifyByRules(message) : null;
-      const isCommand = !!ruleHit && ruleHit.intent !== 'GENERAL_CHAT';
+      const isCommand = !!ruleHit && midChatCommand(ruleHit, message);
       if (options?.history && options.history.length > 0 && !isCommand) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
@@ -1258,6 +1289,10 @@ function setupIpcHandlers() {
       } else if (currentPath && fs.existsSync(currentPath)) {
         fs.copyFileSync(currentPath, newPath);
       }
+
+      // DASH-2: vault files travel with the vault
+      const oldFiles = require('path').join(require('path').dirname(currentPath || ''), 'vault-files');
+      if (currentPath && fs.existsSync(oldFiles)) fs.cpSync(oldFiles, require('path').join(folder, 'vault-files'), { recursive: true });
 
       // Save preference so next launch uses new path
       dbModule.saveCustomDbPath(newPath);
@@ -1952,6 +1987,8 @@ function setupIpcHandlers() {
   ipcMain.handle('schedule:delete', (_, id) => {
     if (!dbHandle || !scheduleManager) return { ok: false };
     try {
+      const exists = dbHandle.prepare('SELECT 1 FROM schedule WHERE id=?').get(id);
+      if (!exists) return { ok: false, error: 'That class is no longer in your schedule.' };
       scheduleManager.deleteEntry(dbHandle, id);
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }

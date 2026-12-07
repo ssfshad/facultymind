@@ -76,7 +76,7 @@ describe('email monitor', () => {
   }
   const email = (id, extra = {}) => ({ id, subject: `Subject ${id}`, from_name: 'Dean', from_email: 'dean@example.edu', snippet: 'x', ...extra });
 
-  test('BUG-E1: overlapping polls announce the same new email twice', { todo: 'BUG-E1 setInterval re-entrancy' }, async () => {
+  test('BUG-E1: overlapping polls announce the same new email twice', async () => {
     new (require('electron').BrowserWindow)({}); // a window for pushToRenderer
     h.sentToRenderer.length = 0;
     let inbox = [email('m1')];

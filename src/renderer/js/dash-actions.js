@@ -34,6 +34,7 @@
   /** Render an ai:send result and run its side effects. Used by both chats. */
   function showResult(result) {
     say(result.text, result.data?.buttons || []);
+    if (result.data?.autoRun) run(result.data.autoRun);   // "open todo.txt" with one clear match: open it now
     const action = result.data?.action;
     if (action === 'vault:changed') mod('VaultModule')?.refresh?.();
     if (action === 'schedule:changed' || result.intent === 'LESSON_LOG') mod('ScheduleModule')?.reload?.();
@@ -82,8 +83,11 @@
     const [kind, verb, ...rest] = String(action || '').split(':');
     const arg = rest.join(':');
     if (el && el.tagName === 'BUTTON' && kind !== 'nav') {
-      el.disabled = true;                      // one press per button (no double deletes / double saves)
-      setTimeout(() => { el.disabled = false; }, kind === 'schedule' || kind === 'reminder' ? 1e9 : 1500);
+      // one press per button, in both chats (each reply is drawn in the main and the floating chat)
+      const twins = [...document.querySelectorAll('button[data-action="dash"]')].filter(b => b.dataset.arg === el.dataset.arg);
+      const once = kind === 'schedule' || kind === 'reminder' || verb === 'delete' || (kind === 'email' && verb === 'att' && /:vault$/.test(arg));
+      twins.forEach(b => { b.disabled = true; });
+      if (!once) setTimeout(() => twins.forEach(b => { b.disabled = false; }), 1500);
     }
 
     if (kind === 'nav') return nav(verb);
@@ -102,10 +106,16 @@
         if (msg) say(msg);
         return;
       }
+      if (verb === 'delete') {
+        const r = await window.api.vault.delete(Number(arg));
+        mod('VaultModule')?.refresh?.();
+        return say(r && r.ok === false ? `⚠️ Could not delete it: ${r.error}` : '🗑 Deleted from your vault.');
+      }
       if (verb === 'link') {
         const res = await window.api.vault.get();
         const item = (res.data || []).find(i => i.id === Number(arg));
-        if (!item || !/^https?:\/\//i.test(item.url || '')) return say('That link is no longer in your vault.');
+        if (!item || !item.url) return say('That link is no longer in your vault.');
+        if (!/^https:\/\//i.test(item.url)) return say(`For safety I only open https links. **${item.title}** is ${item.url}: copy it from the Vault if you trust it.`);
         window.open(item.url, '_blank');        // main opens http(s) links in the default browser
         return say(`Opened **${item.title}** in your browser.`);
       }

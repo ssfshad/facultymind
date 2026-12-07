@@ -18,11 +18,21 @@ function saveFired(db, set) {
 }
 
 /** Open reminders whose time has come and that have not fired yet. */
+const STALE_MS = 12 * 3600 * 1000;   // missed by more than 12 h (app closed): marked, not announced
+
 function dueReminders(db, now = new Date()) {
+  const firstRun = !db.prepare('SELECT 1 FROM settings WHERE key=?').get(FIRED_KEY);
   const fired = firedIds(db);
-  return db.prepare('SELECT id, title, reminder_datetime FROM tasks WHERE done = 0 AND reminder_datetime IS NOT NULL').all()
+  const due = db.prepare('SELECT id, title, reminder_datetime FROM tasks WHERE done = 0 AND reminder_datetime IS NOT NULL').all()
     .filter(r => !fired.has(r.id))
     .filter(r => { const t = new Date(r.reminder_datetime); return !isNaN(t) && t <= now; });
+  // First run of this build, or reminders long past: never a flood of old notifications at start-up
+  const silent = due.filter(r => firstRun || now - new Date(r.reminder_datetime) > STALE_MS);
+  if (silent.length || firstRun) {
+    for (const r of silent) fired.add(r.id);
+    saveFired(db, fired);
+  }
+  return due.filter(r => !silent.includes(r));
 }
 
 function markFired(db, id) {

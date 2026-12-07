@@ -110,6 +110,7 @@ describe('DASH-4: reminders go off', () => {
   test('a due reminder fires once; done and snooze work', () => {
     const { db } = h.freshDb();
     const rem = h.src('modules/schedule/reminders');
+    rem.dueReminders(db);   // first run of this build: initialises the fired list
     const past = new Date(Date.now() - 60000).toISOString();
     const future = new Date(Date.now() + 3600000).toISOString();
     const a = db.prepare('INSERT INTO tasks (title, reminder_datetime) VALUES (?, ?)').run('Drink water', past).lastInsertRowid;
@@ -175,5 +176,90 @@ describe('DASH-3: classes and lesson log by chat', () => {
     await router.route({ intent: 'DATA_DELETE', raw_query: 'remove course CSE401', entities: {} }, d);
     const r = await router.route({ intent: 'DATA_DELETE', raw_query: "yes I'm sure", entities: {} }, d);
     assert.doesNotMatch(r.text, /^Deleted/);
+  });
+});
+
+describe('Supervisor review fixes (2026-12-07)', () => {
+  test('first start of this build: old overdue reminders do not flood; a new one still fires', () => {
+    const { db } = h.freshDb();
+    const rem = h.src('modules/schedule/reminders');
+    for (let i = 0; i < 5; i++) db.prepare('INSERT INTO tasks (title, reminder_datetime) VALUES (?, ?)').run('old ' + i, new Date(Date.now() - 86400000 * (i + 1)).toISOString());
+    assert.equal(rem.dueReminders(db).length, 0, 'no flood at start-up');
+    db.prepare('INSERT INTO tasks (title, reminder_datetime) VALUES (?, ?)').run('new', new Date(Date.now() - 1000).toISOString());
+    assert.deepEqual(rem.dueReminders(db).map(r => r.title), ['new']);
+  });
+
+  test('a reminder missed by more than 12 h is not announced', () => {
+    const { db } = h.freshDb();
+    const rem = h.src('modules/schedule/reminders');
+    rem.dueReminders(db);
+    db.prepare('INSERT INTO tasks (title, reminder_datetime) VALUES (?, ?)').run('stale', new Date(Date.now() - 13 * 3600000).toISOString());
+    assert.equal(rem.dueReminders(db).length, 0);
+  });
+
+  for (const [msg, intent] of [['find my midterm file', 'VAULT_SEARCH'], ['open budget.xlsx', 'VAULT_SEARCH'], ['open my midterm pdf', 'VAULT_SEARCH'],
+    ['delete my note exam duty', 'VAULT_DELETE'], ['remove todo.txt from the vault', 'VAULT_DELETE'], ['cancel the reminder about water', 'REMINDER_CANCEL'],
+    ['open the BLC portal', 'PORTAL_OPEN']]) {
+    test(`"${msg}" -> ${intent}`, () => assert.equal(rules.classifyByRules(msg)?.intent, intent));
+  }
+
+  test('a file found by part of its real name; "open X" with one clear match opens it directly', async () => {
+    const { db } = h.freshDb();
+    const d = deps(db);
+    const vf = h.src('modules/vault/vault-files');
+    vf.saveFile(db, d.vaultDir, { name: 'Midterm_Q_ICE301.pdf', bytes: Buffer.from('%PDF') });
+    vf.saveFile(db, d.vaultDir, { name: 'budget.xlsx', bytes: Buffer.from('PK') });
+    const f = await router.route({ intent: 'VAULT_SEARCH', raw_query: 'find my midterm pdf', entities: { query: fix.vaultQuery('find my midterm pdf') } }, d);
+    assert.match(f.text, /Midterm_Q_ICE301\.pdf/);
+    const o = await router.route({ intent: 'VAULT_SEARCH', raw_query: 'open budget.xlsx', entities: { query: fix.vaultQuery('open budget.xlsx') } }, d);
+    assert.match(o.data.autoRun || '', /^vault:file:\d+$/, JSON.stringify(o));
+  });
+
+  test('a .docx asked for by chat is written as .txt (never a corrupt Office file)', async () => {
+    const { db } = h.freshDb();
+    const r = await router.route({ intent: 'VAULT_SAVE', raw_query: 'x', entities: { type: 'file', filename: 'report.docx', content: 'hello' } }, deps(db));
+    assert.match(r.text, /report\.txt/);
+  });
+
+  test('delete by chat only offers a button; nothing is deleted by the reply', async () => {
+    const { db } = h.freshDb();
+    const id = db.prepare("INSERT INTO vault_items (title, type) VALUES ('Exam duty', 'note')").run().lastInsertRowid;
+    const r = await router.route({ intent: 'VAULT_DELETE', raw_query: 'delete my note exam duty', entities: {} }, deps(db));
+    assert.ok(r.data.buttons.some(b => b.action === `vault:delete:${id}`), JSON.stringify(r));
+    assert.ok(db.prepare('SELECT 1 FROM vault_items WHERE id=?').get(id));
+  });
+
+  test('"create a note called X with Y" needs no model', () => {
+    assert.deepEqual(fix.quickEntities('VAULT_SAVE', 'create a note called Exam duty with room 405 at 9am', NOW), { title: 'Exam duty', content: 'room 405 at 9am' });
+  });
+});
+
+describe('Code review + live test fixes (2026-12-07)', () => {
+  for (const [msg, intent] of [['which CLO is weakest in ICE301', 'SHADSYNC_QUERY'], ['what is the best way to teach outcomes', 'GENERAL_CHAT'],
+    ['I finished grading CSE101 midterm scripts', undefined], ['I taught CSE101 for 5 years, what do you suggest', undefined]]) {
+    test(`"${msg}" -> ${intent}`, () => assert.equal(rules.classifyByRules(msg)?.intent, intent));
+  }
+  for (const [msg, text] of [['remind me tomorrow at 9am to submit grades', 'Submit grades'], ['remind me today at 5pm to call the dean', 'Call the dean'],
+    ['remind me at 8 tonight to call home', 'Call home']]) {
+    test(`reminder text: "${msg}"`, () => assert.equal(fix.quickEntities('REMINDER_SET', msg, NOW)?.reminder_text, text));
+  }
+  test('vault listing phrasings list everything', () => {
+    assert.equal(fix.vaultQuery("what's in my vault"), '');
+    assert.equal(fix.vaultQuery('list my vault'), '');
+  });
+  test('note content keeps a hyphenated course code', () => {
+    assert.equal(fix.quickEntities('VAULT_SAVE', 'save a note for ICE-301: week 3 lab', NOW).content, 'week 3 lab');
+  });
+  test('class times without am/pm: "5-7" is 17:00-19:00; a room number is not a course', async () => {
+    const d = h.src('modules/ai/dash-commands');
+    assert.deepEqual(d.timesFrom('5-7'), { start: '17:00', end: '19:00' });
+    const { db } = h.freshDb();
+    const r = await router.route({ intent: 'DATA_ADD', raw_query: 'add class on Sunday 10-11 in room 405 for ICE301', entities: {} }, deps(db));
+    assert.match(r.text, /Added \*\*ICE301\*\*/, r.text);
+  });
+  test('general chat works on "Claude (my login)" without an API key', async () => {
+    const ai = h.fakeAiRouter({ reply: 'Hello!' });
+    const r = await router.route({ intent: 'GENERAL_CHAT', raw_query: 'hello' }, { aiRouter: ai, apiKey: null, activeModel: 'claude-login' });
+    assert.equal(r.text, 'Hello!');
   });
 });

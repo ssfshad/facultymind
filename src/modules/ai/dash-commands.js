@@ -21,9 +21,15 @@ function vaultSave(db, entities, vaultDir) {
   const e = entities || {};
   if (e.type === 'file' && e.filename) {
     const vf = require('../vault/vault-files');
-    const id = vf.saveFile(db, vaultDir, { name: e.filename, bytes: Buffer.from(String(e.content || ''), 'utf8'), title: e.title || e.filename });
+    let name = vf.safeName(e.filename);
+    let note = '';
+    if (!/\.(txt|md|csv|json|html?|log)$/i.test(name)) {
+      note = `\nI can only write text files, so I saved it as a .txt file. Word, Excel or PDF files: drop them on the Vault screen.`;
+      name = name.replace(/\.[a-z0-9]{1,5}$/i, '') + '.txt';
+    }
+    const id = vf.saveFile(db, vaultDir, { name, bytes: Buffer.from(String(e.content || ''), 'utf8'), title: name });
     return {
-      text: `✅ Created the file **${vf.safeName(e.filename)}** in your vault (${Buffer.byteLength(String(e.content || ''))} bytes, encrypted).`,
+      text: `✅ Created the file **${name}** in your vault (${Buffer.byteLength(String(e.content || ''))} bytes, encrypted).${note}`,
       data: { action: 'vault:changed', buttons: [{ label: '📎 Open file', action: `vault:file:${id}` }, { label: 'Show in Vault', action: `vault:open:${id}` }] },
     };
   }
@@ -39,13 +45,14 @@ function searchableRows(db) {
         if (r.type === 'file') { const m = JSON.parse(content); content = m.name; }
       } catch (_) { content = ''; }
     }
-    return { id: r.id, title: r.title, type: r.type, url: r.url || '', content: content.slice(0, 2000) };
+    const norm = (x) => String(x || '').replace(/[_\-.]+/g, ' ');
+    return { id: r.id, title: r.title, type: r.type, url: r.url || '', content: content.slice(0, 2000), words: `${norm(r.title)} ${r.type === 'file' ? norm(content) : ''}` };
   });
 }
 
 const TYPE_WORDS = { files: 'file', file: 'file', notes: 'note', note: 'note', links: 'link', link: 'link', passwords: 'password', password: 'password' };
 
-function vaultSearch(db, query) {
+function vaultSearch(db, query, { open = false } = {}) {
   const rows = searchableRows(db);
   if (!rows.length) return { text: 'Your vault is empty. Tell me "save a note: …" or drop a file on the Vault screen.' };
   const q = String(query || '').trim();
@@ -58,8 +65,19 @@ function vaultSearch(db, query) {
     hits = rows.filter(r => r.type === typeOnly).slice(0, 8); label = `Your ${typeOnly}s`;
   } else {
     const Fuse = require('fuse.js');
-    const fuse = new Fuse(rows, { keys: [{ name: 'title', weight: 3 }, { name: 'content', weight: 1 }, { name: 'url', weight: 1 }], threshold: 0.38, ignoreLocation: true });
-    hits = fuse.search(q).slice(0, 5).map(r => r.item);
+    // each word must match somewhere (fuzzy); type words ("file", "pdf") only narrow the type
+    const words = q.toLowerCase().split(/[\s_\-]+/).filter(w => w && !/^(file|files|document|doc|note|notes|link|links|the|my|a)$/.test(w));
+    const wantType = /\b(note|notes)\b/i.test(q) ? 'note' : /\b(link|links)\b/i.test(q) ? 'link' : null;
+    const pool = wantType ? rows.filter(r => r.type === wantType) : rows;
+    const fuse = new Fuse(pool, { keys: [{ name: 'title', weight: 3 }, { name: 'words', weight: 3 }, { name: 'content', weight: 1 }, { name: 'url', weight: 1 }],
+      threshold: 0.34, ignoreLocation: true, includeScore: true, useExtendedSearch: true });
+    const expr = (words.length ? words : [q.toLowerCase()]).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean).join(' ');
+    const found = expr ? fuse.search(expr) : [];
+    hits = found.slice(0, 5).map(r => r.item);
+    if (open && found.length && found[0].item.type === 'file' && (found.length === 1 || found[1].score - found[0].score > 0.15)) {
+      const top = found[0].item;
+      return { text: `📎 Opening **${top.title}** from your vault…`, data: { autoRun: `vault:file:${top.id}`, buttons: [{ label: 'Show in Vault', action: `vault:open:${top.id}` }] } };
+    }
     label = `Found ${hits.length} vault item${hits.length === 1 ? '' : 's'} for "${q}"`;
   }
   if (!hits.length) return { text: `Nothing in your vault matches "${q}". Try another word from the title.` };
@@ -71,6 +89,34 @@ function vaultSearch(db, query) {
     else buttons.push({ label: `${ICON[r.type] || '📋'} Show ${short(r.title)}`, action: `vault:open:${r.id}` });
   }
   return { text: `${label}:\n\n${list}`, data: { buttons } };
+}
+
+function vaultDeleteAsk(db, raw) {
+  const q = String(raw || '').replace(/^\s*(please\s+)?(delete|remove|erase|drop|muche dao|bad dao)\s+/i, '');
+  const r = vaultSearch(db, require('./entity-fixups').vaultQuery(q));
+  if (!r.data) return r;
+  const ids = r.data.buttons.map(b => Number(String(b.action).split(':')[2])).filter(Boolean);
+  const titles = Object.fromEntries(db.prepare(`SELECT id, title FROM vault_items WHERE id IN (${ids.map(() => '?').join(',') || 'NULL'})`).all(...ids).map(x => [x.id, x.title]));
+  return {
+    text: `${ids.length === 1 ? 'Delete this vault item?' : 'Which one should I delete?'}\n\n${r.text.split('\n\n').slice(1).join('\n\n')}\n\nNothing is deleted until you press a button.`,
+    data: { buttons: ids.map(id => ({ label: `🗑 Delete ${short(titles[id])}`, action: `vault:delete:${id}` })) },
+  };
+}
+
+function reminderCancelAsk(db, raw) {
+  const rows = db.prepare('SELECT id, title, reminder_datetime FROM tasks WHERE done = 0 ORDER BY reminder_datetime IS NULL, reminder_datetime LIMIT 20').all();
+  if (!rows.length) return { text: 'You have no open reminders.' };
+  const q = String(raw || '').replace(/^\s*(please\s+)?(delete|remove|erase|cancel|drop)\s+(the\s+|my\s+)?(reminders?)?\s*(about|for|to)?\s*/i, '').trim();
+  let pick = rows;
+  if (q && !/^(all|every|them)$/i.test(q)) {
+    const Fuse = require('fuse.js');
+    const f = new Fuse(rows, { keys: ['title'], threshold: 0.4, ignoreLocation: true }).search(q).map(x => x.item);
+    if (f.length) pick = f;
+  }
+  return {
+    text: `Which reminder should I cancel?\n\n${pick.slice(0, 5).map(r => `• **${r.title}**${r.reminder_datetime ? ` (${fmtWhen(r.reminder_datetime)})` : ''}`).join('\n')}`,
+    data: { buttons: pick.slice(0, 5).map(r => ({ label: `✕ Cancel ${short(r.title)}`, action: `reminder:done:${r.id}` })) },
+  };
 }
 
 function short(s) { s = String(s || ''); return s.length > 24 ? s.slice(0, 23) + '…' : s; }
@@ -113,8 +159,15 @@ function timesFrom(t) {
   if (!m) return null;
   const endAp = m[6] || null;
   const startAp = m[3] || (endAp && Number(m[1]) <= Number(m[4]) ? endAp : null);
-  return { start: hhmm(m[1], m[2], startAp), end: hhmm(m[4], m[5], endAp) };
+  const start = hhmm(m[1], m[2], startAp);
+  let end = hhmm(m[4], m[5], endAp);
+  const eh = Number(end.slice(0, 2));
+  if (!endAp && end <= start && eh < 12) end = `${String(eh + 12).padStart(2, '0')}${end.slice(2)}`;   // "11-1" = 11:00-13:00, "5-7" = 17:00-19:00
+  return { start, end };
 }
+
+// "room 405" is not a course code
+const codeOf = (raw) => courseCode(String(raw).replace(/\broom\s*[A-Za-z]*\s*-?\s*\d+[A-Za-z]?\b/gi, ' '));
 
 function findCourse(db, code) {
   if (!code) return null;
@@ -124,7 +177,7 @@ function findCourse(db, code) {
 
 function classAdd(db, raw) {
   if (!/\b(class|classes|lecture|schedule|routine)\b/i.test(raw)) return null;   // not a class: other DATA_ADD paths
-  const code = courseCode(raw);
+  const code = codeOf(raw);
   const day = dayFrom(raw);
   const times = timesFrom(raw);
   const missing = [];
@@ -151,16 +204,16 @@ function classAdd(db, raw) {
 
 function classDelete(db, raw) {
   if (!/\b(class|classes|lecture|schedule|routine)\b/i.test(raw)) return null;
-  const code = courseCode(raw);
+  const code = codeOf(raw);
   const day = dayFrom(raw);
   const rows = db.prepare('SELECT s.id, s.day_of_week, s.start_time, s.end_time, s.room, c.code FROM schedule s LEFT JOIN courses c ON c.id=s.course_id ORDER BY s.day_of_week, s.start_time').all()
     .filter(r => (!code || String(r.code || '').replace(/\s/g, '').toUpperCase() === code.replace(/\s/g, '').toUpperCase()) && (day === null || r.day_of_week === day));
   if (!code && day === null) return { text: 'Which class? Tell me the course code and the day, e.g. "delete my ICE301 class on Sunday".' };
   if (!rows.length) return { text: `I found no ${code || ''} class${day !== null ? ` on ${DAYS[day]}` : ''} in your schedule.` };
-  const list = rows.map(r => `• **${r.code}** ${DAYS[r.day_of_week]} ${r.start_time}–${r.end_time}${r.room ? ` (room ${r.room})` : ''}`).join('\n');
+  const list = rows.map(r => `• **${String(r.code || "").toUpperCase()}** ${DAYS[r.day_of_week]} ${r.start_time}–${r.end_time}${r.room ? ` (room ${r.room})` : ''}`).join('\n');
   return {
     text: `${rows.length === 1 ? 'Delete this class?' : 'Which one should I delete?'}\n\n${list}\n\nNothing is deleted until you press a button.`,
-    data: { buttons: rows.slice(0, 5).map(r => ({ label: `🗑 Delete ${r.code} ${DAYS[r.day_of_week].slice(0, 3)} ${r.start_time}`, action: `schedule:delete:${r.id}` })) },
+    data: { buttons: rows.slice(0, 5).map(r => ({ label: `🗑 Delete ${String(r.code || "").toUpperCase()} ${DAYS[r.day_of_week].slice(0, 3)} ${r.start_time}`, action: `schedule:delete:${r.id}` })) },
   };
 }
 
@@ -184,4 +237,4 @@ function lessonLog(db, raw, code) {
   };
 }
 
-module.exports = { vaultSave, vaultSearch, reminderList, classAdd, classDelete, lessonLog, timesFrom, dayFrom, fmtWhen };
+module.exports = { vaultSave, vaultSearch, vaultDeleteAsk, reminderCancelAsk, reminderList, classAdd, classDelete, lessonLog, timesFrom, dayFrom, fmtWhen };

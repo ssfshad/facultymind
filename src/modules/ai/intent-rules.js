@@ -214,6 +214,7 @@ const RULES = [
     if (/\b(portal|enter|input|record|log|take|save|start|type|update|irregular)\b/.test(t)) return null;
     const strong = /\b(clo|co|po)\s?\d?\s*attain/.test(t) || /\battainment\b/.test(t) || /\bbelow \d+\s*%/.test(t) || /\bat-?risk\b/.test(t)
       || /\b(weak|failed|failing)\s+(clos?|cos?)\b|\bfailed clo|\bclo\s?\d\b.*\battained\b|\battained\b.*\bclo/.test(t)
+      || /\b(weakest|lowest|strongest|worst)\b.*\b(clo|co|po|outcome)s?\b|\b(clo|co|po|outcome)s?\b.*\b(weakest|lowest|strongest|worst)\b/.test(t)
       || /\bniche\b.*\bstudent|\bstudent\b.*\bniche\b|\battendance koto\b|\bweak clo\b|\bclo\b.*\bweak\b|\bperforming against (the )?threshold\b/.test(t);
     const attendanceOf = /\battendance\b/.test(t) && /\b(what is|what's|show me|koto)\b/.test(t) && courseCode(m) && /'s attendance|\bs attendance\b|\ber attendance\b/.test(t);
     if (strong || attendanceOf) return { intent: 'SHADSYNC_QUERY', entities: { course_code: courseCode(m) } };
@@ -254,13 +255,24 @@ const RULES = [
     if (HOW_QUESTION.test(t) || /\b(vault|remind|e-?mail|quiz|generate|plan)\b/.test(t)) return null;
     const code = courseCode(m);
     if (!code || /\?\s*$/.test(t)) return null;
-    if (/^(i\s+|today i\s+)?(covered|taught|finished)\b/.test(t) || /\b(log|record|save)\s+(the\s+|a\s+|today'?s\s+)?(lesson|topic|class topic)\b/.test(t)) return { intent: 'LESSON_LOG', entities: { course_code: code } };
+    if ((/^(i\s+|today i\s+)?(covered|taught)\b/.test(t) && /\b(today|in class|in today'?s class|this class|in the lecture)\b/.test(t) && !/\b(grading|marking|checking|for \d+ years?)\b/.test(t)) || /\b(log|record|save)\s+(the\s+|a\s+|today'?s\s+)?(lesson|topic|class topic)\b/.test(t)) return { intent: 'LESSON_LOG', entities: { course_code: code } };
+    return null;
+  },
+  (m, t) => {   // VAULT_DELETE / REMINDER_CANCEL (DASH-2/4): never answered "Deleted" by the plain chat
+    if (HOW_QUESTION.test(t)) return null;
+    const del = /^(please\s+)?(delete|remove|erase|cancel|drop|muche dao|bad dao)\b/.test(t);
+    if (del && /\breminders?\b/.test(t)) return { intent: 'REMINDER_CANCEL' };
+    if (del && (/\bvault\b/.test(t) || /\b(note|link|password|file)\b/.test(t) || /\b[\w\-]+\.[a-z0-9]{2,5}\b/.test(t))) return { intent: 'VAULT_DELETE' };
     return null;
   },
   (m, t) => {   // VAULT_SEARCH (query)
     if (/\b(e-?mail|mail)\b/.test(t)) return null;
     const find = /\b(find|search|where is|where's|where did|look up|locate|what did i save|khuje dao|ber koro|kothay rakhsilam|do i have .* saved)\b/.test(t);
-    const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note)\b/.test(t);
+    const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note|notes|file|files|pdf|document|doc|sheet|slides?)\b/.test(t)
+      || /\b[\w\-]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|png|jpe?g|zip)\b/.test(t);
+    // "open budget.xlsx", "open my midterm file"
+    if (/^(please\s+)?(open|show me|fetch|get)\b/.test(t) && (/\b[\w\-]+\.[a-z0-9]{2,5}\b/.test(t) || /\b(my )?[\w\- ]{2,40}\s(file|pdf|document|note)\b/.test(t))
+      && !/\b(portal|blc|email|inbox|schedule|settings|bloom|shadsync)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     if (find && place) return { intent: 'VAULT_SEARCH', needsModel: true };
     // DASH-2: "open X from the vault", "show my vault files", "what's in my vault"
     if (/\bvault\b/.test(t) && /\b(open|show|list|get|fetch|what'?s in|what is in|dekhao)\b/.test(t) && !/\b(save|store|add|create|make|write|put|keep)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };

@@ -15,7 +15,7 @@ const sc = require('../security/student-crypto');
 const MAX_BYTES = 50 * 1024 * 1024;
 
 // Programs, scripts, macro documents and disk images are never opened directly: saved as a copy instead.
-const RISKY = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|psm1|hta|lnk|jar|reg|cpl|dll|appx|msix|iso|img|vhd|docm|xlsm|pptm|xlam|dotm|one|chm)$/i;
+const RISKY = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|psm1|hta|lnk|jar|reg|cpl|dll|appx|msix|iso|img|vhd|docm|xlsm|pptm|xlam|dotm|one|chm|url|website|xll|msc|appref-ms|svg|html?|mht|xht|settingcontent-ms|ws|application|gadget|scf|inf|vhdx)$/i;
 
 function safeName(name) {
   const base = path.basename(String(name || 'file')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();

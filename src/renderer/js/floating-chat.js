@@ -186,7 +186,9 @@ const FloatingChat = (() => {
 
       // ── File handling ──────────────────────────────────────────────────────
       // DASH-2: "save it to my vault" (or a file DASH cannot read) keeps the file itself, encrypted
-      if (pendingFile && (/\b(vault|save|store|keep)\b/i.test(text) || (pendingFile.type === 'binary' && !text))) {
+      // explicit only: "save it to my vault", "keep this" ("find Bloom levels, keep it short" must still be answered)
+      if (pendingFile && (/\bvault\b/i.test(text) || /^\s*(please\s+)?(save|store|keep)\s+(it|this|the file|that)\s*[.!]?\s*$/i.test(text)
+        || (pendingFile.type === 'binary' && !text))) {
         const pf = pendingFile;
         clearFile();
         const r =await window.api.vault.saveFile({ name: pf.name, mime: pf.file.type, data: new Uint8Array(await pf.file.arrayBuffer()) });

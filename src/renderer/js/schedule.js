@@ -167,9 +167,8 @@ const ScheduleModule = (() => {
 
     // Fetch all lessons across all courses
     const allLessons = [];
-    for (const cls of _schedule) {
-      const courseId = cls.course_id;
-      if (!courseId) continue;
+    // one fetch per course (a course with two weekly slots listed every entry twice)
+    for (const courseId of [...new Set(_schedule.map(c => c.course_id).filter(Boolean))]) {
       const res = await window.api.lessonLog.get(courseId);
       if (res.ok && res.data.length) allLessons.push(...res.data);
     }

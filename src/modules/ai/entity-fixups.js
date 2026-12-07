@@ -100,7 +100,7 @@ function vaultQuery(text) {
   return String(text || '')
     .replace(/[?!.]+$/g, ' ')
     .replace(/\b(can you|could you|please|dash|hey|for me|i (saved|stored|kept|put)( it)?|did i save|have i saved|i have saved|do i have)\b/gi, ' ')
-    .replace(/\b(find|search( for)?|look (up|for)|locate|where('s| is| did)|what did i save( about)?|show( me)?|open|get|fetch|khuje dao|ber koro|kothay rakhsilam)\b/gi, ' ')
+    .replace(/\b(find|search( for)?|look (up|for)|locate|where('s| is| did)|what did i save( about)?|what'?s|what is|what do i have|list|show( me)?|open|get|fetch|khuje dao|ber koro|kothay rakhsilam|dekhao)\b/gi, ' ')
     .replace(/\b(in|inside|from|on|at)\s+(my\s+|the\s+)?(local\s+)?vault\b/gi, ' ')
     .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|save kora)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim();
@@ -128,11 +128,12 @@ function quickEntities(intent, text, now = new Date()) {
     const datetime = parseWhen(m, now);
     if (!datetime) return null;
     let what = m
-      .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(to|about|that|of|for)?\s*/i, '')
+      .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(?:(?:to|about|that|of|for)\b)?\s*/i, '')
       .replace(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/gi, ' ')
       .replace(/\b\d{1,3}\s*(min(?:ute)?s?|hours?|hrs?)\s+(later|from now|pore)\b/gi, ' ')
       .replace(/\b(today|tomorrow|tonight|this (morning|afternoon|evening)|(on |next )?(sun|mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?)day)\b/gi, ' ')
       .replace(/\b(at|by|around)?\s*\d{1,2}(:\d{2})?\s*(am|pm|tay)\b/gi, ' ')
+      .replace(/\b(at|by|around)\s+\d{1,2}(:\d{2})?\b/gi, ' ')
       .replace(/\s+/g, ' ').replace(/^[\s,:\-]+|[\s,.:\-]+$/g, '').replace(/^(to|about|that|of)\s+/i, '').trim();
     if (!what || what.length < 2) return null;
     return { reminder_text: what.charAt(0).toUpperCase() + what.slice(1), datetime };
@@ -148,8 +149,12 @@ function quickEntities(intent, text, now = new Date()) {
       const clean = url.replace(/[).,;]+$/, '');
       return { url: /^www\./i.test(clean) ? 'https://' + clean : clean, title: titleFrom(m.replace(url, ' ')) };
     }
+    // "create a note called Exam duty with room 405 at 9am"
+    const called = m.match(/\bnote\s+(?:called|named|titled)\s+["“']?(.{1,60}?)["”']?\s+(?:with|saying|that says|containing)\s*[:\-]?\s*([\s\S]{2,})$/i);
+    if (called) return { title: called[1].trim(), content: called[2].trim() };
     // "save a note: ...", "note in vault - ...", "save this to my vault: ..."
-    const note = m.match(/\b(?:note|vault)\b[^:\-–]{0,40}?[:\-–]\s*([\s\S]{2,})$/i);
+    // a colon wins over a dash ("save a note for ICE-301: week 3 lab")
+    const note = m.match(/\b(?:note|vault)\b[^:]{0,40}?:\s*([\s\S]{2,})$/i) || m.match(/\b(?:note|vault)\b[^:\-–]{0,40}?\s[\-–]\s*([\s\S]{2,})$/i);
     if (note) {
       const content = note[1].trim();
       return { content, title: titleFrom(m.slice(0, m.length - note[1].length)) || content.split(/[\n.]/)[0].slice(0, 60) };
