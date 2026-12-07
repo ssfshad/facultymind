@@ -44,7 +44,8 @@ async function parseAndAddRule(aiRouter, instruction, apiKey, activeModel) {
     return `Notification rule saved! Suppressing: ${parsed.snooze_categories?.join(', ') || 'none'}.`;
 
   } catch(e) {
-    console.error("[RuleEngine] Parse Error:", e.message);
+    // DASH-UI8: content-free (V8's JSON.parse message quotes the AI reply).
+    console.error("[RuleEngine] Parse Error:", e.name);
     return `Sorry, I couldn't understand that email rule.`;
   }
 }

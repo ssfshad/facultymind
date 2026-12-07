@@ -79,7 +79,9 @@ async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
       parsed = JSON.parse(clean);
       if (!Array.isArray(parsed)) parsed = [];
     } catch (err) {
-      console.error('[EmailClassifier] Parse error:', err.message, '| Raw:', response.text.slice(0, 200));
+      // DASH-UI8: no content in logs (the reply holds email summaries; V8's JSON.parse
+      // message quotes the input too), so only the error type and the reply length.
+      console.error('[EmailClassifier] Parse error:', err.name, '| reply length:', String(response.text || '').length);
       return emails;   // BUG-EM2: unparsed → keep the instant category, try again next sync
     }
 
