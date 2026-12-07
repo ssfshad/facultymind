@@ -12,7 +12,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
    - [x] DASH-3 add/delete class by chat (confirm button), lesson log by chat.
    - [x] DASH-4 reminders actually go off (Windows notification + DASH message, Done / Snooze); list and cancel by chat; no flood of old reminders.
    - [x] DASH-5 new email → DASH message with Summarise / Show whole email / attachment Open or → Vault (code-written, instant; student-looking emails summarised by the local model only).
-   - [ ] **Shad: reconnect Gmail**, then test the email alert + Summarise + attachment → Vault live.
+   - [x] Gmail reconnected by Shad; email alert live-tested 2026-12-07: alert in DASH 87 s after sending (2-min poll), Summarise / Show whole email / attachment Open / → Vault / open from vault all work (Shad: "working").
    - [ ] Flag for Shad (Rule 5): the email *classifier* (classifyBatch) still sends sender + snippet to the cloud model when Claude is the provider. Recommended: classify with rules + local model only.
 
 **2026-12-07: MVP show on Dec 13 (Shad).** Priorities he set: every visible button works, the app is fast,

@@ -9,7 +9,7 @@
 
 ---
 
-> **DASH by chat (2026-12-07, later):** Vault (notes, links, any file encrypted, find/open/delete), Schedule (add/delete class, lesson log), reminders that go off, and new-email alerts with Summarise / Show whole email / attachment Open or → Vault. Verified live on the scratch profile (email part only with fakes until Gmail is reconnected). Commits b0a7dae..9df8993.
+> **DASH by chat (2026-12-07, later):** Vault (notes, links, any file encrypted, find/open/delete), Schedule (add/delete class, lesson log), reminders that go off, and new-email alerts with Summarise / Show whole email / attachment Open or → Vault. Verified live on the scratch profile (email part live-tested with Shad after the Gmail reconnect). Commits b0a7dae..9df8993.
 
 > **MVP sweep (2026-12-07, for the Dec 13 show):** every screen clicked through on a scratch demo profile with Claude (my login). Email, Vault, Quick Portal and DIU Teachers Portal are core again (always shown). Fixed: LAB2, EM1-EM4 (email reader with attachments, inbox at once), BL11 (Claude login wins over auto-routing), AI3 (Claude login was switched to Local AI at every start), SS6, SS8, SCH3, SET2, VC2, VA4, VA5, PT1. Open: EM5 (Gmail sign-in expired; reconnect), SY2 (accuracy). 409 tests, 0 fail, 14 todo. Details: .claude/BUGLOG.md.
 
