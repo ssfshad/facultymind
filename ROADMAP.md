@@ -6,6 +6,14 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-07 night: PAUSED (usage limit). Resume here.**
+- [x] New DASH screen from Shad's mockup: AI brain, busy branch lights up, light + dark, Syllabus Doctor name + branch links, local fonts (a6efb77, e700eaf, 8f3ecd3, 6c88d59).
+- [ ] Finish the live test of the new DASH (vault, schedule + real reminder, email counts only, ShadSync, chips, branch clicks, fonts, CSP, reduced motion, CPU). Found so far: mid-chat "find <file>" without "in my vault" goes to the cloud model and says it doesn't exist.
+- [ ] Review uncommitted merge WIP (from stopped agents): src/modules/ai/claude-pool.js + test, model-router.js, claude-login.test.js, cortex/daily-trainer.js, src/dash2/ (copy only), src/main/dash2-view.js. npm test, then commit or discard.
+- [ ] DASH 2.0 FULL merge by **Dec 11** (Shad): (1) src/dash2 copy + deps + builder + LICENSE/NOTICE (upstream MIT line), (2) dash2-host.js + single-instance lock, (3) shared Claude pool, (4) DASH 2.0 screens as sub-tabs in the DASH tab (webview), (5) voice → FacultyMind commands, one assistant, (6) packaged build early + voice tests by Shad.
+- [ ] Shad decides: closing the window quits everything (recommended) or keeps DASH in the tray? Brain pauses when the window loses focus: keep?
+- [ ] Shad: put the upstream copyright line back in D:\Projects\dash\LICENSE.
+
 **2026-12-07 (later): DASH works with the Vault, Schedule, reminders and Email by chat** (commits b0a7dae, 3cfdfdc, eb3e231, 9df8993).
    - [x] DASH-1 commands routed mid-conversation (only clean DASH commands; chat follow-ups stay chat).
    - [x] DASH-2 Vault: any file kept encrypted (Add > File, drop, floating chat "save it to my vault", chat "create a file named x.txt with: …"); find by part of the name or note text; "open X" opens the one clear match; delete by chat with a confirm button.
