@@ -301,3 +301,32 @@ describe('DASH-UI5: "find <file-like name>" is a vault search, also mid-conversa
     assert.equal(fix.vaultTitleHit(null, 'find chalkfile'), null);
   });
 });
+
+// DASH-UI7 (live test): "delete class TST499 on Wednesday 2pm" offered every TST499 Wednesday class.
+describe('DASH-UI7: delete a class with a time narrows to that class', () => {
+  function twoClasses() {
+    const { db } = h.freshDb();
+    const cid = db.prepare("INSERT INTO courses (code, name) VALUES ('TST499', 'Signals')").run().lastInsertRowid;
+    const q = db.prepare('INSERT INTO schedule (course_id, day_of_week, start_time, end_time, room) VALUES (?, 3, ?, ?, ?)');
+    const a = q.run(cid, '13:00', '14:30', 'Lab3').lastInsertRowid;
+    const b = q.run(cid, '14:00', '15:00', '701').lastInsertRowid;
+    return { db, a, b };
+  }
+  const d = h.src('modules/ai/dash-commands');
+  const ids = (r) => (r.data?.buttons || []).map(x => x.action);
+  for (const [msg, want] of [['delete class TST499 on Wednesday 2pm', 'b'], ['delete class TST499 on Wednesday at 1pm', 'a'],
+    ['delete my TST499 class on Wednesday 14:00', 'b'], ['delete class TST499 on Wednesday 2-3pm', 'b'], ['delete the TST499 class on Wednesday at 2', 'b']]) {
+    test(`"${msg}" -> one class`, () => {
+      const { db, a, b } = twoClasses();
+      const id = want === 'a' ? a : b;
+      const r = d.classDelete(db, msg);
+      assert.deepEqual(ids(r), [`schedule:delete:${id}`], r.text);
+      assert.match(r.text, /^Delete this class\?/);
+    });
+  }
+  test('no time, or a time that matches no class: still lists all of them', () => {
+    const { db } = twoClasses();
+    assert.equal(ids(d.classDelete(db, 'delete class TST499 on Wednesday')).length, 2);
+    assert.equal(ids(d.classDelete(db, 'delete class TST499 on Wednesday 9am')).length, 2);
+  });
+});

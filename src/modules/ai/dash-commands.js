@@ -202,12 +202,27 @@ function classAdd(db, raw) {
   };
 }
 
+// DASH-UI7: the start time named in a delete ("on Wednesday 2pm", "at 14:00", "at 2", "2-3pm"), or null
+function startFrom(raw) {
+  const range = timesFrom(raw);
+  if (range) return range.start;
+  const t = String(raw).replace(/\broom\s*[A-Za-z]*\s*-?\s*\d+[A-Za-z]?\b/gi, ' ');
+  const m = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i) || t.match(/\b(\d{1,2})[:.](\d{2})\b/) || t.match(/\bat\s+(\d{1,2})\b(?![:.]?\d)/i);
+  if (!m || Number(m[1]) > 23) return null;
+  return hhmm(m[1], m[2], m[3]);
+}
+
 function classDelete(db, raw) {
   if (!/\b(class|classes|lecture|schedule|routine)\b/i.test(raw)) return null;
   const code = codeOf(raw);
   const day = dayFrom(raw);
-  const rows = db.prepare('SELECT s.id, s.day_of_week, s.start_time, s.end_time, s.room, c.code FROM schedule s LEFT JOIN courses c ON c.id=s.course_id ORDER BY s.day_of_week, s.start_time').all()
+  const all = db.prepare('SELECT s.id, s.day_of_week, s.start_time, s.end_time, s.room, c.code FROM schedule s LEFT JOIN courses c ON c.id=s.course_id ORDER BY s.day_of_week, s.start_time').all()
     .filter(r => (!code || String(r.code || '').replace(/\s/g, '').toUpperCase() === code.replace(/\s/g, '').toUpperCase()) && (day === null || r.day_of_week === day));
+  // a named time picks the class starting then (else the one running then); no match keeps the whole list
+  const at = all.length > 1 ? startFrom(raw) : null;
+  const exact = at ? all.filter(r => r.start_time === at) : [];
+  const during = at && !exact.length ? all.filter(r => r.start_time <= at && at < r.end_time) : [];
+  const rows = exact.length ? exact : during.length === 1 ? during : all;
   if (!code && day === null) return { text: 'Which class? Tell me the course code and the day, e.g. "delete my ICE301 class on Sunday".' };
   if (!rows.length) return { text: `I found no ${code || ''} class${day !== null ? ` on ${DAYS[day]}` : ''} in your schedule.` };
   const list = rows.map(r => `• **${String(r.code || "").toUpperCase()}** ${DAYS[r.day_of_week]} ${r.start_time}–${r.end_time}${r.room ? ` (room ${r.room})` : ''}`).join('\n');
