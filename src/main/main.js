@@ -96,7 +96,9 @@ function loadModules() {
 
           if (ollamaAvailable && activeModel !== 'ollama') {
             // Check if the current active model has a key
-            const hasKey = !!(await require('../modules/ai/api-key').getApiKey(activeKeystore, activeModel));
+            // BUG-AI3: Claude (my login) needs no key; it must not be switched to Local AI at every start
+            const apiKeyMod = require('../modules/ai/api-key');
+            const hasKey = apiKeyMod.isUsable(activeModel, await apiKeyMod.getApiKey(activeKeystore, activeModel));
 
             if (!hasKey) {
               // No cloud key set — auto-switch to local Ollama

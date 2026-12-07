@@ -218,7 +218,7 @@ const ScheduleModule = (() => {
         ? uniqueCourses.map(c => `<option value="${c.id}">${escHtml(c.code)}</option>`).join('')
         : '<option value="">No courses — add a class first</option>';
 
-      document.getElementById('lesson-date').value = new Date().toISOString().split('T')[0];
+      document.getElementById('lesson-date').value = new Date().toLocaleDateString('en-CA'); // local YYYY-MM-DD (UTC date is yesterday before 6 AM in Dhaka)
       document.getElementById('modal-lesson').classList.remove('hidden');
     });
     document.getElementById('btn-lesson-cancel').addEventListener('click', () =>

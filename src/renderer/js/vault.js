@@ -329,7 +329,6 @@ const VaultModule = (() => {
           ${icon} ${capitalize(item.type)}
         </span>
         <div class="vic-actions">
-          <button class="vic-icon-btn" data-action="pin" title="Pin">📌</button>
           <button class="vic-icon-btn" data-action="unlock" title="View Decrypted">🔓</button>
           <button class="vic-icon-btn danger" data-action="delete" title="Delete">🗑️</button>
         </div>
@@ -560,7 +559,9 @@ const VaultModule = (() => {
     if (item.created_at) {
       const ts = document.createElement('div');
       ts.style.cssText = 'font-size:11px;color:var(--text-dim);text-align:right;margin-top:4px;';
-      ts.textContent = 'Added ' + new Date(item.created_at).toLocaleString();
+      const raw = String(item.created_at);
+      const utc = /[zZ]$|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw.replace(' ', 'T') + 'Z';
+      ts.textContent = 'Added ' + new Date(utc).toLocaleString();
       bodyEl.appendChild(ts);
     }
 
