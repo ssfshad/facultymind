@@ -274,6 +274,12 @@ const RULES = [
     if (/^(please\s+)?(open|show me|fetch|get)\b/.test(t) && (/\b[\w\-]+\.[a-z0-9]{2,5}\b/.test(t) || /\b(my )?[\w\- ]{2,40}\s(file|pdf|document|note)\b/.test(t))
       && !/\b(portal|blc|email|inbox|schedule|settings|bloom|shadsync)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     if (find && place) return { intent: 'VAULT_SEARCH', needsModel: true };
+    // DASH-UI5: "find a3-chalkfile", "search for lab_report_v2": a short find with a file-like name
+    // (underscore, or a hyphen next to a letters+digits part). "find a step-by-step guide", "find a COVID-19 article" stay chat.
+    const fileLike = /\b[a-z0-9]+(?:_[a-z0-9]+)+\b/.test(t)
+      || /(?:^|\s)(?=[a-z0-9-]*\b(?:[a-z]+\d|\d+[a-z])[a-z0-9]*\b)[a-z0-9]+(?:-[a-z0-9]+)+(?=[\s?!.,]|$)/.test(t);
+    if (fileLike && t.split(/\s+/).length <= 6
+      && /^(please\s+)?(find|search( for)?|look (up|for)|locate|where is|where's)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     // DASH-2: "open X from the vault", "show my vault files", "what's in my vault"
     if (/\bvault\b/.test(t) && /\b(open|show|list|get|fetch|what'?s in|what is in|dekhao)\b/.test(t) && !/\b(save|store|add|create|make|write|put|keep)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     return null;

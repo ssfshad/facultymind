@@ -263,3 +263,29 @@ describe('Code review + live test fixes (2026-12-07)', () => {
     assert.equal(r.text, 'Hello!');
   });
 });
+
+// DASH-UI5 (live test 2026-12-07): mid-conversation "find a3-chalkfile" (no "in my vault") went to the
+// cloud model, which said the file does not exist. A file-like name after "find" is a vault search.
+describe('DASH-UI5: "find <file-like name>" is a vault search, also mid-conversation', () => {
+  for (const [msg, query] of [['find a3-chalkfile', 'a3-chalkfile'], ['Find a3-chalkfile', 'a3-chalkfile'],
+    ['search for lab_report_v2', 'lab_report_v2'], ['find ICE301-midterm', 'ICE301-midterm'], ['where is a3-chalkfile?', 'a3-chalkfile'],
+    ['find notes.txt', 'notes.txt'], ['please find exam_room_list', 'exam_room_list']]) {
+    test(`"${msg}" -> VAULT_SEARCH "${query}"`, () => {
+      const r = classify(msg);
+      assert.equal(r && r.intent, 'VAULT_SEARCH');
+      assert.equal(r.entities.query, query);
+    });
+  }
+  for (const msg of ['find a good example of recursion', 'find a step-by-step guide to recursion', 'search for the best way to teach outcomes',
+    'find the area of a circle with radius 5', 'find the derivative of x^2 + 3x', 'find 3 examples of good CLOs', 'find a well-known paper on OBE',
+    'find me a COVID-19 article', 'find the top 10 tips for lectures']) {
+    test(`"${msg}" stays chat (not the vault)`, () => assert.notEqual(rules.classifyByRules(msg)?.intent, 'VAULT_SEARCH'));
+  }
+  test('mid-conversation peek routes it to the vault (same gate as ai:send)', async () => {
+    await h.bootMain();
+    const r = await h.invoke('ai:peek-intent', 'find a3-chalkfile', { midChat: true });
+    assert.deepEqual([r.branch, r.intent], ['vault', 'VAULT_SEARCH']);
+    const c = await h.invoke('ai:peek-intent', 'find a good example of recursion', { midChat: true });
+    assert.equal(c.intent, null);
+  });
+});
