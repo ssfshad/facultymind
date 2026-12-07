@@ -14,6 +14,13 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 /** "tomorrow", "ajke 3tay", "on Friday at 2pm" -> local ISO date-time, or null when there is no day/time cue. Default time is 09:00. */
 function parseWhen(text, now = new Date()) {
   const t = String(text || '').toLowerCase();
+  const rel = t.match(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/) || t.match(/\b(\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?)\s+(?:later|from now|pore)\b/);
+  if (rel) {
+    const n = /^(a|an|one)$/.test(rel[1]) ? 1 : Number(rel[1]);
+    const ms = /^h/.test(rel[2]) ? n * 3600000 : n * 60000;
+    const d = new Date(now.getTime() + ms);
+    return iso(d, d.getHours(), d.getMinutes()) .replace(/:00$/, ':' + pad(d.getSeconds()));
+  }
   let dayOffset = null;
   let defaultHour = 9;
 
@@ -85,4 +92,71 @@ function fixEntities(intent, text, entities, now = new Date()) {
   return e;
 }
 
-module.exports = { fixEntities, parseWhen, parsePassword };
+// ── Instant entities for clear commands (DASH-2/4): no model call, works offline ──
+const URL_RE = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/i;
+
+/** Search words of "find my ICE301 outline in the vault" -> "ICE301 outline". */
+function vaultQuery(text) {
+  return String(text || '')
+    .replace(/[?!.]+$/g, ' ')
+    .replace(/\b(can you|could you|please|dash|hey|for me|i (saved|stored|kept|put)( it)?|did i save|have i saved|i have saved|do i have)\b/gi, ' ')
+    .replace(/\b(find|search( for)?|look (up|for)|locate|where('s| is| did)|what did i save( about)?|show( me)?|open|get|fetch|khuje dao|ber koro|kothay rakhsilam)\b/gi, ' ')
+    .replace(/\b(in|inside|from|on|at)\s+(my\s+|the\s+)?(local\s+)?vault\b/gi, ' ')
+    .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|save kora)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** Title given with "called / named / titled / as X". */
+function titleFrom(text) {
+  const m = String(text).match(/\b(?:called|named|titled|title|as)\s*[:\-]?\s*["“']([^"”']{1,80})["”']/i)
+        || String(text).match(/\b(?:called|named|titled|title)\s*[:\-]?\s*([^,.;:\n]{1,60})/i)
+        || String(text).match(/\bas\s+([^,.;:\n]{1,60}?)\s*$/i);
+  return m ? m[1].trim() : null;
+}
+
+/**
+ * Entities read straight from a clear command, or null when the model is still needed
+ * (passwords with a username, free-form wording). The intent itself already comes from the rules.
+ */
+function quickEntities(intent, text, now = new Date()) {
+  const m = String(text || '').trim();
+  if (intent === 'VAULT_SEARCH') {
+    const q = vaultQuery(m);
+    return q ? { query: q } : null;
+  }
+  if (intent === 'REMINDER_SET') {
+    const datetime = parseWhen(m, now);
+    if (!datetime) return null;
+    let what = m
+      .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(to|about|that|of|for)?\s*/i, '')
+      .replace(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/gi, ' ')
+      .replace(/\b\d{1,3}\s*(min(?:ute)?s?|hours?|hrs?)\s+(later|from now|pore)\b/gi, ' ')
+      .replace(/\b(today|tomorrow|tonight|this (morning|afternoon|evening)|(on |next )?(sun|mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?)day)\b/gi, ' ')
+      .replace(/\b(at|by|around)?\s*\d{1,2}(:\d{2})?\s*(am|pm|tay)\b/gi, ' ')
+      .replace(/\s+/g, ' ').replace(/^[\s,:\-]+|[\s,.:\-]+$/g, '').replace(/^(to|about|that|of)\s+/i, '').trim();
+    if (!what || what.length < 2) return null;
+    return { reminder_text: what.charAt(0).toUpperCase() + what.slice(1), datetime };
+  }
+  if (intent === 'VAULT_SAVE') {
+    if (/\b(password|login|credential|username|pwd)\b/i.test(m)) return null;   // the model splits user / password / site
+    // "create a file named todo.txt with: buy chalk"
+    const file = m.match(/\b(?:file|document)\s+(?:named|called|titled)?\s*["“']?([\w\- ]{1,60}\.[a-z0-9]{1,5})["”']?\s*(?:with|containing|that says|saying|content)?\s*[:\-]?\s*([\s\S]*)$/i);
+    const body = file ? file[2].replace(/^\s*(?:(?:in|to|into|inside)\s+(?:my\s+|the\s+)?(?:local\s+)?vault\s*)?(?:with|containing|that says|saying|content)?\s*[:\-]?\s*/i, '').trim() : '';
+    if (file && body) return { type: 'file', filename: file[1].trim(), content: body, title: file[1].trim() };
+    const url = (m.match(URL_RE) || [])[0];
+    if (url) {
+      const clean = url.replace(/[).,;]+$/, '');
+      return { url: /^www\./i.test(clean) ? 'https://' + clean : clean, title: titleFrom(m.replace(url, ' ')) };
+    }
+    // "save a note: ...", "note in vault - ...", "save this to my vault: ..."
+    const note = m.match(/\b(?:note|vault)\b[^:\-–]{0,40}?[:\-–]\s*([\s\S]{2,})$/i);
+    if (note) {
+      const content = note[1].trim();
+      return { content, title: titleFrom(m.slice(0, m.length - note[1].length)) || content.split(/[\n.]/)[0].slice(0, 60) };
+    }
+    return null;
+  }
+  return null;
+}
+
+module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery };

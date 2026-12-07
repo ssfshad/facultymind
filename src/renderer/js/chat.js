@@ -36,8 +36,11 @@ if (!window.chatSync) {
         _csScroll(_csFloat);
       }
     },
-    appendAiMsg(text) {
-      const html = _csMd(_csEsc(text));
+    // buttons: [{ label, action }] -> clickable, run by js/dash-actions.js (DASH-2..5)
+    appendAiMsg(text, buttons) {
+      const btns = (buttons || []).filter(b => b && b.label && b.action).map(b =>
+        '<button class="proactive-btn fc-action-btn" data-action="dash" data-arg="' + _csEsc(b.action) + '">' + _csEsc(b.label) + '</button>').join('');
+      const html = _csMd(_csEsc(text)) + (btns ? '<div class="proactive-actions fc-actions">' + btns + '</div>' : '');
       const ts = Date.now() + '-' + Math.random().toString(36).slice(2,7);
       if (_csStatic) {
         _csStatic.insertAdjacentHTML('beforeend',
@@ -215,26 +218,8 @@ const ChatModule = (() => {
       }
 
       window.sharedHistory.push({ role: 'assistant', content: result.text });
-      window.chatSync.appendAiMsg(result.text);
-
-      if (result.data?.action === 'email:refresh') {
-        window.api.email.refresh().catch(() => {});
-        const navItem = document.querySelector('[data-view="email"]');
-        if (navItem) navItem.click();
-      }
-
-      if (result.data?.action === 'navigate') {
-        const view    = result.data.view;
-        const section = result.data.section;
-        const navItem = document.querySelector(`[data-view="${view}"]`);
-        if (navItem) navItem.click();
-        // If navigating to diu-portal with a specific section, open that section
-        if (view === 'diu-portal' && section) {
-          setTimeout(() => {
-            if (typeof showDiuSection === 'function') showDiuSection(section);
-          }, 300);
-        }
-      }
+      // reply text + buttons + side effects (vault refresh, navigation, email refresh): shared with floating chat
+      window.DashActions.showResult(result);
 
     } catch (err) {
       window.chatSync.removeThinking(thinkingId);
@@ -368,7 +353,7 @@ const ChatModule = (() => {
     const buttonsHtml = buttons.length > 0
       ? `<div class="proactive-actions">${
           buttons.map(b =>
-            `<button class="proactive-btn" data-action="${escHtml(b.action)}">${escHtml(b.label)}</button>`
+            `<button class="proactive-btn" data-action="dash" data-arg="${escHtml(b.action)}">${escHtml(b.label)}</button>`
           ).join('')
         }</div>`
       : '';
@@ -387,19 +372,7 @@ const ChatModule = (() => {
       </div>
     `);
 
-    // Wire up action buttons
-    document.querySelectorAll(`#${id} .proactive-btn`).forEach(btn => {
-      btn.addEventListener('click', () => {
-        const action = btn.dataset.action;
-        if (action && action.startsWith('nav:')) {
-          const view = action.replace('nav:', '');
-          // Trigger sidebar nav programmatically
-          const navItem = document.querySelector(`[data-view="${view}"]`);
-          if (navItem) navItem.click();
-        }
-      });
-    });
-
+    // Buttons are run by js/dash-actions.js through the delegated data-action="dash" listener
     scrollToBottom();
     return id;
   }

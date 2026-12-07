@@ -51,7 +51,7 @@ describe('intent rules: intent is certain but the model must fill the details (n
     const router = h.src('modules/ai/model-router');
     const r = await router.classifyIntent('Remind me to submit the marks sheet by Thursday', { model: 'claude' }); // no key -> model call fails
     assert.equal(r.intent, 'REMINDER_SET');                       // never lost, whether the model answered or failed
-    assert.ok(['rule', 'rule+model'].includes(r.source), r.source);
+    assert.ok(['rule', 'rule+model', 'rule+quick'].includes(r.source), r.source);
   });
 });
 

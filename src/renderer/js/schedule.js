@@ -256,7 +256,10 @@ const ScheduleModule = (() => {
       .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
-  return { init };
+  // DASH-3: chat adds/deletes classes and logs lessons; redraw when that happens
+  async function reload() { await loadSchedule(); renderTimetable(); renderLessonLog(); }
+
+  return { init, reload };
 })();
 
 // Auto-init when Schedule view is activated

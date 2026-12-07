@@ -61,6 +61,10 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // Schedule
+  reminders: {
+    done:   (id) => ipcRenderer.invoke('reminder:done', id),
+    snooze: (id, minutes) => ipcRenderer.invoke('reminder:snooze', { id, minutes }),
+  },
   schedule: {
     get:    ()      => ipcRenderer.invoke('schedule:get'),
     save:   (entry) => ipcRenderer.invoke('schedule:save', entry),
@@ -120,6 +124,8 @@ contextBridge.exposeInMainWorld('api', {
     signout:         () => ipcRenderer.invoke('email:signout'),
     get:             (id) => ipcRenderer.invoke('email:get', id),
     attachment:      (opts) => ipcRenderer.invoke('email:attachment', opts),
+    attachmentAt:    (opts) => ipcRenderer.invoke('email:attachment-at', opts),
+    summarize:       (id) => ipcRenderer.invoke('email:summarize', id),
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),
   },
@@ -155,6 +161,10 @@ contextBridge.exposeInMainWorld('api', {
     save:     (record) => ipcRenderer.invoke('vault:save', record),
     decrypt:  (enc) => ipcRenderer.invoke('vault:decrypt', enc),
     delete:   (id) => ipcRenderer.invoke('vault:delete', id),
+    saveFile: (opts) => ipcRenderer.invoke('vault:save-file', opts),
+    openFile: (id, action) => ipcRenderer.invoke('vault:open-file', { id, action }),
+    fileInfo: (id) => ipcRenderer.invoke('vault:file-info', id),
+    onChanged: (cb) => ipcRenderer.on('vault:changed', (_, d) => cb(d)),
     favorite: (id, isFavorite) => ipcRenderer.invoke('vault:favorite', { id, isFavorite }),
     getPath:    () => ipcRenderer.invoke('vault:get-path'),
     changePath: () => ipcRenderer.invoke('vault:change-path'),

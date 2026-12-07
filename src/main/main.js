@@ -395,6 +395,33 @@ function startScheduleNotifyLoop() {
       console.error('[notify loop]', err.message);
     }
   }, 60 * 1000);
+  startReminderLoop();
+}
+
+// DASH-4: reminders set by chat go off at their time: a Windows notification plus a DASH message
+let reminderInterval = null;
+function startReminderLoop() {
+  if (reminderInterval) return;
+  const tick = () => {
+    if (!dbHandle) return;
+    try {
+      const rem = require('../modules/schedule/reminders');
+      for (const r of rem.dueReminders(dbHandle)) {
+        rem.markFired(dbHandle, r.id);
+        const n = new Notification({ title: '⏰ FacultyMind reminder', body: r.title, icon: path.join(__dirname, '../../assets/icon.ico') });
+        n.on('click', () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); } });
+        n.show();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('ai:proactive', {
+            text: `⏰ Reminder: **${r.title}**`,
+            buttons: [{ label: '✓ Done', action: `reminder:done:${r.id}` }, { label: 'Snooze 10 min', action: `reminder:snooze:${r.id}` }],
+          });
+        }
+      }
+    } catch (err) { console.error('[reminder loop]', err.message); }
+  };
+  reminderInterval = setInterval(tick, 20 * 1000);
+  setTimeout(tick, 3000);   // reminders that came due while the app was closed
 }
 
 // ─── Labs (Shad, 2026-10-29): Email, Vault, Cortex, portals are secondary and hidden in the competition build ──
@@ -604,6 +631,67 @@ function setupIpcHandlers() {
     return result;
   });
 
+  // ── Files: vault folder, open/save delivery, email cache (DASH-2/5) ─────────
+  function vaultDir() {
+    const p = dbModule && dbModule.getDbPath ? dbModule.getDbPath() : path.join(app.getPath('userData'), 'facultymind.db');
+    return path.join(path.dirname(p), 'vault-files');
+  }
+
+  // 'open': private temp folder + default app; 'save' (or a program/script/macro file): Save dialog
+  async function deliverFile(buf, filename, action, tempRoot, tag) {
+    const { shell, dialog } = require('electron');
+    const vf = require('../modules/vault/vault-files');
+    const safeName = vf.safeName(filename || 'attachment');
+    const risky = vf.RISKY.test(safeName);
+    if (action === 'save' || risky) {
+      const r = await dialog.showSaveDialog(mainWindow, { defaultPath: path.join(app.getPath('downloads'), safeName) });
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+      fs.writeFileSync(r.filePath, buf);
+      return { ok: true, path: r.filePath, savedOnly: risky && action !== 'save' };
+    }
+    const dir = path.join(app.getPath('temp'), tempRoot, String(tag).replace(/[^A-Za-z0-9_-]/g, '_'));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, safeName);
+    fs.writeFileSync(file, buf);
+    const err = await shell.openPath(file);
+    if (err) return { ok: false, error: err, path: file };
+    return { ok: true, path: file };
+  }
+
+  function vaultKeep(buf, filename, mime) {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    const id = require('../modules/vault/vault-files').saveFile(dbHandle, vaultDir(), { name: filename, mime, bytes: buf });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('vault:changed', { id });
+    return { ok: true, id };
+  }
+
+  const _emailCache = new Map();   // id -> full message, last 30 opened
+  async function getEmailCached(keystore, id) {
+    if (_emailCache.has(id)) return _emailCache.get(id);
+    if (!keystore) throw new Error('No keystore available.');
+    const data = await require('../modules/email/email-backend').getEmail(keystore, id);
+    _emailCache.set(id, data);
+    if (_emailCache.size > 30) _emailCache.delete(_emailCache.keys().next().value);
+    return data;
+  }
+
+  // ── Reminders (DASH-4) ─────────────────────────────────────────────────────
+  ipcMain.handle('reminder:done', async (_, id) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const row = require('../modules/schedule/reminders').markDone(dbHandle, id);
+      return row ? { ok: true, title: row.title } : { ok: false, error: 'That reminder no longer exists.' };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('reminder:snooze', async (_, { id, minutes }) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const row = require('../modules/schedule/reminders').snooze(dbHandle, id, Number(minutes) || 10);
+      return row ? { ok: true, title: row.title, at: row.at.toISOString() } : { ok: false, error: 'That reminder no longer exists.' };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
   // ── AI ────────────────────────────────────────────────────────────────────
 
   ipcMain.handle('ai:send', async (_, { message, context, options }) => {
@@ -642,7 +730,7 @@ function setupIpcHandlers() {
       const intent = await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
 
       // Step 2: Route to correct module handler
-      const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel };
+      const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() };
       const result = moduleRouter
         ? await moduleRouter.route(intent, deps)
         : await aiRouter.send(message, context || {}, fullOpts);
@@ -823,35 +911,36 @@ function setupIpcHandlers() {
       if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(id)) throw new Error('Bad message id');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error('No keystore available.');
-      const data = await require('../modules/email/email-backend').getEmail(activeKeystore, id);
+      const data = await getEmailCached(activeKeystore, id);
       return { ok: true, data };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
   // Attachments: 'open' writes to a private temp folder and opens with the default app;
-  // 'save' asks where to save. Programs and scripts from email are never opened directly.
+  // 'save' asks where to save; 'vault' keeps an encrypted copy in the Local Vault (DASH-5).
+  // Programs and scripts from email are never opened directly.
   ipcMain.handle('email:attachment', async (_, { messageId, attachmentId, partId, filename, action }) => {
     try {
-      const path = require('path');
-      const { shell, dialog } = require('electron');
       if (typeof messageId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(messageId)) throw new Error('Bad message id');
-      const safeName = (path.basename(String(filename || 'attachment')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150)) || 'attachment';
-      const risky = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|psm1|hta|lnk|jar|reg|cpl|dll|appx|msix|iso|img|vhd|docm|xlsm|pptm|xlam|dotm|one|chm)$/i.test(safeName);
       const activeKeystore = keychain || portableConfig;
       const buf = await require('../modules/email/email-backend').getAttachment(activeKeystore, messageId, attachmentId, partId);
-      if (action === 'save' || risky) {
-        const r = await dialog.showSaveDialog(mainWindow, { defaultPath: path.join(app.getPath('downloads'), safeName) });
-        if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-        fs.writeFileSync(r.filePath, buf);
-        return { ok: true, path: r.filePath, savedOnly: risky && action !== 'save' };
-      }
-      const dir = path.join(app.getPath('temp'), 'facultymind-attachments', messageId);
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, safeName);
-      fs.writeFileSync(file, buf);
-      const err = await shell.openPath(file);
-      if (err) return { ok: false, error: err, path: file };
-      return { ok: true, path: file };
+      if (action === 'vault') return vaultKeep(buf, filename);
+      return await deliverFile(buf, filename, action, 'facultymind-attachments', messageId);
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // Attachment by position in a message (DASH buttons carry only message id + index)
+  ipcMain.handle('email:attachment-at', async (_, { messageId, index, action }) => {
+    try {
+      if (typeof messageId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(messageId)) throw new Error('Bad message id');
+      const activeKeystore = keychain || portableConfig;
+      const backend = require('../modules/email/email-backend');
+      const full = await getEmailCached(activeKeystore, messageId);
+      const att = (full.attachments || [])[Number(index)];
+      if (!att) throw new Error('That attachment is no longer in the email.');
+      const buf = await backend.getAttachment(activeKeystore, messageId, att.attachmentId, att.partId);
+      if (action === 'vault') return { ...vaultKeep(buf, att.filename, att.mimeType), name: att.filename };
+      return { ...(await deliverFile(buf, att.filename, action, 'facultymind-attachments', messageId)), name: att.filename };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
@@ -1038,9 +1127,35 @@ function setupIpcHandlers() {
      } catch(e) { return { ok: false, error: e.message }; }
   });
 
+  // Files in the vault (DASH-2): encrypted copy beside the DB, opened through a private temp folder
+  ipcMain.handle('vault:save-file', async (_, { name, mime, data, title }) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const id = require('../modules/vault/vault-files').saveFile(dbHandle, vaultDir(), { name, mime, title, bytes: Buffer.from(data) });
+      return { ok: true, id };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('vault:open-file', async (_, { id, action }) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const f = require('../modules/vault/vault-files').readFile(dbHandle, vaultDir(), Number(id));
+      return { ...(await deliverFile(f.bytes, f.name, action === 'save' ? 'save' : 'open', 'facultymind-vault', String(Number(id)))), name: f.name };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('vault:file-info', async (_, id) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      const m = require('../modules/vault/vault-files').fileMeta(dbHandle, Number(id));
+      return { ok: true, data: { name: m.name, mime: m.mime, size: m.size } };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
   ipcMain.handle('vault:delete', async (_, id) => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
     try {
+      require('../modules/vault/vault-files').deleteBlob(dbHandle, vaultDir(), id);
       dbHandle.prepare('DELETE FROM vault_items WHERE id = ?').run(id);
       return { ok: true };
     } catch(e) { return { ok: false, error: e.message }; }

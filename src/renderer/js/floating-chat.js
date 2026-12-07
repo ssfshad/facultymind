@@ -140,15 +140,17 @@ const FloatingChat = (() => {
     const removeBtn = document.getElementById('fc-file-remove');
     if (removeBtn) removeBtn.addEventListener('click', clearFile);
 
+    pendingFile = { name: file.name, content: '', type: 'binary', file };   // DASH-2: kept for "save it to my vault"
     try {
       if (file.type === 'application/pdf') {
-        pendingFile = { name: file.name, content: await extractPdfText(file), type: 'pdf' };
+        pendingFile = { name: file.name, content: await extractPdfText(file), type: 'pdf', file };
       } else if (file.type.startsWith('image/')) {
-        pendingFile = { name: file.name, content: await toBase64(file), type: 'image' };
-      } else {
+        pendingFile = { name: file.name, content: await toBase64(file), type: 'image', file };
+      } else if (/^text\//.test(file.type) || /\.(txt|md|csv|json|tsv|log|html?)$/i.test(file.name)) {
         // Plain text, CSV, MD, etc.
-        pendingFile = { name: file.name, content: await file.text(), type: 'text' };
+        pendingFile = { name: file.name, content: await file.text(), type: 'text', file };
       }
+      // anything else (Word, Excel, zip …) stays 'binary': it can be kept in the vault, not read here
     } catch (err) {
       window.chatSync.appendAiMsg('Couldn\'t read that file: ' + err.message);
     }
@@ -183,6 +185,17 @@ const FloatingChat = (() => {
       let imageB64  = null;
 
       // ── File handling ──────────────────────────────────────────────────────
+      // DASH-2: "save it to my vault" (or a file DASH cannot read) keeps the file itself, encrypted
+      if (pendingFile && (/\b(vault|save|store|keep)\b/i.test(text) || (pendingFile.type === 'binary' && !text))) {
+        const pf = pendingFile;
+        clearFile();
+        const r =await window.api.vault.saveFile({ name: pf.name, mime: pf.file.type, data: new Uint8Array(await pf.file.arrayBuffer()) });
+        window.chatSync.removeThinking(thinkId);
+        if (!r.ok) { window.chatSync.appendAiMsg('⚠️ Could not save it: ' + r.error); return; }
+        window.DashActions.showResult({ text: `🔐 Saved **${pf.name}** to your Vault (encrypted). Ask me "open ${pf.name} from the vault" any time.`,
+          data: { action: 'vault:changed', buttons: [{ label: '📎 Open file', action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }] } });
+        return;
+      }
       if (pendingFile) {
         if (pendingFile.type === 'image') {
           imageB64 = pendingFile.content;
@@ -219,18 +232,9 @@ const FloatingChat = (() => {
       // ── Push AI response into history ──────────────────────────────────────
       window.sharedHistory.push({ role: 'assistant', content: result.text });
 
-      window.chatSync.appendAiMsg(result.text);
-
-      // Handle navigation actions from AI
-      if (result.data?.action === 'navigate') {
-        const view    = result.data.view;
-        const section = result.data.section;
-        const navItem = document.querySelector(`[data-view="${view}"]`);
-        if (navItem) { navItem.click(); closePanel(); }
-        if (view === 'diu-portal' && section) {
-          setTimeout(() => { if (typeof showDiuSection === 'function') showDiuSection(section); }, 300);
-        }
-      }
+      // reply text + buttons + side effects, shared with the main chat (js/dash-actions.js)
+      window.DashActions.showResult(result);
+      if (result.data?.action === 'navigate') closePanel();
 
     } catch (err) {
       window.chatSync.removeThinking(thinkId);
@@ -325,7 +329,7 @@ const FloatingChat = (() => {
   function appendAiMsgLocal(text, buttons = []) {
     const id = uid();
     const btns = (buttons || []).map(b =>
-      '<button class="fc-action-btn" data-action="' + escHtml(b.action) + '">' + escHtml(b.label) + '</button>'
+      '<button class="fc-action-btn" data-action="dash" data-arg="' + escHtml(b.action) + '">' + escHtml(b.label) + '</button>'
     ).join('');
     messagesEl.insertAdjacentHTML('beforeend',
       '<div class="fc-msg fc-msg-ai" id="' + id + '">' +
@@ -336,15 +340,9 @@ const FloatingChat = (() => {
         '</div>' +
       '</div>'
     );
+    // buttons run through js/dash-actions.js (delegated data-action="dash"); a screen change closes the panel
     document.querySelectorAll('#' + id + ' .fc-action-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const action = btn.dataset.action;
-        if (action?.startsWith('nav:')) {
-          const view = action.replace('nav:', '');
-          document.querySelector('[data-view="' + view + '"]')?.click();
-          closePanel();
-        }
-      });
+      btn.addEventListener('click', () => { if (/^(nav|email:open|vault:open):?/.test(btn.dataset.arg || '')) closePanel(); });
     });
     scrollToBottom();
     return id;

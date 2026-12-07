@@ -245,18 +245,33 @@ const RULES = [
     if (/\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget|mone koriye dio|mone koriye|amake janio|reminder dao|bhule jeno na)\b/.test(t)) return { intent: 'REMINDER_SET', needsModel: true };
     return null;
   },
+  (m, t) => {   // REMINDER_LIST (DASH-4): "what are my reminders", "show upcoming reminders"
+    if (/\b(remind me|set|add|create|new)\b/.test(t)) return null;
+    if (/\breminders?\b/.test(t) && /\b(what|which|show|list|my|upcoming|pending|any|koyta|dekhao)\b/.test(t)) return { intent: 'REMINDER_LIST' };
+    return null;
+  },
+  (m, t) => {   // LESSON_LOG (DASH-3): "covered sampling theorem in ICE301 today", "log lesson for ICE301: ..."
+    if (HOW_QUESTION.test(t) || /\b(vault|remind|e-?mail|quiz|generate|plan)\b/.test(t)) return null;
+    const code = courseCode(m);
+    if (!code || /\?\s*$/.test(t)) return null;
+    if (/^(i\s+|today i\s+)?(covered|taught|finished)\b/.test(t) || /\b(log|record|save)\s+(the\s+|a\s+|today'?s\s+)?(lesson|topic|class topic)\b/.test(t)) return { intent: 'LESSON_LOG', entities: { course_code: code } };
+    return null;
+  },
   (m, t) => {   // VAULT_SEARCH (query)
     if (/\b(e-?mail|mail)\b/.test(t)) return null;
     const find = /\b(find|search|where is|where's|where did|look up|locate|what did i save|khuje dao|ber koro|kothay rakhsilam|do i have .* saved)\b/.test(t);
     const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note)\b/.test(t);
     if (find && place) return { intent: 'VAULT_SEARCH', needsModel: true };
+    // DASH-2: "open X from the vault", "show my vault files", "what's in my vault"
+    if (/\bvault\b/.test(t) && /\b(open|show|list|get|fetch|what'?s in|what is in|dekhao)\b/.test(t) && !/\b(save|store|add|create|make|write|put|keep)\b/.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     return null;
   },
   (m, t) => {   // VAULT_SAVE (content, url, password)
     if (/\b(e-?mail|mail|find|search|where|look up|locate|khuje|ber koro)\b/.test(t)) return null;
-    const save = /\b(save|store|keep|remember|put|add|write down|rakho|jog koro|save koro|save kore rakho)\b/.test(t);
-    const target = /\b(vault|link|password|login|note|document)\b/.test(t) || /\b(file|ta)\b.*\bvault\b/.test(t);
-    if (save && target && (/\bvault\b/.test(t) || /\b(link|password|login|note)\b/.test(t))) return { intent: 'VAULT_SAVE', needsModel: true };
+    const save = /\b(save|store|keep|remember|put|add|write down|rakho|jog koro|save koro|save kore rakho)\b/.test(t)
+      || (/\b(create|make|write|new)\b/.test(t) && /\b(note|file|link|vault)\b/.test(t));
+    const target = /\b(vault|link|password|login|note|document)\b/.test(t) || /\b(file|ta)\b.*\bvault\b/.test(t) || /\bfile\b.*\.[a-z0-9]{1,5}\b/.test(t);
+    if (save && target && (/\bvault\b/.test(t) || /\b(link|password|login|note)\b/.test(t) || /\bfile\b/.test(t))) return { intent: 'VAULT_SAVE', needsModel: true };
     return null;
   },
   (m, t) => {   // BLOOM_CLO_MAP (clo_text)

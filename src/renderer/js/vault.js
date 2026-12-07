@@ -155,6 +155,7 @@ const VaultModule = (() => {
     document.getElementById('v-password').value = '';
     if (document.getElementById('v-url')) document.getElementById('v-url').value = '';
     document.getElementById('v-favorite').checked = false;
+    if (document.getElementById('v-file')) document.getElementById('v-file').value = '';
     toggleTypeView('note');
     document.getElementById('modal-vault-add').classList.remove('hidden');
     document.getElementById('v-title').focus();
@@ -169,6 +170,8 @@ const VaultModule = (() => {
     const urlField = document.getElementById('v-url-field');
     credFields?.classList.toggle('hidden', type !== 'password');
     urlField?.classList.toggle('hidden', type !== 'link');
+    document.getElementById('v-file-field')?.classList.toggle('hidden', type !== 'file');
+    document.getElementById('v-content')?.closest('.form-row')?.classList.toggle('hidden', type === 'file');
   }
 
   // ── Load & Stats ──────────────────────────────────────────────────────────
@@ -225,6 +228,20 @@ const VaultModule = (() => {
       url: document.getElementById('v-url')?.value || '',
       favorite: document.getElementById('v-favorite').checked
     };
+
+    // DASH-2: File type keeps the file itself (encrypted); the title defaults to the file name
+    if (record.type === 'file') {
+      const picked = document.getElementById('v-file')?.files?.[0];
+      if (!picked) { alert('Choose a file first.'); btn.textContent = '🔒 Encrypt & Save'; return; }
+      const res = await window.api.vault.saveFile({ name: picked.name, mime: picked.type, title: record.title || picked.name,
+        data: new Uint8Array(await picked.arrayBuffer()) });
+      btn.textContent = '🔒 Encrypt & Save';
+      if (!res.ok) { alert('Vault Save Error: ' + res.error); return; }
+      if (record.favorite) await window.api.vault.favorite(res.id, true);
+      closeAddModal();
+      loadItems();
+      return;
+    }
 
     if (!record.title) {
       alert('Title is required.');
@@ -544,7 +561,33 @@ const VaultModule = (() => {
       const p = await window.api.vault.decrypt(item.password_enc);
       if (p.ok && p.data) makeRow('Password', p.data, true);
     }
-    if (item.content_enc && window.api?.vault?.decrypt) {
+    if (item.type === 'file' && window.api?.vault?.fileInfo) {
+      // DASH-2: a real file kept encrypted in the vault folder
+      const info = await window.api.vault.fileInfo(item.id);
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'background:var(--bg-tertiary);border-radius:8px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;';
+      const name = document.createElement('span');
+      name.style.cssText = 'flex:1;font-size:14px;color:var(--text-primary);word-break:break-all;';
+      name.textContent = info.ok ? `📎 ${info.data.name} (${formatBytes(info.data.size)})` : `⚠️ ${info.error}`;
+      wrap.appendChild(name);
+      const status = document.createElement('div');
+      status.style.cssText = 'width:100%;font-size:12px;color:var(--text-dim);';
+      for (const [label, action] of [['Open', 'open'], ['Save a copy…', 'save']]) {
+        const b = document.createElement('button');
+        b.className = 'btn-ghost small';
+        b.textContent = label;
+        b.disabled = !info.ok;
+        b.addEventListener('click', async () => {
+          status.textContent = action === 'open' ? 'Opening…' : '';
+          const r = await window.api.vault.openFile(item.id, action);
+          status.textContent = r.ok ? (r.savedOnly ? `Programs and macro files are not opened directly. Saved to ${r.path}` : action === 'save' ? `Saved to ${r.path}` : 'Opened in its default app.')
+            : r.canceled ? '' : `Could not open: ${r.error}`;
+        });
+        wrap.appendChild(b);
+      }
+      wrap.appendChild(status);
+      bodyEl.appendChild(wrap);
+    } else if (item.content_enc && window.api?.vault?.decrypt) {
       const c = await window.api.vault.decrypt(item.content_enc);
       if (c.ok && c.data) makeRow('Notes', c.data, false);
     }
@@ -632,23 +675,17 @@ const VaultModule = (() => {
       const files = Array.from(e.dataTransfer.files);
       if (files.length === 0) return;
 
+      // DASH-2: the file itself is kept (encrypted), not just a note with its name
+      const failed = [];
       for (const file of files) {
-        const record = {
-          title: file.name,
-          type: 'note',
-          content: `Dropped file: ${file.name} (${formatBytes(file.size)}) — ${new Date().toLocaleString()}`,
-          username: '',
-          password: '',
-          url: '',
-          favorite: false,
-        };
-        if (window.api?.vault?.save) {
-          await window.api.vault.save(record);
-        } else {
-          items.push({ id: Date.now() + Math.random(), ...record, is_favorite: 0 });
-        }
+        if (!window.api?.vault?.saveFile) break;
+        try {
+          const r = await window.api.vault.saveFile({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) });
+          if (!r.ok) failed.push(`${file.name}: ${r.error}`);
+        } catch (err) { failed.push(`${file.name}: ${err.message}`); }
       }
-      loadItems();
+      await loadItems();
+      if (failed.length) alert('Could not add:\n' + failed.join('\n'));
     });
   }
 
@@ -673,7 +710,7 @@ const VaultModule = (() => {
     }
 
     container.innerHTML = results.slice(0, 10).map(item => {
-      const icons = { password: '🔑', note: '📝', link: '🔗' };
+      const icons = { password: '🔑', note: '📝', link: '🔗', file: '📎' };
       return `
         <div class="vault-search-result" data-action="vault-scroll" data-arg="${item.id}">
           <span>${icons[item.type] || '📋'}</span>
@@ -705,7 +742,19 @@ const VaultModule = (() => {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  return { init, unlock: openUnlock, _scrollTo };
+  // DASH-2: chat saves refresh the screen; chat buttons open an item
+  function refresh() { if (_initialized) loadItems(); }
+  async function openById(id) {
+    if (!_initialized) init();
+    await loadItems();
+    const item = items.find(i => i.id === Number(id));
+    if (!item) return false;
+    _scrollTo(item.id);
+    if (item.type === 'password') openUnlock(item.id); else showItemDetail(item);
+    return true;
+  }
+
+  return { init, unlock: openUnlock, _scrollTo, refresh, openById };
 })();
 
 // Export for onclick attributes
@@ -717,3 +766,6 @@ document.querySelectorAll('.nav-item').forEach(item => {
     if (item.dataset.view === 'vault') VaultModule.init();
   });
 });
+
+// DASH-2: something saved from chat or an email attachment kept in the vault: redraw the screen
+if (window.api?.vault?.onChanged) window.api.vault.onChanged(() => VaultModule.refresh());

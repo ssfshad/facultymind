@@ -389,7 +389,7 @@ const EmailModule = (() => {
     renderEmails();
   }
 
-  return { init };
+  return { init, open: (id) => { init(); return openEmail(id); } };
 })();
 
 window.EmailModule = EmailModule;

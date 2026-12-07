@@ -653,7 +653,14 @@
                 <option value="note">📝 Secure Note</option>
                 <option value="password">🔑 Password / Credential</option>
                 <option value="link">🔗 Web Link</option>
+                <option value="file">📎 File (any type)</option>
               </select>
+            </div>
+
+            <!-- File picker (DASH-2: any file, kept encrypted) -->
+            <div class="form-row hidden" id="v-file-field">
+              <label>File</label>
+              <input type="file" id="v-file" />
             </div>
 
             <!-- URL field (for links) -->
@@ -1110,6 +1117,7 @@
 
   <!-- Modules -->
   <script src="js/actions.js"></script>
+  <script src="js/dash-actions.js"></script>
   <script src="js/chat.js"></script>
   <script src="js/schedule.js"></script>
   <script src="js/shadsync.js"></script>

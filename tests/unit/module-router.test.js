@@ -109,14 +109,14 @@ describe('module-router: bugs', () => {
     assert.ok(!last().title.includes('Hunter3-x'), `title is "${last().title}"`);
   });
 
-  test('BUG-V2: vault search ignores the user query when the classifier omits entities.query', { todo: 'BUG-V2 reads intent.raw instead of raw_query' }, async () => {
+  test('BUG-V2: vault search ignores the user query when the classifier omits entities.query', async () => {
     const { db } = h.freshDb();
     db.prepare("INSERT INTO vault_items (title, type) VALUES ('BLC login', 'password')").run();
     const r = await router.route({ intent: 'VAULT_SEARCH', raw_query: 'BLC login', entities: {} }, deps(db));
     assert.match(r.text, /Found/, r.text);
   });
 
-  test('BUG-RM1: natural-language datetime crashes reminder saving', { todo: 'BUG-RM1 Invalid Date → toISOString' }, async () => {
+  test('BUG-RM1: natural-language datetime crashes reminder saving', async () => {
     const { db } = h.freshDb();
     const r = await router.route({ intent: 'REMINDER_SET', entities: { reminder_text: 'Submit grades', datetime: 'next Friday 5pm' } }, deps(db));
     assert.match(r.text, /Reminder set/, r.text);

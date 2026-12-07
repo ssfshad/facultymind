@@ -15,6 +15,7 @@
 // Stub handlers are used for modules not yet built (Sprint 2+).
 const { parseAndAddRule } = require('../email/rule-engine');
 const studentCrypto = require('../security/student-crypto');
+const dash = require('./dash-commands');
 
 const handlers = {
 
@@ -29,6 +30,8 @@ const handlers = {
   EMAIL_DRAFT:      handleEmailDraft,
   VAULT_SAVE:       handleVaultSave,
   VAULT_SEARCH:     handleVaultSearch,
+  REMINDER_LIST:    (intent, { db }) => (db ? dash.reminderList(db) : { text: 'The database is not ready yet.' }),
+  LESSON_LOG:       (intent, { db }) => (db ? dash.lessonLog(db, intent.raw_query || '', intent.entities?.course_code) : { text: 'The database is not ready yet.' }),
   PORTAL_OPEN:      handlePortalOpen,
   DIU_PORTAL_QUERY: handleDiuPortalQuery,
   DIU_PORTAL_NAV:   handleDiuPortalNav,
@@ -128,21 +131,24 @@ async function handleReminderSet(intent, { db }) {
   }
 
   try {
-    const due = datetime ? new Date(datetime) : null;
-    db.prepare(`
+    // BUG-RM1: a time the model wrote as words ("next Friday 5pm") was an Invalid Date and crashed the save
+    let due = datetime ? new Date(datetime) : null;
+    if (!due || isNaN(due)) {
+      const when = require('./entity-fixups').parseWhen(`${datetime || ''} ${intent.raw_query || ''}`);
+      due = when ? new Date(when) : null;
+    }
+    if (!due) {
+      return { text: `When should I remind you about "${reminder_text}"? For example: "remind me tomorrow at 9am to ${reminder_text.toLowerCase()}" or "in 30 minutes".` };
+    }
+    const id = db.prepare(`
       INSERT INTO tasks (title, due_datetime, reminder_datetime)
       VALUES (?, ?, ?)
-    `).run(
-      reminder_text,
-      due ? due.toISOString() : null,
-      due ? due.toISOString() : null
-    );
+    `).run(reminder_text, due.toISOString(), due.toISOString()).lastInsertRowid;
 
-    const when = due
-      ? `on ${due.toLocaleDateString('en-BD', { weekday:'long', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })}`
-      : '';
-
-    return { text: `Reminder set${when ? ` for ${when}` : ''}:\n\n**${reminder_text}**` };
+    return {
+      text: `⏰ Reminder set for **${dash.fmtWhen(due)}**:\n\n**${reminder_text}**\n\nI will pop up here and send a Windows notification at that time.`,
+      data: { buttons: [{ label: 'Cancel reminder', action: `reminder:done:${id}` }, { label: 'All reminders', action: 'ask:what are my reminders' }] },
+    };
   } catch (err) {
     return { text: `Could not save reminder: ${err.message}` };
   }
@@ -161,7 +167,12 @@ async function handleBloomRedirect() {
 
 // ─── Vault Save ───────────────────────────────────────────────────────────────
 
-async function handleVaultSave(intent, { db }) {
+async function handleVaultSave(intent, { db, vaultDir }) {
+  if (!db) return { text: 'The database is not ready yet.' };
+  if (intent.entities?.type === 'file') {
+    try { return dash.vaultSave(db, intent.entities, vaultDir); }
+    catch (e) { return { text: `⚠️ Couldn't create the file: ${e.message}` }; }
+  }
   const raw      = intent.entities?.content || intent.entities?.text || '';
   const url      = intent.entities?.url  || '';
   const password = intent.entities?.password || '';
@@ -179,7 +190,7 @@ async function handleVaultSave(intent, { db }) {
   // BUG-V1: the title is stored in plain text — never build it from a secret.
   // Credentials get a neutral title unless the user named one.
   const host = url ? url.replace(/^https?:\/\//, '').slice(0, 60) : '';
-  let title = intent.entities?.title || host
+  let title = (intent.entities?.title || '').trim() || host
     || (type === 'password' ? `Saved password (${new Date().toISOString().slice(0, 10)})` : raw.slice(0, 60));
   for (const secret of [password, username]) {
     if (secret && title.includes(secret)) title = title.split(secret).join('••••');
@@ -191,11 +202,13 @@ async function handleVaultSave(intent, { db }) {
     const passwordEnc = password ? sc.vaultEncrypt(password) : '';
     const usernameEnc = username ? sc.vaultEncrypt(username) : '';
 
-    db.prepare(`
+    const id = db.prepare(`
       INSERT INTO vault_items (title, type, content_enc, password_enc, username_enc, url, is_favorite)
       VALUES (?, ?, ?, ?, ?, ?, 0)
-    `).run(title, type, contentEnc, passwordEnc, usernameEnc, url || '');
-    return { text: `✅ Saved to your vault as a **${type}**: "${title}"` };
+    `).run(title, type, contentEnc, passwordEnc, usernameEnc, url || '').lastInsertRowid;
+    const buttons = [{ label: 'Show in Vault', action: `vault:open:${id}` }];
+    if (type === 'link' && url) buttons.unshift({ label: '🔗 Open link', action: `vault:link:${id}` });
+    return { text: `✅ Saved to your vault as a **${type}**: "${title}"`, data: { action: 'vault:changed', buttons } };
   } catch (e) {
     return { text: `⚠️ Couldn't save to vault: ${e.message}` };
   }
@@ -204,24 +217,11 @@ async function handleVaultSave(intent, { db }) {
 // ─── Vault Search ─────────────────────────────────────────────────────────────
 
 async function handleVaultSearch(intent, { db }) {
-  const query = intent.entities?.query || intent.raw || '';
-
-  if (!query) {
-    return { text: `What are you looking for in the vault? Give me a keyword or description.` };
-  }
-
+  if (!db) return { text: 'The database is not ready yet.' };
+  // BUG-V2: read raw_query (the field the router sets), not intent.raw
+  const query = intent.entities?.query || require('./entity-fixups').vaultQuery(intent.raw_query || '');
   try {
-    const items = db.prepare(`SELECT id, title, type, url FROM vault_items`).all();
-    if (!items.length) return { text: `Your vault is empty. Add items first.` };
-
-    const Fuse = require('fuse.js');
-    const fuse = new Fuse(items, { keys: ['title', 'url', 'type'], threshold: 0.4 });
-    const results = fuse.search(query).slice(0, 5);
-
-    if (!results.length) return { text: `Nothing found in your vault for "${query}". Try a different keyword.` };
-
-    const list = results.map(r => `• **${r.item.title}** (${r.item.type})`).join('\n');
-    return { text: `🔍 Found ${results.length} vault item(s) matching "${query}":\n\n${list}\n\nOpen the **Vault** section to view or copy them.` };
+    return dash.vaultSearch(db, query);
   } catch (e) {
     return { text: `⚠️ Vault search failed: ${e.message}` };
   }
@@ -585,6 +585,11 @@ async function handleDataAdd(intent, { db, aiRouter, apiKey, activeModel }) {
   if (!db) return { text: 'Database not available.' };
 
   const raw = intent.raw_query || '';
+  // DASH-3: "add class ICE301 on Sunday 10:00-11:30 in room 405" is read directly (it said "be more specific" before)
+  if (!/\bstudent\b/i.test(raw)) {
+    const cls = dash.classAdd(db, raw);
+    if (cls) return cls;
+  }
 
   const prompt = `The faculty wants to add data to FacultyMind. Their request: "${raw}"
 
@@ -704,6 +709,10 @@ Identify what they want to edit:
 
 async function handleDataDelete(intent, { db, aiRouter, apiKey, activeModel }) {
   const raw   = (intent.raw_query || '').toLowerCase().trim();
+  if (db && !/\b(rule|student)\b/.test(raw)) {
+    const cls = dash.classDelete(db, intent.raw_query || '');
+    if (cls) return cls;
+  }
   const userId = 'session'; // single-user app
 
   // Check if this is a confirmation of a pending delete
@@ -720,8 +729,8 @@ async function handleDataDelete(intent, { db, aiRouter, apiKey, activeModel }) {
         deleteRule(db, pending.id);
         return { text: `Done. The rule has been permanently deleted.` };
       }
-      // Other delete targets would be handled here as CRUD expands
-      return { text: `Deleted: **${pending.summary}**.` };
+      // DASH-3: other targets were answered "Deleted" without deleting anything
+      return { text: `I can't delete "${pending.summary}" from chat yet. Please delete it on its screen (Schedule, ShadSync or Vault).` };
     } catch (err) {
       return { text: `Delete failed: ${err.message}` };
     }

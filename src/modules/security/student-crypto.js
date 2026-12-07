@@ -117,6 +117,24 @@ function vaultEncrypt(value) {
 }
 
 /** Decrypt a value written by vaultEncrypt(). Throws when the key is missing or wrong. */
+/** Encrypt raw bytes (vault files) with the vault subkey: iv(12) | tag(16) | ciphertext. */
+function vaultEncryptBytes(buf) {
+  if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
+  const c = require('crypto');
+  const iv = c.randomBytes(12);
+  const ci = c.createCipheriv('aes-256-gcm', _sub.vault, iv);
+  const enc = Buffer.concat([ci.update(Buffer.from(buf)), ci.final()]);
+  return Buffer.concat([iv, ci.getAuthTag(), enc]);
+}
+
+function vaultDecryptBytes(buf) {
+  if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
+  const c = require('crypto');
+  const d = c.createDecipheriv('aes-256-gcm', _sub.vault, buf.subarray(0, 12));
+  d.setAuthTag(buf.subarray(12, 28));
+  return Buffer.concat([d.update(buf.subarray(28)), d.final()]);
+}
+
 function vaultDecrypt(value) {
   if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
   return decryptField(value, _sub.vault);
@@ -401,7 +419,7 @@ module.exports = {
   KEY_SERVICE, CIPHERTEXT, RECOVERY_SETTING, MIN_PASSPHRASE,
   useKey, isReady, loadKey, fingerprint,
   SUBKEY_INFO, deriveSubkey,
-  encrypt, reveal, vaultEncrypt, vaultDecrypt, nextSeq, newStudentColumns,
+  encrypt, reveal, vaultEncrypt, vaultDecrypt, vaultEncryptBytes, vaultDecryptBytes, nextSeq, newStudentColumns,
   migrateData, migrateStudents, migrateVault,
   wrapKey, unwrapKey, dbFingerprint, restoreKey, installKey, markBackedUp, keyStatus,
 };

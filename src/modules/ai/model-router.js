@@ -629,6 +629,14 @@ async function classifyIntent(userMessage, options = {}) {
   } else if (!options.skipRules) {
     const byRule = require('./intent-rules').classifyByRules(userMessage);
     if (byRule && !byRule.needsModel) return byRule;
+    // DASH: a clear vault / reminder command is read without the model (instant, offline)
+    if (byRule && !options.modelEntities) {
+      const quick = require('./entity-fixups').quickEntities(byRule.intent, userMessage, options.now ? new Date(options.now) : new Date());
+      if (quick) {
+        const { needsModel, ...rest } = byRule;   // eslint-disable-line no-unused-vars
+        return { ...rest, entities: { ...byRule.entities, ...quick }, source: 'rule+quick' };
+      }
+    }
     hint = byRule;
   }
   const prompt = intentClassifierPrompt(userMessage, hint ? hint.intent : null, options.now ? new Date(options.now) : new Date());

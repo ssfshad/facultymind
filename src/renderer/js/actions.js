@@ -37,6 +37,9 @@
     },
     'shadow-tier':     (el, arg) => { if (blooms()) blooms()._shadowSelectTier(arg); },
     'shadow-close':    () => { if (blooms()) blooms()._shadowClose(); },
+
+    // DASH chat buttons (js/dash-actions.js)
+    dash:              (el, arg) => { if (window.DashActions) window.DashActions.run(arg, el); },
   };
 
   document.addEventListener('click', (e) => {
