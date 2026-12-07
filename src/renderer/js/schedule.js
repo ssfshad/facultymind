@@ -70,6 +70,7 @@ const ScheduleModule = (() => {
     document.getElementById('btn-add-class').addEventListener('click', () => openScheduleModal(null));
     document.getElementById('btn-schedule-cancel').addEventListener('click', closeScheduleModal);
     document.getElementById('btn-schedule-save').addEventListener('click', saveScheduleEntry);
+    document.getElementById('btn-schedule-delete')?.addEventListener('click', deleteScheduleEntry);
 
     // Close modal on backdrop click
     document.getElementById('modal-schedule').addEventListener('click', (e) => {
@@ -94,6 +95,7 @@ const ScheduleModule = (() => {
         document.getElementById('sch-zoom').value        = entry.zoom_link || '';
       }
       title.textContent = 'Edit Class';
+      document.getElementById('btn-schedule-delete')?.classList.remove('hidden');
     } else {
       ['sch-course-code','sch-course-name','sch-room','sch-zoom'].forEach(id =>
         document.getElementById(id).value = ''
@@ -102,6 +104,7 @@ const ScheduleModule = (() => {
       document.getElementById('sch-start').value = '08:00';
       document.getElementById('sch-end').value   = '09:30';
       title.textContent = 'Add Class';
+      document.getElementById('btn-schedule-delete')?.classList.add('hidden');
     }
 
     modal.classList.remove('hidden');
@@ -112,12 +115,25 @@ const ScheduleModule = (() => {
     _editId = null;
   }
 
+  // BUG-SCH3: a class could be edited but never removed
+  async function deleteScheduleEntry() {
+    if (!_editId) return;
+    const entry = _schedule.find(c => c.id === _editId);
+    if (!confirm(`Delete ${entry?.course_code || 'this class'} from your timetable?`)) return;
+    const res = await window.api.schedule.delete(_editId);
+    if (res && res.ok === false) { alert('Could not delete: ' + (res.error || 'unknown error')); return; }
+    closeScheduleModal();
+    await loadSchedule();
+    renderTimetable();
+  }
+
   async function saveScheduleEntry() {
     const courseCode = document.getElementById('sch-course-code').value.trim();
     const courseName = document.getElementById('sch-course-name').value.trim();
     const startTime  = document.getElementById('sch-start').value;
     const endTime    = document.getElementById('sch-end').value;
-    if (!courseCode || !startTime || !endTime) return;
+    if (!courseCode || !startTime || !endTime) { alert('Please fill in the course code, start time and end time.'); return; }
+    if (endTime <= startTime) { alert('The end time must be after the start time.'); return; }
 
     const entry = {
       id:          _editId || undefined,

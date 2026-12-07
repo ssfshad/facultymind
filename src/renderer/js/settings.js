@@ -502,7 +502,10 @@ const SettingsModule = (() => {
     if (!listEl) return;
 
     const { ok, data } = await window.api.cortex.getThoughts();
-    if (!ok || !data || data.length === 0) return;
+    if (!ok || !data || data.length === 0) {   // BUG-SET2: never leave "Loading…" on screen
+      listEl.innerHTML = '<p class="text-dim">No observations yet. They appear after a full day of use with the background assistant on.</p>';
+      return;
+    }
 
     listEl.innerHTML = '';
     data.forEach(t => {

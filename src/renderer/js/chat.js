@@ -248,17 +248,37 @@ const ChatModule = (() => {
   // ── Voice (WhisperFlow) ─────────────────────────────────────────────────────
 
   function setupVoice() {
-    btnMic.addEventListener('mousedown', startRecording);
-    btnMic.addEventListener('mouseup',   stopRecording);
-    btnMic.addEventListener('mouseleave', () => { if (isRecording) stopRecording(); });
+    const down = () => { micPressed = true; startRecording(); };
+    const up   = () => { micPressed = false; stopRecording(); };
+    btnMic.addEventListener('mousedown', down);
+    btnMic.addEventListener('mouseup',   up);
+    btnMic.addEventListener('mouseleave', () => { if (micPressed) up(); });
 
     // Touch support
-    btnMic.addEventListener('touchstart', (e) => { e.preventDefault(); startRecording(); });
-    btnMic.addEventListener('touchend',   (e) => { e.preventDefault(); stopRecording(); });
+    btnMic.addEventListener('touchstart', (e) => { e.preventDefault(); down(); });
+    btnMic.addEventListener('touchend',   (e) => { e.preventDefault(); up(); });
+    voiceKeyPresent();   // look the key up early so a press starts at once
+  }
+
+  // BUG-VC2: voice needs an OpenAI key (Whisper); a plain click gives no feedback
+  let recStartedAt = 0;
+  let micPressed = false;
+  let hasVoiceKey = null;
+  async function voiceKeyPresent() {
+    if (hasVoiceKey === null) {
+      try { hasVoiceKey = !!(await window.api.keys.checkAll()).openai; } catch (_) { hasVoiceKey = false; }
+    }
+    return hasVoiceKey;
   }
 
   async function startRecording() {
     if (isRecording) return;
+    if (!(await voiceKeyPresent())) {
+      hasVoiceKey = null; // check again next time (the key may be added in Settings)
+      window.chatSync.appendAiMsg('🎤 Voice input uses OpenAI Whisper, so it needs an OpenAI API key. Add one in Settings → API Keys, then hold the mic button and speak. You can always type instead.');
+      return;
+    }
+    recStartedAt = Date.now();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunks  = [];
@@ -268,6 +288,11 @@ const ChatModule = (() => {
         if (e.data.size > 0) audioChunks.push(e.data);
       };
 
+      if (!micPressed) {   // released while the microphone was starting: a click, not a hold
+        stream.getTracks().forEach(t => t.stop());
+        window.chatSync.appendAiMsg('🎤 Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
+        return;
+      }
       mediaRecorder.start(100); // collect in 100ms chunks
       isRecording = true;
 
@@ -289,6 +314,10 @@ const ChatModule = (() => {
     mediaRecorder.stream.getTracks().forEach(t => t.stop());
 
     await new Promise(r => (mediaRecorder.onstop = r));
+    if (Date.now() - recStartedAt < 500) {
+      window.chatSync.appendAiMsg('🎤 Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
+      return;
+    }
 
     const blob   = new Blob(audioChunks, { type: 'audio/webm' });
     const buffer = await blob.arrayBuffer();

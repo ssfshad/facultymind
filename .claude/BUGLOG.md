@@ -1,4 +1,4 @@
-# FacultyMind — Bug Log
+[FIXED] BUG-VC2 || Fix: no OpenAI key → says so in chat; a click instead of a hold → hint; release during mic start-up no longer leaves it recording | Fixed: 2026-12-07[FIXED] BUG-SET2 || Fix: empty journal shows a message | Fixed: 2026-12-07[FIXED] BUG-SCH3 || Fix: Delete class button in the edit modal (with confirm); Save now says what is missing and checks end > start | Fixed: 2026-12-07# FacultyMind — Bug Log
 # Claude Code: READ THIS AT THE START OF EVERY SESSION.
 # Fix all OPEN bugs before adding any new feature.
 # Shad: add bugs here as you find them during testing.
