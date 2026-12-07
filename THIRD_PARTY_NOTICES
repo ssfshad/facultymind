@@ -1,15 +1,14 @@
 FacultyMind - third-party notices
 =================================
 
-FacultyMind includes DASH 2.0 (src/dash2), the voice-and-screen assistant, and
+FacultyMind includes DASH (src/dash2), its voice-and-screen assistant, and
 components that keep their own licences. This file is packed with the app.
 
 
-1. DASH 2.0 (src/dash2) - MIT License
--------------------------------------
+1. DASH (src/dash2) - MIT License
+---------------------------------
 
-Copyright (c) 2026 Pranav Desu
-Copyright (c) 2026 shad
+Copyright (c) 2026 Shad
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

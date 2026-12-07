@@ -1071,10 +1071,10 @@
       const status = await dash.dashContextStatus();
       el.classList.toggle('linked', !!status.ok);
       el.textContent = status.ok
-        ? 'DASH desktop linked · context refreshed ' + new Date(status.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-        : 'DASH desktop offline · open the desktop app once to create shared context';
+        ? 'FacultyMind linked · context refreshed ' + new Date(status.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        : 'FacultyMind context not available yet';
     } catch (_) {
-      el.textContent = 'DASH desktop link unavailable';
+      el.textContent = 'FacultyMind link unavailable';
     }
   }
 
@@ -1203,7 +1203,7 @@
     try {
       result = await dash.shortcutAssistSet(accelerator);
     } catch (_) {
-      result = { ok: false, error: 'The Companion could not update the shortcut. Please try again.' };
+      result = { ok: false, error: 'DASH could not update the shortcut. Please try again.' };
     }
     if (!result.ok) {
       setShortcutHint(result.error, 'error');

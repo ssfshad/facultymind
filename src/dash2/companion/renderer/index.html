@@ -110,8 +110,8 @@
               <strong id="knot-status-title">DASH idle</strong>
               <span id="knot-status-subtitle">Quietly available</span>
             </div>
-            <span data-desktop-only id="desktop-link" class="off" title="Connected to your DASH desktop">◈ desktop</span>
-            <span id="share-state" class="hidden" title="Whether the Companion is excluded from screen shares and recordings (best effort)"></span>
+            <span data-desktop-only id="desktop-link" class="off" title="Connected to FacultyMind">◈ FacultyMind</span>
+            <span id="share-state" class="hidden" title="Whether DASH is excluded from screen shares and recordings (best effort)"></span>
             <div id="capture-chip" class="off" aria-live="polite">
               <span class="capture-dot"></span>
               <div id="voice-wave" class="voice-wave" aria-hidden="true"></div>
@@ -159,13 +159,13 @@
         <button id="s-close" class="s-close">Done</button>
       </div>
       <div class="s-body">
-        <div data-desktop-only id="dash-link-status" class="dash-link-status">Checking DASH desktop context…</div>
+        <div data-desktop-only id="dash-link-status" class="dash-link-status">Checking FacultyMind context…</div>
 
         <label class="s-label" data-standalone-only>FastRoute key <span class="s-hint">for FastRoute, the voice-to-action layer · fastroute.ai</span></label>
         <div class="s-field" data-standalone-only><span>FastRoute</span><input id="key-fastroute" type="password" autocomplete="off" /></div>
         <p class="s-note" data-standalone-only>Settings on the dashboard also has the live talk key, privacy choices, and speech model status.</p>
         <label class="s-label">Gemini API key <span class="s-hint">free at aistudio.google.com/apikey · stored locally and encrypted</span></label>
-        <p class="s-note" data-desktop-only>Only needed for AI answers and listening: <b>"What should I do?" works with no key at all</b>, straight from your semester. One free Gemini key covers both answers and speech-to-text. Also settable in the desktop app under Settings, Companion AI key.</p>
+        <p class="s-note" data-desktop-only>Only needed for AI answers and listening: <b>"What should I do?" works with no key at all</b>, straight from your semester. One free Gemini key covers both answers and speech-to-text. Also settable in FacultyMind under DASH, DASH Settings, Keys.</p>
         <div class="s-field"><span>Gemini</span><input id="key-gemini" type="password" placeholder="AQ... or AIza..." autocomplete="off" /></div>
         <div class="s-field dash-share-field"><span>Smart answers <small>Off by default. On: every reply uses the slower, stronger model.</small></span><input id="smart-mode" type="checkbox" /></div>
         <div class="s-field dash-share-field"><span>Speak replies <small>Off by default. On: answers are read aloud with the system voice.</small></span><input id="speak-replies" type="checkbox" /></div>
@@ -197,10 +197,10 @@
         <details class="s-more">
           <summary>Privacy and sessions</summary>
           <div data-desktop-only class="s-field dash-share-field"><span>Let DASH read your semester when answering with AI <small>Off by default. On: your courses, tasks, and deadlines ride along to your chosen AI provider so answers can reference them. Off: the "What should I do?" tile still works fully on this machine.</small></span><input id="share-dash-context" type="checkbox" /></div>
-          <div data-desktop-only class="s-field dash-share-field"><span>Report answers back to the DASH desktop brain <small>Off by default. Saves finished answers to a local file the DASH desktop app reads. Stays on this machine.</small></span><input id="report-to-dash" type="checkbox" /></div>
-          <div data-desktop-only class="s-field dash-share-field"><span>Save transcripts to history <small>On by default. Every capture session lands in the desktop app, searchable and uploadable to your DASH vault from DASH section.</small></span><input id="persist-transcripts" type="checkbox" /></div>
+          <div data-desktop-only class="s-field dash-share-field"><span>Report answers back to FacultyMind <small>Off by default. Saves finished answers to a local file FacultyMind reads. Stays on this machine.</small></span><input id="report-to-dash" type="checkbox" /></div>
+          <div data-desktop-only class="s-field dash-share-field"><span>Save transcripts to history <small>On by default. Every capture session lands in DASH history, searchable.</small></span><input id="persist-transcripts" type="checkbox" /></div>
           <div class="s-field dash-share-field"><span>Keep session audio <small>Off by default. Retains voice-activated WAV audio per session for 30 days. Audio is the storage-heavy part.</small></span><input id="save-audio" type="checkbox" /></div>
-          <div class="s-field dash-share-field" data-maintainer><span>Full stealth when hidden <small>Off by default. Hiding the overlay (Ctrl+Shift+Space) also hides the tray icon: no on-screen sign of the Companion, and capture keeps running. Bring it back from the Companion pane in the desktop app. You are responsible for recording consent where you meet.</small></span><input id="stealth-mode" type="checkbox" /></div>
+          <div class="s-field dash-share-field" data-maintainer><span>Full stealth when hidden <small>Off by default. Hiding the overlay (Ctrl+Shift+Space) also hides the tray icon: no on-screen sign of DASH, and capture keeps running. Bring it back from the DASH tab in FacultyMind. You are responsible for recording consent where you meet.</small></span><input id="stealth-mode" type="checkbox" /></div>
         </details>
 
         <details class="s-more" data-maintainer data-general-tools>

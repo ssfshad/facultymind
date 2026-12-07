@@ -239,7 +239,7 @@ function load() {
     // process cannot open. Non-secret settings are lost with it, but pack paths
     // re-discover from the vault below and the user just re-pastes API keys once.
     console.log('[companion] settings migration failed, starting fresh:', e.message);
-    if (fs.existsSync(LEGACY_FILE)) migrationNote = 'Re-enter your API key: settings could not be carried over from the standalone Companion.';
+    if (fs.existsSync(LEGACY_FILE)) migrationNote = 'Re-enter your API key in DASH Settings: the saved one could not be read.';
   }
   if (!migrated) try {
     const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));

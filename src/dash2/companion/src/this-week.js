@@ -1,6 +1,6 @@
 'use strict';
 // "This week: 3 deadlines, next is Lab 3 (Physics) Thursday Oct 15": one line
-// from the DASH desktop app's bridge file (context.json, written by the desktop
+// from your plan's bridge file (context.json, written by the desktop
 // app on every change), carried in every prompt with what DASH knows about the
 // person, so "what's due" works from DASH.
 //
@@ -87,13 +87,13 @@ function weekLine(context, { now = Date.now(), generatedAt } = {}) {
   const today = startOfDay(now);
   const asOf = Number.isFinite(made) && startOfDay(made) < today ? ' as of ' + MONTHS[new Date(made).getMonth()] + ' ' + new Date(made).getDate() : '';
   const label = (it) => it.title + (it.course ? ' (' + it.course + ')' : '') + ' ' + dayName(it.due, today);
-  if (!items.length) return complete ? 'This week, from the DASH desktop app' + asOf + ': nothing due in the next 7 days.' : '';
+  if (!items.length) return complete ? 'This week, from your plan' + asOf + ': nothing due in the next 7 days.' : '';
   if (complete) {
     const n = items.length;
     const rest = items.slice(1, 5).map(label);
-    return 'This week, from the DASH desktop app' + asOf + ': ' + n + ' deadline' + (n === 1 ? '' : 's') + ', next is ' + label(items[0]) + (rest.length ? '; then ' + rest.join('; ') : '') + (n > 5 ? '; and ' + (n - 5) + ' more' : '') + '.';
+    return 'This week, from your plan' + asOf + ': ' + n + ' deadline' + (n === 1 ? '' : 's') + ', next is ' + label(items[0]) + (rest.length ? '; then ' + rest.join('; ') : '') + (n > 5 ? '; and ' + (n - 5) + ' more' : '') + '.';
   }
-  return 'This week, from the DASH desktop app' + asOf + ', top deadlines only, there may be more: ' + items.slice(0, 5).map(label).join('; ') + '.';
+  return 'This week, from your plan' + asOf + ', top deadlines only, there may be more: ' + items.slice(0, 5).map(label).join('; ') + '.';
 }
 
 // Reads the bridge at most once per change (file time) and per day.

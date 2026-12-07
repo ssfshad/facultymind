@@ -23,7 +23,7 @@ const KEYS = {
 };
 const MULTI = new Set(['email', 'phone', 'note', 'website']);
 const SOURCE_RANK = { you: 0, desktop: 1, chatgpt: 5, claude: 5, gemini: 5, ai: 5 };
-const SOURCE_LABELS = { you: 'You told DASH', desktop: 'DASH desktop', chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', ai: 'AI memory' };
+const SOURCE_LABELS = { you: 'You told DASH', desktop: 'FacultyMind', chatgpt: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', ai: 'AI memory' };
 const SENSITIVE_RE = /passport|social security|\bssn\b|card number|credit card|debit card|\bcvv\b|\bcvc\b|routing|account number|iban|password|passcode|\bpin\b|driver'?s? licen[cs]e|tax id/i;
 const REMEMBER_RE = /\b(remember|don'?t forget|keep in mind|note (that|this|down)|make a note|save (that|this)|from now on|always|my name is|i (am|live|work|study|prefer|like|take|have))\b/i;
 const FORGET_RE = /\b(forget|delete|remove|erase|clear|wipe|don'?t remember|stop remembering)\b/i;

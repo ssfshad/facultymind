@@ -1,0 +1,86 @@
+'use strict';
+// One app (Shad, 2026-12-07): DASH is FacultyMind's assistant, not a second product.
+// No user-visible text under src/dash2 may say "DASH 2.0", "Companion", "DASH desktop",
+// "the desktop app", or name the upstream project. Internal names (file names, IPC
+// channels like companion:*, element ids, comments) are fine.
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const DASH = path.join(ROOT, 'src', 'dash2');
+const FORBIDDEN = /DASH\s*2(\.0)?\b|\bcompanion\b|DASH desktop|the desktop app|\bmerged\b/i;
+
+function files(dir, ext, out = []) {
+  for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) { if (f.name !== 'test' && f.name !== 'node_modules') files(p, ext, out); }
+    else if (f.name.endsWith(ext)) out.push(p);
+  }
+  return out;
+}
+const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
+
+// What a person can read in an HTML page: text between tags, and title/placeholder/aria-label/alt.
+function visibleHtml(src) {
+  const s = src.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
+  const out = [];
+  for (const m of s.matchAll(/\b(?:title|placeholder|aria-label|alt)="([^"]*)"/gi)) out.push(m[1]);
+  for (const m of s.matchAll(/>([^<]+)</g)) if (m[1].trim()) out.push(m[1].trim());
+  const t = /<title>([^<]*)<\/title>/i.exec(s); if (t) out.push(t[1]);
+  return out;
+}
+
+// JS lines that put words in front of a person, and the string literals on them.
+const UI_SINK = /textContent\s*=|innerText\s*=|flash\(|send\('status'|kicker:|label:|setToolTip|displayBalloon|\btitle:|\bdetail:|\bmessage:|\berror:|\btext:|new Notification|setTitle\(|alert\(|confirm\(/;
+function visibleJs(src) {
+  const out = [];
+  for (const line of src.split(/\r?\n/)) {
+    const code = line.trim();
+    if (!code || code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) continue;
+    if (!UI_SINK.test(code)) continue;
+    for (const m of code.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+      const str = m[1] ?? m[2] ?? m[3] ?? '';
+      if (/^companion[:-]|^#?companion-|companion_|companion\//i.test(str)) continue; // channel names, ids, paths
+      out.push(str);
+    }
+  }
+  return out;
+}
+
+describe('one app: DASH is FacultyMind\'s assistant', () => {
+  test('no HTML page under src/dash2 shows a second product name', () => {
+    const hits = [];
+    for (const f of files(DASH, '.html')) for (const t of visibleHtml(fs.readFileSync(f, 'utf8'))) if (FORBIDDEN.test(t)) hits.push(rel(f) + ': ' + t.slice(0, 100));
+    assert.deepEqual(hits, []);
+  });
+
+  test('no user-facing string in src/dash2 JS names a second product', () => {
+    const hits = [];
+    for (const f of files(DASH, '.js')) for (const t of visibleJs(fs.readFileSync(f, 'utf8'))) if (FORBIDDEN.test(t)) hits.push(rel(f) + ': ' + t.slice(0, 100));
+    assert.deepEqual(hits, []);
+  });
+
+  test('every copyright line in the shipped licence files names Shad only', () => {
+    for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'src/dash2/LICENSE', 'src/dash2/NOTICE']) {
+      const p = path.join(ROOT, f);
+      if (!fs.existsSync(p)) continue;
+      for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
+        if (/copyright \(c\)/i.test(line)) assert.match(line, /Copyright \(c\) 2026 Shad\b/, f + ': ' + line);
+      }
+    }
+  });
+
+  test('the tray is FacultyMind\'s: its icon, a click opens FacultyMind, Quit quits FacultyMind', () => {
+    const host = fs.readFileSync(path.join(ROOT, 'src', 'main', 'dash2-host.js'), 'utf8');
+    const idx = fs.readFileSync(path.join(DASH, 'companion', 'index.js'), 'utf8');
+    assert.match(host, /trayIcon: path\.join\(__dirname, '\.\.', '\.\.', 'assets', 'icon\.ico'\)/);
+    assert.match(host, /showApp:/);
+    assert.match(idx, /label: 'Quit FacultyMind'/);
+    assert.match(idx, /setToolTip\(`FacultyMind/);
+    assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'icon.ico')), true);
+    // FacultyMind's main process creates no tray of its own: DASH's is the only one.
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8'), /new Tray\(/);
+  });
+});

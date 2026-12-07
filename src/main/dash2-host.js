@@ -30,6 +30,8 @@ let app = null, dash2View = null, log = (m) => console.log(m);
 let companion = null, folders = null, api = null, store = null, ai = null, aiSource = null;
 let dataRoot = '';
 const timers = [];
+// Step 5 seam: FacultyMind's command router for DASH's voice/typed asks (see setAppRouter).
+let appRouter = null;
 
 // ── userData for DASH: a require hook, only for files under src/dash2 ─────────
 let shimmedElectron = null;
@@ -403,6 +405,11 @@ async function start(opts) {
     desktopComplete: (p, o) => sources.completeWithFallback(p, o),
     desktopWarm: (o) => ((!aiSource.choice || aiSource.active().source === 'claude-code') ? ai.warm(o) : false),
     audioRoot: () => path.join(dataRoot, 'companion', 'audio'),
+    // One app, one tray: FacultyMind's icon and name; a tray click opens FacultyMind.
+    trayIcon: path.join(__dirname, '..', '..', 'assets', 'icon.ico'),
+    showApp: () => { const w = dash2View.getWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
+    // Every voice or typed ask reaches FacultyMind's router first (step 5); see setAppRouter.
+    routeToApp: (text, meta) => (appRouter ? appRouter(text, meta) : false),
     showDesktop: () => showView('start'),
     showMyDash: () => showView('mydash'),
     showSettings: (section) => showView('settings', section ? { section: String(section) } : null),
@@ -457,6 +464,15 @@ function shutdown() {
   log('[dash2] host stopped');
 }
 
-module.exports = { start, shutdown, DASH_DIR, isStarted: () => started && !stopped,
+/**
+ * Step 5 seam. fn(text, { source: 'voice'|'typed', heardAt }) -> Promise<boolean>: true when
+ * FacultyMind handled the ask (it shows/speaks its own reply, e.g. via say()), false to let DASH
+ * route it as before. Pass null to remove. Callable before or after start().
+ */
+function setAppRouter(fn) { appRouter = typeof fn === 'function' ? fn : null; }
+/** A short line on DASH's overlay (for replies from FacultyMind's router). */
+function say(text, ms) { try { if (companion && companion.flash) companion.flash(String(text || ''), ms || 6000); } catch (_) { /* overlay gone */ } }
+
+module.exports = { start, shutdown, setAppRouter, say, DASH_DIR, isStarted: () => started && !stopped,
   // tests only: the electron that src/dash2 files see
   _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; } } };

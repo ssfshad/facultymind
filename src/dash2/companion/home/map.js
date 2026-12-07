@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const api={setPreference:(key,value)=>window.home.mapSet(key,value).catch(()=>{})};
-const TYPE_LABELS={core:'Companion',folder:'Folder',source:'File',routine:'Routine',app:'Keeps',session:'Conversation'};
+const TYPE_LABELS={core:'Assistant',folder:'Folder',source:'File',routine:'Routine',app:'Keeps',session:'Conversation'};
 // A small map shows every node at any zoom; the semantic zoom only thins out big ones.
 const SMALL_MAP=30;
 const state={data:null,map:{positions:{},scale:1,offsetX:0,offsetY:0,viewportLoaded:false}};
@@ -11,7 +11,7 @@ function renderMap() {
   const stage=$('#map-stage'); if(!stage)return;
   let shouldFitViewport=false;
   const nodes=[]; const edges=[];
-  nodes.push({id:'dash',type:'core',label:'DASH',meta:'Your Companion',status:'ready',tone:'ok'});
+  nodes.push({id:'dash',type:'core',label:'DASH',meta:'Your assistant in FacultyMind',status:'ready',tone:'ok'});
   state.data.folders.forEach(f=>{const id='folder-'+f.id;nodes.push({id,type:'folder',label:f.label,meta:f.files+' files',status:f.enabled?'on':'off',tone:'ok',folderId:f.id});edges.push(['dash',id]);(f.topFiles||[]).forEach(s=>{const sid='file-'+s.id;nodes.push({id:sid,type:'source',label:s.title,meta:'File',status:'indexed',tone:'ok',folderId:f.id});edges.push([id,sid]);});});
   state.data.routines.forEach((r,i)=>{const id='routine-'+i;nodes.push({id,type:'routine',label:r.name,meta:r.steps.length+' steps',status:'saved',tone:'ok',savedAt:r.savedAt});edges.push(['dash',id]);});
   [...new Set(state.data.keeps.map(k=>k.app.process))].forEach((app,i)=>{const id='app-'+i;nodes.push({id,type:'app',label:app,meta:state.data.keeps.filter(k=>k.app.process===app).length+' keeps',status:'kept',tone:'ok',app});edges.push(['dash',id]);});

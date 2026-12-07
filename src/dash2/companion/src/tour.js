@@ -218,7 +218,7 @@ function card(step, info = {}) {
   const title = name ? "That's it, " + name + '.' : "That's it.";
   // Inside the desktop app DASH's tour hands over to the desktop's own tour.
   const tries = firstWins(caps).map((w, i) => ({ id: 'tour-try-' + w.struggle, label: w.label, primary: i === 0 }));
-  const actions = (caps.desktopApp ? [{ id: 'tour-desktop', label: 'Tour the desktop app' }] : []).concat(tries, [{ id: 'tour-finish', label: 'Just explore' }]);
+  const actions = (caps.desktopApp ? [{ id: 'tour-desktop', label: 'Tour FacultyMind' }] : []).concat(tries, [{ id: 'tour-finish', label: 'Just explore' }]);
   return Object.assign(base, { kind: 'done', title, body: 'Hold these keys any time, in any app, and ask. Or pick one and I will do it right now.', spoken: title + ' Hold these keys any time and ask. Or pick one, and I will do it now.', keys: keycaps(caps.ptt), status: '', actions });
 }
 

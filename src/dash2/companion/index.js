@@ -498,7 +498,7 @@ async function flushChannel(channel) {
     const settings = store.getSettings();
     const stt = createSTT(settings);
     if (!stt.available) {
-      if (!sttDisabled) { sttDisabled = true; send('status', { message: STANDALONE ? 'Add a Gemini key in Settings, or reinstall to restore the local speech model.' : 'No transcription available. Run voice setup in the desktop app (Today tab mic) for free local transcription, or add an OpenAI (Whisper) or Gemini key in Settings. Screen/LeetCode features work without it.' }); }
+      if (!sttDisabled) { sttDisabled = true; send('status', { message: 'Add a Gemini key in Settings, or reinstall to restore the local speech model.' }); }
       return;
     }
     const res = await stt.transcribe(pcm);
@@ -561,7 +561,7 @@ function setCapturing(active) {
   if (active && hooks.captureAllowanceMs) {
     const allowance = Number(hooks.captureAllowanceMs());
     if (Number.isFinite(allowance) && allowance <= 0) {
-      send('status', { message: 'Free Companion time is used for today. Upgrade to Pro or come back tomorrow.' });
+      send('status', { message: 'DASH listening time is used up for today. It comes back tomorrow.' });
       send('capture:limit', { error: 'limit_companion_minutes' });
       try { hooks.onCaptureLimit?.(); } catch {}
       return false;
@@ -574,7 +574,7 @@ function setCapturing(active) {
     const allowance = hooks.captureAllowanceMs ? Number(hooks.captureAllowanceMs()) : Number.POSITIVE_INFINITY;
     if (Number.isFinite(allowance)) {
       captureLimitTimer = setTimeout(() => {
-        send('status', { message: 'Free Companion time is used for today. Listening stopped.' });
+        send('status', { message: 'DASH listening time is used up for today. Listening stopped.' });
         setCapturing(false);
         try { hooks.onCaptureLimit?.(); } catch {}
       }, Math.max(1, allowance));
@@ -1026,12 +1026,12 @@ async function runFeature(mode, userText) {
     if (!useProvider) {
       send('llm:start', { userBubble: userText || 'What should I do?', small: false });
       if (!snapshot) {
-        send('llm:error', { message: STANDALONE ? 'I have no plan source yet. Say a command, or ask me something.' : 'Open the DASH desktop app once so I can see your semester.' });
+        send('llm:error', { message: 'I have no plan source yet. Say a command, or ask me something.' });
         return;
       }
       noteAsk('guide', 'plan');
       if (STANDALONE) {
-        const local = ['Your Companion remembers:',
+        const local = ['DASH remembers:',
           (snapshot.routines || []).length + ' routines: ' + (snapshot.routines || []).map(r => r.name).join(', '),
           (snapshot.keeps || []).length + ' apps with kept walkthroughs',
           (snapshot.folders || []).filter(f => f.enabled).length + ' enabled folders',
@@ -1443,7 +1443,8 @@ function updateTrayMenu() {
   if (!tray) return;
   const visible = win && !win.isDestroyed() && win.isVisible();
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: visible ? 'Hide overlay' : 'Show overlay', click: toggleOverlay },
+    ...(typeof hooks.showApp === 'function' ? [{ label: 'Open FacultyMind', click: () => hooks.showApp() }, { type: 'separator' }] : []),
+    { label: visible ? 'Hide DASH' : 'Show DASH', click: toggleOverlay },
     // Meeting capture is a desktop feature; the standalone tray never offers it.
     ...(STANDALONE ? [] : [{ label: state.capturing ? 'Stop listening' : 'Start listening', click: () => { setCapturing(!state.capturing); } }]),
     { type: 'separator' },
@@ -1454,14 +1455,14 @@ function updateTrayMenu() {
     ...(islandOn() ? [] : [{ label: 'Shoot hoops with DASH', click: () => send('play:start', {}) }]),
     { label: 'Island mode (top bar)', type: 'checkbox', checked: islandOn(), click: () => applySettingsPatch({ knotIsland: !islandOn() }) },
     { label: 'Hidden from screen sharing', type: 'checkbox', checked: captureHidden(), enabled: !(process.env.DASH_NO_PROTECT), click: () => applySettingsPatch({ hideFromCapture: !captureHidden() }) },
-    { label: 'Open the dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
+    { label: 'DASH dashboard', click: () => { if (hooks.showDesktop) hooks.showDesktop(); } },
     { label: 'My DASH' + trayStreakWords(' (', ')'), click: () => { noteHook('used', 'my_dash'); if (typeof hooks.showMyDash === 'function') hooks.showMyDash(); } },
     { type: 'separator' },
     elevated ? { label: 'Running as administrator', enabled: false } : { label: 'Restart as administrator...', click: restartAsAdmin },
     // FacultyMind (DASH2-2): DASH is part of FacultyMind, so quitting here quits the whole app.
     { label: 'Quit FacultyMind', click: () => app.quit() },
   ]));
-  tray.setToolTip(`DASH, ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
+  tray.setToolTip(`FacultyMind - DASH ${visible ? 'on screen' : 'hidden'}${trayStreakWords(', ', '')}, ${captureHidden() ? 'hidden from' : 'visible in'} screen shares (${HOTKEY_MOD}+Shift+Space)`);
 }
 // The workday streak for the tray, quietly: shown from 2 days, never a warning.
 function trayStreakWords(before, after) {
@@ -1476,10 +1477,11 @@ function createTray() {
   try {
     // The PNG is 512px, which Windows scales for the tray but the macOS menu
     // bar would draw at full size. Menu bar icons are 18pt (36px @2x).
-    const iconPath = path.join(__dirname, 'tray-icon.png');
+    // FacultyMind (one app, one tray): the host passes FacultyMind's icon; a click opens FacultyMind.
+    const iconPath = (typeof hooks.trayIcon === 'string' && fs.existsSync(hooks.trayIcon)) ? hooks.trayIcon : path.join(__dirname, 'tray-icon.png');
     const icon = IS_MAC ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 }) : iconPath;
     tray = new Tray(icon);
-    tray.on('click', () => { noteEngaged(); toggleOverlay(); });
+    tray.on('click', () => { noteEngaged(); if (typeof hooks.showApp === 'function') hooks.showApp(); else toggleOverlay(); });
     updateTrayMenu();
   } catch (e) {
     console.log('[dash] tray unavailable:', e.message);
@@ -2916,7 +2918,7 @@ function guideLlm(feature = 'guide') {
       lastDesktopWarm = r && typeof r.warm === 'boolean' ? r.warm : null;
       if (!r || r.error) {
         const code = r && r.error;
-        if (code === 'no_ai') throw new Error('no AI is set up. Paste a free Gemini key in the Companion settings, or sign in to Claude Code');
+        if (code === 'no_ai') throw new Error('no AI is set up. Paste a free Gemini key in DASH Settings, or sign in to Claude Code');
         throw new Error(code + (r && r.detail ? ': ' + r.detail : ''));
       }
       return r.text || '';
@@ -3399,7 +3401,7 @@ async function proactiveTick() {
     activeNudge = trig;
     send('guide:state', { state: 'nudging', task: 'nudge' });
     send('guide:bubble', {
-      kicker: STANDALONE ? 'from your Companion' : 'from your DASH plan',
+      kicker: STANDALONE ? 'from DASH' : 'from your DASH plan',
       text: trig.text,
       anchor: 'knot',
       task: 'nudge',
@@ -3769,7 +3771,7 @@ async function pttStop(reason) {
   if (pcm.length < PTT_MIN_BYTES || rms16(pcm) < RMS_GATE) { flash('I did not catch that. Hold the key and speak.', 3000); restoreKnotState(); return; }
   const settings = store.getSettings();
   const stt = createSTT(settings);
-  if (!stt.available) { flash(STANDALONE ? 'Add a Gemini key in Settings, or reinstall to restore the local speech model.' : 'No transcription yet. Run voice setup in the desktop app, or add a Gemini key.', 5000); restoreKnotState(); return; }
+  if (!stt.available) { flash('Add a Gemini key in Settings, or reinstall to restore the local speech model.', 5000); restoreKnotState(); return; }
   sayNeutral(null, keyUpAt);
   let res = null;
   const t0 = Date.now();
@@ -4680,6 +4682,15 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   { const g = greeting(text); if (g) { if (!g.rest) { sayHello(source, heardAt); return; } routeLog('greeting dropped, rest "' + g.rest.slice(0, 80) + '"'); text = g.rest; } }
   { const r = await taughtIntercept(text, source, heardAt); if (r === true) return; if (typeof r === 'string') text = r; }
   if (await learnedRoute(text, source, heardAt)) return;
+  // FacultyMind seam (DASH2-2, for step 5): a spoken or typed ask goes to FacultyMind's own
+  // command router first (open a screen, Bloom's, ShadSync, vault, schedule, reminders, email).
+  // The host's hooks.routeToApp answers true when FacultyMind handled it; false or a throw falls
+  // through to DASH's own routing below. Never while Hands is running a task.
+  if (typeof hooks.routeToApp === 'function' && !(agent && agent.active()) && String(text || '').trim()) {
+    let handled = false;
+    try { handled = (await hooks.routeToApp(String(text).trim(), { source, heardAt })) === true; } catch (e) { routeLog('app route failed: ' + e.message); }
+    if (handled) { routeLog('-> FacultyMind: "' + String(text).slice(0, 60) + '"'); restoreKnotState(); return; }
+  }
   if (!(agent && agent.active()) && tellIntercept(text, false)) { restoreKnotState(); return; }
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.

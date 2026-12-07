@@ -7,7 +7,7 @@ const EXAM_PROCESSES = /^lockdownbrowser(oem)?\.exe$/i;
 const MESSAGE = {
   title: 'DASH is off',
   message: 'DASH does not run during proctored exams.',
-  detail: 'LockDown Browser is open, so the Companion has closed. Open it again after your exam.',
+  detail: 'LockDown Browser is open, so DASH has stepped back. It returns after your exam.',
 };
 
 // `tasklist /FO CSV /NH` rows: "Image Name","PID",...
