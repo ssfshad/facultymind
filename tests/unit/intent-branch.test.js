@@ -75,6 +75,8 @@ describe('ai:peek-intent IPC', () => {
   });
   test('mid-conversation: a rule hit ai:send would not route is plain chat', async () => {
     await h.bootMain();
+    const first = await h.invoke('ai:peek-intent', 'map my CLOs to Bloom verbs for ICE301', {});
+    assert.equal(first.branch, 'blooms');
     const r = await h.invoke('ai:peek-intent', 'map my CLOs to Bloom verbs for ICE301', { midChat: true });
     assert.equal(r.branch, 'chat');
     const v = await h.invoke('ai:peek-intent', 'what are my reminders', { midChat: true });
