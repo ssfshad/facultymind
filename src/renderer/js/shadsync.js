@@ -220,18 +220,22 @@ const ShadSyncModule = (() => {
     try {
       const type = document.getElementById('ss-data-type').value;
       const container = document.getElementById('ss-form-container');
-      const courseId = courseSel.value || 'ICE301'; // Fallback to current course
+      const courseId = courseSel.value || '';
+      // BUG-SS6: pick the course from the existing ones (free text gave raw FOREIGN KEY errors)
+      const courseField = `<div class="form-row"><label>Course</label><select id="ss-cid">${
+        [...courseSel.options].filter(o => o.value).map(o => `<option value="${escAttr(o.value)}"${o.value === courseId ? ' selected' : ''}>${escAttr(o.textContent)}</option>`).join('')
+      }</select></div>`;
     
     let html = '';
     if (type === 'student') html = `
-      <div class="form-row"><label>Course ID</label><input type="text" id="ss-cid" value="${courseId}" /></div>
+      ${courseField}
       <div class="form-row"><label>Student ID</label><input type="text" id="ss-s-id" placeholder="e.g. S001" /></div>
       <div class="form-row"><label>Student Name</label><input type="text" id="ss-s-name" placeholder="John Doe" /></div>
       <div class="form-row"><label>Enrollment No</label><input type="text" id="ss-s-en" placeholder="e.g. E001" /></div>
     `;
     else if (type === 'marks') html = `
-      <div class="form-row"><label>Course ID</label><input type="text" id="ss-cid" value="${courseId}" /></div>
-      <div class="form-row"><label>Student ID (e.g. 1)</label><input type="number" id="ss-m-id" /></div>
+      ${courseField}
+      <div class="form-row"><label>Student number in this course (1, 2, 3 …)</label><input type="number" id="ss-m-id" /></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
          <div class="form-row"><label>Q1</label><input type="number" id="ss-m-q1" value="0"/></div>
          <div class="form-row"><label>Q2</label><input type="number" id="ss-m-q2" value="0"/></div>
@@ -242,13 +246,13 @@ const ShadSyncModule = (() => {
       </div>
     `;
     else if (type === 'attendance') html = `
-      <div class="form-row"><label>Course ID</label><input type="text" id="ss-cid" value="${courseId}" /></div>
-      <div class="form-row"><label>Student ID (e.g. 1)</label><input type="number" id="ss-a-id" /></div>
+      ${courseField}
+      <div class="form-row"><label>Student number in this course (1, 2, 3 …)</label><input type="number" id="ss-a-id" /></div>
       <div class="form-row"><label>Date (YYYY-MM-DD)</label><input type="text" id="ss-a-dt" value="${new Date().toISOString().split('T')[0]}" /></div>
       <div class="form-row"><label>Present</label><select id="ss-a-p"><option value="1">Yes</option><option value="0">No</option></select></div>
     `;
     else if (type === 'clo') html = `
-      <div class="form-row"><label>Course ID</label><input type="text" id="ss-cid" value="${courseId}" /></div>
+      ${courseField}
       <div class="form-row"><label>CLO Code</label><input type="text" id="ss-c-code" placeholder="CLO1" /></div>
       <div class="form-row"><label>Description</label><textarea id="ss-c-desc" rows="2"></textarea></div>
       <div class="form-row"><label>Bloom's Level</label><select id="ss-c-bl">
@@ -258,7 +262,7 @@ const ShadSyncModule = (() => {
       </select></div>
     `;
     else if (type === 'co') html = `
-      <div class="form-row"><label>Course ID</label><input type="text" id="ss-cid" value="${courseId}" /></div>
+      ${courseField}
       <div class="form-row"><label>CO Code</label><input type="text" id="ss-o-code" placeholder="CO1" /></div>
       <div class="form-row"><label>Description</label><textarea id="ss-o-desc" rows="2"></textarea></div>
     `;
@@ -273,9 +277,29 @@ const ShadSyncModule = (() => {
     }
   }
 
+  function escAttr(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // Required fields per record type: [element id, what to tell the teacher]
+  const REQUIRED = {
+    student:    [['ss-s-id', 'Student ID'], ['ss-s-name', 'Student name']],
+    marks:      [['ss-m-id', 'Student number']],
+    attendance: [['ss-a-id', 'Student number'], ['ss-a-dt', 'Date']],
+    clo:        [['ss-c-code', 'CLO code']],
+    co:         [['ss-o-code', 'CO code']],
+    po:         [['ss-p-code', 'PO code']],
+  };
+
   async function handleDataSave() {
     const type = document.getElementById('ss-data-type').value;
     const btn = document.getElementById('btn-ss-save');
+    const missing = (REQUIRED[type] || []).filter(([id]) => !String(document.getElementById(id)?.value ?? '').trim()).map(([, label]) => label);
+    if (type !== 'po' && !document.getElementById('ss-cid')?.value) missing.unshift('Course');
+    if (missing.length) { alert('Please fill in: ' + missing.join(', ') + '.'); return; }
+    if (type === 'attendance' && !/^\d{4}-\d{2}-\d{2}$/.test(document.getElementById('ss-a-dt').value.trim())) {
+      alert('Write the date as YYYY-MM-DD, for example 2026-12-13.'); return;
+    }
     btn.textContent = 'Saving...';
     btn.disabled = true;
 
@@ -327,7 +351,7 @@ const ShadSyncModule = (() => {
         });
       }
 
-      if(!res.ok) alert('Error saving data: ' + res.error);
+      if(!res.ok) alert('Could not save: ' + res.error);
       else {
          document.getElementById('modal-shadsync-data').classList.add('hidden');
          if(courseSel.value) loadAttainment(courseSel.value);

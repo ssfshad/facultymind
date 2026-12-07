@@ -263,3 +263,19 @@ describe('IPC: bugs', () => {
     assert.equal(after.ok, true, `vault:get after failed import: ${after.error}`);
   });
 });
+
+describe('BUG-SS6: Manage Data gives plain messages, not SQLite errors', () => {
+  test('no course, unknown course, unknown student', async () => {
+    const noCourse = await h.invoke('shadsync:saveStudent', { courseId: '', studentId: 'S1', name: 'A' });
+    assert.deepEqual(noCourse, { ok: false, error: 'Choose a course first.' });
+    const unknown = await h.invoke('shadsync:saveClo', { courseId: 'NOPE999', code: 'CLO1', bloomLevel: 'Apply' });
+    assert.equal(unknown.ok, false);
+    assert.match(unknown.error, /Course not found/);
+    const noStudent = await h.invoke('shadsync:saveMarks', { courseId: 'ICE301', studentId: 0 });
+    assert.equal(noStudent.ok, false);
+    assert.match(noStudent.error, /student's number/);
+    const ghost = await h.invoke('shadsync:saveMarks', { courseId: 'ICE301', studentId: 999999, q1: 1, q2: 1, midterm: 1, final: 1, assignment: 1, lab: 1 });
+    assert.deepEqual(ghost, { ok: false, error: 'No student with that number in this course.' });
+    for (const r of [noCourse, unknown, noStudent, ghost]) assert.doesNotMatch(r.error, /FOREIGN KEY|constraint/i);
+  });
+});

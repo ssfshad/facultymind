@@ -94,8 +94,8 @@ function saveMarks(db, { studentId, courseId, q1, q2, midterm, final, assignment
     UPDATE marks SET q1=?, q2=?, midterm=?, final=?, assignment=?, lab=?
     WHERE student_id=? AND course_id=?
   `);
-  stmt.run(q1, q2, midterm, final, assignment, lab, studentId, courseId);
-  return true;
+  const r = stmt.run(q1, q2, midterm, final, assignment, lab, studentId, courseId);
+  return r.changes > 0;
 }
 
 function saveAttendance(db, { studentId, courseId, date, present }) {

@@ -913,6 +913,12 @@ function setupIpcHandlers() {
     ipcMain.handle(`shadsync:${method}`, (_, payload) => {
       if (!dbHandle) return { ok: false, error: 'Database unavailable' };
       try {
+        payload = payload || {};
+        // BUG-SS6: say what is missing instead of a raw SQLite error
+        if (method !== 'savePo' && !String(payload.courseId ?? '').trim()) return { ok: false, error: 'Choose a course first.' };
+        if ((method === 'saveMarks' || method === 'saveAttendance') && !(Number(payload.studentId) > 0)) {
+          return { ok: false, error: 'Enter the student\'s number in this course (1, 2, 3 …).' };
+        }
         // Resolve course code string → numeric course ID for all mutation payloads
         if (payload.courseId && typeof payload.courseId === 'string' && isNaN(Number(payload.courseId))) {
           const c = resolveCourse(payload.courseId);
@@ -921,8 +927,11 @@ function setupIpcHandlers() {
         }
         const shadsyncQueries = require('../modules/shadsync/shadsync-queries');
         const id = shadsyncQueries[method](dbHandle, payload);
+        if (id === false) return { ok: false, error: 'No student with that number in this course.' };
         return { ok: true, id };
       } catch (e) {
+        if (/FOREIGN KEY/i.test(e.message)) return { ok: false, error: 'That course or student does not exist. Pick the course from the list and check the student number.' };
+        if (/UNIQUE/i.test(e.message)) return { ok: false, error: 'This record already exists.' };
         return { ok: false, error: e.message };
       }
     });
