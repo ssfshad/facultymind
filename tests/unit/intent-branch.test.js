@@ -126,3 +126,15 @@ describe('ai:peek-intent IPC', () => {
     }
   });
 });
+
+describe('DASH-UI6: tips/advice asks light no screen', () => {
+  test('tips and advice phrasings are general chat, not Schedule or ShadSync', () => {
+    for (const m of ['tips for a good lecture', 'give me tips on teaching', 'any tips for my class?', 'advice on grading marks', 'Advice for a first lecture']) {
+      assert.equal(ib.topicBranch(m), null, m);
+    }
+  });
+  test('ordinary topic words still light their screen', () => {
+    assert.equal(ib.topicBranch('what is my lecture schedule today'), 'schedule');
+    assert.equal(ib.topicBranch('show CLO attainment'), 'shadsync');
+  });
+});

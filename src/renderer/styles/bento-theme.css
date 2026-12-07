@@ -4,7 +4,6 @@
    Load AFTER main.css to override the old tokens.
    ══════════════════════════════════════════════════════════════════════════ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 /* ── Dark Mode (default) — Minimalist Premium ────────────────────────────── */
 :root {

@@ -47,8 +47,11 @@ const TOPICS = [
   ['shadsync', /\b(clos?|clo\d|po\d+|co\d|program outcomes?|attainment|obe|shadsync|marks?|grades?|attendance|students?|ct\s?\d|cgpa|gpa|failing|at risk|results?)\b/i],
   ['schedule', /\b(class|classes|schedule|routine|timetable|remind|reminders?|teach|teaching|lectures?|meetings?|calendar)\b/i],
 ];
+// DASH-UI6: "tips for a good lecture" / "advice on grading" is a general question, not a screen.
+const ADVICE_ASK = /^\s*(give me tips|any tips|tips (for|on)|advice (on|for))\b/i;
 function topicBranch(message) {
   const m = String(message || '');
+  if (ADVICE_ASK.test(m)) return null;
   for (const [b, re] of TOPICS) if (re.test(m)) return b;
   return null;
 }
