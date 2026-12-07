@@ -6,6 +6,19 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-07: MVP show on Dec 13 (Shad).** Priorities he set: every visible button works, the app is fast,
+Gmail works (click an email → whole email + attachments), AI on **Claude (my login)** for now; accuracy,
+local-model tuning and the clean-PC install come later; after the MVP, AI update + DASH work (Shad has a plan).
+Email, Local Vault, Quick Portal and DIU Teachers Portal are core features again (always shown).
+   - [x] Button sweep of every screen on a scratch demo profile (Claude login), findings in .claude/BUGLOG.md.
+     Fixed: LAB2, EM1-EM4, BL11, SS6, SCH3, SET2, VC2, AI3, VA4, VA5, PT1, SS8 (commits 19089db..2580de3). 409 tests, 0 fail, 14 todo.
+   - [x] Hero flow on Claude login: Bloom's paste 3.5 s, paper upload 1.0 s, import 0.26 s, explanation 17 s (local model: course aggregates stay local), PDF 0.5 s.
+   - [ ] **Shad: reconnect Gmail** (Email → Connect Gmail Account; the saved sign-in is expired, Google answers invalid_grant). Then Claude tests the reader + attachments on the real inbox (no content in logs/docs).
+   - [ ] **Shad: Google OAuth app in "Testing" mode?** Then the Gmail sign-in expires after 7 days and would break again before/at the demo. Fix: Google Cloud Console → OAuth consent screen → Publish app (In production), or reconnect on the morning of Dec 13.
+   - [ ] Decision for Shad: with Claude login, should the weak-CLO explanation also go to Claude (course aggregates only: CLO %, question topics, no names/IDs)? Today it stays on the local model (17 s). Recommended: yes for the demo, behind the same PII guard.
+   - [ ] Open, low: SY2 Syllabus Doctor marks a CO "aligned" with no matching week (accuracy, later). Email: remote pictures are not loaded (privacy; "Open in Gmail" shows them).
+   - [ ] Code freeze Dec 12; rehearse the demo script (docs/DEMO-SCRIPT.md) on Claude login.
+
 **2026-11-28: real-question audit, BL9, installer, Syllabus Doctor.**
    - [x] Audit of Shad's 289 unique past questions (975 imported records = 3x duplicates, levels read off images by a 3B model). Answer key by Claude (private, `eval/data/private/shad-bank-claude-key.json`): saved levels 37.7% right; engine 57.2% → **67.7%** after BL9 (0f0de62). Report + per-question CSV on Shad's Desktop ("FacultyMind question labelling" folder), never in git.
    - [x] Unchecked KB records never decide a level (e6f6cb3). `scripts/kb-cleanup-import.js` on a COPY: 975 → 289 records, 0 checked, no other table changed, integrity ok.
