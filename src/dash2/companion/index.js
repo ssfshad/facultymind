@@ -1792,6 +1792,9 @@ function registerIpc() {
       { const fc = parseFocusCommand(p.text, store.getSettings().focusGuardFeeds); if (fc) { handleFocusCommand(fc, p.source || 'typed'); return; } }
       // "Forget what I said about CS 2110": only the person's own words drop a fact.
       if (forgetFromWords(p.text)) return;
+      // DASH2-5b: a typed overlay ask reaches FacultyMind first, whatever the reflex setting and
+      // before the assignment router's round trip.
+      if (await routeToFacultyMind(p.text, p.source || 'typed', Date.now())) { restoreKnotState(); return; }
       // A question about a dropped file goes straight to the file (for five
       // minutes after the drop; then the drop is forgotten).
       if (fileContext && Date.now() - fileContext.at > 300000) fileContext = null;
@@ -4671,6 +4674,21 @@ function noteAiReady() {
   Promise.resolve(hooks.tourAi()).then((a) => { hooks.onAiReady(a && a.hosted ? 'hosted' : a && a.key ? 'key' : a && a.cli ? 'claude_code' : 'none'); }).catch(() => {});
 }
 
+// FacultyMind seam: hooks.routeToApp resolves true when FacultyMind handled the ask. Never while
+// Hands runs a task. A typed ask FacultyMind already declined is not asked again when the same
+// words reach routeUtterance a moment later (DASH2-5b).
+let appDeclined = null;
+async function routeToFacultyMind(text, source, heardAt) {
+  const t = String(text || '').trim();
+  if (typeof hooks.routeToApp !== 'function' || !t || (agent && agent.active())) return false;
+  if (appDeclined && appDeclined.text === t && Date.now() - appDeclined.at < 5000) { appDeclined = null; return false; }
+  let handled = false;
+  try { handled = (await hooks.routeToApp(t, { source, heardAt })) === true; } catch (e) { routeLog('app route failed: ' + e.message); }
+  if (handled) { appDeclined = null; routeLog('-> FacultyMind: "' + t.slice(0, 60) + '"'); return true; }
+  appDeclined = { text: t, at: Date.now() };
+  return false;
+}
+
 async function routeUtterance(text, source, heard, uttId, assignmentAlreadyChecked) {
   const heardAt = heard || Date.now();
   const rawHeard = text;
@@ -4693,11 +4711,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // command router first (open a screen, Bloom's, ShadSync, vault, schedule, reminders, email).
   // The host's hooks.routeToApp answers true when FacultyMind handled it; false or a throw falls
   // through to DASH's own routing below. Never while Hands is running a task.
-  if (typeof hooks.routeToApp === 'function' && !(agent && agent.active()) && String(text || '').trim()) {
-    let handled = false;
-    try { handled = (await hooks.routeToApp(String(text).trim(), { source, heardAt })) === true; } catch (e) { routeLog('app route failed: ' + e.message); }
-    if (handled) { routeLog('-> FacultyMind: "' + String(text).slice(0, 60) + '"'); restoreKnotState(); return; }
-  }
+  if (await routeToFacultyMind(text, source, heardAt)) { restoreKnotState(); return; }
   if (!(agent && agent.active()) && tellIntercept(text, false)) { restoreKnotState(); return; }
   // "Good job", "thanks", "that was fast": one word back, no model. More words
   // after it ("thanks, now open Word") drop the small talk and route the rest.
@@ -5772,6 +5786,8 @@ function initCompanion(providedHooks = {}) {
     spend: () => spendView(),
     // A short line on the overlay (the answer source changed, and so on).
     flash: (text, ms) => flash(String(text || ''), ms),
+    // DASH's real voice line (bubble + speech) for replies from FacultyMind's router.
+    sayLine: (t, s) => sayShort(String(t), s || 'voice', Date.now(), 'facultymind'),
     // What DASH has learned about this person (Home -> What DASH learned): see it, forget a piece, export, switch off.
     learned: () => learnedView(),
     learnedForget: (kind, id) => { let ok = false; try { ok = kind === 'taught' ? getLearned().forget(String(id)) : getLearn().forget(String(kind), String(id)); } catch (_) { ok = false; } return Object.assign({ ok }, learnedView()); },
