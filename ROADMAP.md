@@ -6,13 +6,17 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-**2026-12-07 night: PAUSED (usage limit). Resume here.**
-- [x] New DASH screen from Shad's mockup: AI brain, busy branch lights up, light + dark, Syllabus Doctor name + branch links, local fonts (a6efb77, e700eaf, 8f3ecd3, 6c88d59).
-- [ ] Finish the live test of the new DASH (vault, schedule + real reminder, email counts only, ShadSync, chips, branch clicks, fonts, CSP, reduced motion, CPU). Found so far: mid-chat "find <file>" without "in my vault" goes to the cloud model and says it doesn't exist.
-- [ ] Review uncommitted merge WIP (from stopped agents): src/modules/ai/claude-pool.js + test, model-router.js, claude-login.test.js, cortex/daily-trainer.js, src/dash2/ (copy only), src/main/dash2-view.js. npm test, then commit or discard.
-- [ ] DASH 2.0 FULL merge by **Dec 11** (Shad): (1) src/dash2 copy + deps + builder + LICENSE/NOTICE (upstream MIT line), (2) dash2-host.js + single-instance lock, (3) shared Claude pool, (4) DASH 2.0 screens as sub-tabs in the DASH tab (webview), (5) voice → FacultyMind commands, one assistant, (6) packaged build early + voice tests by Shad.
-- [ ] Shad decides: closing the window quits everything (recommended) or keeps DASH in the tray? Brain pauses when the window loses focus: keep?
-- [ ] Shad: put the upstream copyright line back in D:\Projects\dash\LICENSE.
+**2026-12-08 ~01:00: PAUSED by Shad ("pause all"). Resume here.** Briefs: .claude/briefs/STATE-2026-12-07-night.md (goal, owners, decisions).
+DASH is now part of FacultyMind (one app, one tray, one name; licence Shad only). Commits 49b53f1..44f85d6, npm test 698 / 0 fail / 10 todo.
+- [x] Shared Claude pool (49b53f1); DASH source under src/dash2, pruned, deps, packaging (4cad04c); host + single instance + run-once quit, 30 s cap (d54804a); one tray, no "DASH 2.0" text (5dcdd7a); sub-tabs Dashboard/My DASH/Saved/Map/Folders/DASH Settings (21f40eb); icon fixed (ed29293).
+- [x] Voice/overlay runs FacultyMind (551736a, 6cda736, 44f2c34, 60e8782, 459f192): 61-utterance table, STT spellings (ShadSync/Bloom's/BAETE/ICE301/CLO2), lock respected.
+- [x] Live-test fixes: vault "find <word>" (a723ec4, 14fbb9e), offline fonts + "tips" branch (ceb02b9), delete class at a time (d4c79d2), chat flicker (9855855), finite pulse (1703e81), email logs content-free (defc02b), sub-tabs without AI picker + FacultyMind AI names (432292a, a52e5d1, 44f85d6).
+- [x] Shad decided: close = quit all; brain pauses on blur; exam guard does nothing; quit cap 30 s; knot overlay always visible, closes with FacultyMind; no other author names anywhere.
+- [ ] **W6 (stopped before any edit): DASH offline fallback** (Shad): Claude first; offline → FacultyMind's qwen2.5:3b for commands/text; ask ONCE whether to install a vision model via Ollama (qwen3-vl:4b) for screen features; "no" remembered; screen asks then get one clear line. Fine-tune qwen later.
+- [ ] **Opus QA (stopped):** security of prepareWebview / home:* trust / executeJavaScript turn injection / presetIntent; global shortcut clashes; offline voice on a fresh install (Parakeet 490 MB download); models in the installer; RAM vs 8284c96 on 8 GB; npm test twice (flaky dash2-seam?).
+- [ ] Shad: real-mic test (Ctrl+Alt): "vault kholo", "show the weak CLOs for ICE301", "export the BAETE report for ICE301", "remind me in 2 minutes…", "open Chrome and search BAETE criteria" (→ DASH). Restart dev app first; no other test instance running.
+- [ ] Low: ~20 DASH error/help texts still say "Claude Code" → "Claude (my login)"; overlay idle CPU (static frame); BAETE export alert() → toast; proper 256 px icon art; DASH dashboard pages light theme (after Dec 13); "Start with Windows" card (remove?).
+- [ ] Note for Shad: 4 DASH files are exempted by name from the cloud-call test (ask-error.js, llm.js, stt.js, src/ai.js): DASH's own cloud calls, his privacy call later.
 
 **2026-12-07 (later): DASH works with the Vault, Schedule, reminders and Email by chat** (commits b0a7dae, 3cfdfdc, eb3e231, 9df8993).
    - [x] DASH-1 commands routed mid-conversation (only clean DASH commands; chat follow-ups stay chat).
