@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   // AI
   ai: {
     send:               (message, context, options) => ipcRenderer.invoke('ai:send', { message, context, options }),
+    peekIntent:         (message, opts) => ipcRenderer.invoke('ai:peek-intent', message, opts || {}),
     switchModel:        (model)   => ipcRenderer.invoke('ai:model-switch', model),
     getActiveModel:     ()        => ipcRenderer.invoke('ai:get-active-model'),
     setOpenRouterModel: (modelId) => ipcRenderer.invoke('ai:set-openrouter-model', modelId),

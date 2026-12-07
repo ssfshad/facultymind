@@ -1,0 +1,72 @@
+/* dash-orb.css — the floating DASH bubble as a glowing orb (DASH-UI2, 2026-12-07).
+   Must load after main.css and bento-theme.css (it overrides #fc-bubble there).
+   js/floating-chat.js sets .fc-busy and data-branch while DASH works; only ::before/::after
+   animate, so the bubble's own transform (hover, open, drag) is untouched. */
+
+#fc-bubble {
+  --fc-ring: rgba(249, 115, 22, 0.55);
+  background: radial-gradient(circle at 38% 34%, #fff7ed 0%, #fdba74 42%, #f97316 100%);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.55), 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+#fc-bubble:hover { box-shadow: 0 0 26px rgba(249, 115, 22, 0.75), 0 6px 20px rgba(0, 0, 0, 0.4); }
+
+#fc-bubble #fc-avatar {
+  color: #7c2d12;
+  text-shadow: 0 1px 0 rgba(255, 247, 237, 0.6);
+}
+
+/* idle: slow breathing ring (replaces main.css fc-pulse) */
+#fc-bubble::before {
+  border: 2px solid var(--fc-ring);
+  animation: fcOrbBreath 3.2s ease-in-out infinite;
+}
+
+/* busy: inner glow + fast ring in the branch colour */
+#fc-bubble::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 2px var(--fc-ring), 0 0 22px 4px var(--fc-ring);
+  transition: opacity 0.25s ease;
+}
+#fc-bubble.fc-busy::after {
+  opacity: 1;
+  animation: fcOrbGlow 0.9s ease-in-out infinite;
+}
+#fc-bubble.fc-busy::before {
+  border-width: 3px;
+  animation: fcOrbPulse 0.9s ease-out infinite;
+}
+
+#fc-bubble[data-branch="chat"]     { --fc-ring: #facc15; }
+#fc-bubble[data-branch="blooms"]   { --fc-ring: #60a5fa; }
+#fc-bubble[data-branch="shadsync"] { --fc-ring: #2dd4bf; }
+#fc-bubble[data-branch="syllabus"] { --fc-ring: #a3e635; }
+#fc-bubble[data-branch="email"]    { --fc-ring: #fb7185; }
+#fc-bubble[data-branch="vault"]    { --fc-ring: #a78bfa; }
+#fc-bubble[data-branch="schedule"] { --fc-ring: #fb923c; }
+
+@keyframes fcOrbBreath {
+  0%, 100% { transform: scale(1);    opacity: 0.55; }
+  50%      { transform: scale(1.12); opacity: 0.1; }
+}
+@keyframes fcOrbPulse {
+  0%   { transform: scale(1);    opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes fcOrbGlow {
+  0%, 100% { opacity: 0.65; }
+  50%      { opacity: 1; }
+}
+
+/* Windows "Show animations" off: no motion, the colours stay */
+@media (prefers-reduced-motion: reduce) {
+  #fc-bubble::before,
+  #fc-bubble.fc-busy::before,
+  #fc-bubble.fc-busy::after { animation: none; }
+  #fc-bubble::before { opacity: 0.5; }
+  #fc-bubble.fc-busy::after { opacity: 1; }
+}

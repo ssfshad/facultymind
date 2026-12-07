@@ -198,6 +198,10 @@ const ChatModule = (() => {
       window.api.cortex.log('query_sent', 'chat', { length: text.length });
     }
 
+    // DASH-UI2: light the brain branch at once (the peek runs alongside, the send is not delayed)
+    const busy = window.DashActions?.startSend?.(text, window.sharedHistory.length > 0);
+    let branch;
+
     // Push to shared history
     window.sharedHistory.push({ role: 'user', content: text });
     while (window.sharedHistory.length > MAX_HISTORY) window.sharedHistory.shift();
@@ -218,6 +222,7 @@ const ChatModule = (() => {
       }
 
       window.sharedHistory.push({ role: 'assistant', content: result.text });
+      branch = result.branch;
       // reply text + buttons + side effects (vault refresh, navigation, email refresh): shared with floating chat
       window.DashActions.showResult(result);
 
@@ -227,6 +232,7 @@ const ChatModule = (() => {
       window.chatSync.appendAiMsg(`⚠️ Error: ${err.message}`);
     } finally {
       isSending = false;
+      busy?.done(branch);
     }
   }
 

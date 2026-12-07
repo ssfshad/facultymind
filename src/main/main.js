@@ -790,8 +790,21 @@ function setupIpcHandlers() {
         }
       } catch (_) {}
 
-      return { ok: true, text: result.text, intent: intent.intent, data: result.data || null };
+      return { ok: true, text: result.text, intent: intent.intent, data: result.data || null,
+        branch: require('../modules/ai/intent-branch').intentToBranch(intent.intent, message) };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
+  });
+
+  // DASH-UI2: which brain branch a message will use: rules only, instant, never calls a model.
+  // Mid-conversation, a rule hit that ai:send would not route (midChatCommand) is plain chat.
+  ipcMain.handle('ai:peek-intent', (_, message, opts) => {
+    try {
+      const ib = require('../modules/ai/intent-branch');
+      const hit = require('../modules/ai/intent-rules').classifyByRules(message);
+      const intent = hit && (!opts?.midChat || midChatCommand(hit, message)) ? hit.intent : null;
+      const branch = ib.intentToBranch(intent, message);
+      return { branch, label: ib.branchLabel(branch, intent), intent };
+    } catch (_) { return { branch: 'chat', label: 'Thinking…', intent: null }; }
   });
 
   ipcMain.handle('ai:model-switch', async (_, model) => {

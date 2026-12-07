@@ -51,8 +51,10 @@ const FloatingChat = (() => {
         const text    = typeof payload === 'string' ? payload : payload?.text;
         const buttons = typeof payload === 'string' ? [] : (payload?.buttons || []);
         if (text) receiveProactive(text, buttons);
+        window.DashActions?.flashProactive?.(payload);   // DASH-UI2: new email → Email, reminder → Schedule
       });
     }
+    window.addEventListener('dash:busy', e => setOrb(e.detail));
 
     // Welcome message (synced across both UIs)
     window.chatSync.appendAiMsg(
@@ -179,16 +181,24 @@ const FloatingChat = (() => {
 
     const thinkId = window.chatSync.appendThinking();
 
+    // DASH-UI2: light the brain branch / orb at once (the peek runs alongside, the send is not delayed)
+    // DASH-2: "save it to my vault" (or a file DASH cannot read) keeps the file itself, encrypted
+    // explicit only: "save it to my vault", "keep this" ("find Bloom levels, keep it short" must still be answered)
+    const toVault = !!pendingFile && (/\bvault\b/i.test(text) || /^\s*(please\s+)?(save|store|keep)\s+(it|this|the file|that)\s*[.!]?\s*$/i.test(text)
+      || (pendingFile.type === 'binary' && !text));
+    const DA = window.DashActions;
+    const busy = toVault ? DA?.busy?.('vault', 'Saving to your vault…')
+      : pendingFile ? DA?.busy?.('chat', 'Reading the file…')
+      : DA?.startSend?.(text, window.sharedHistory.length > 0);
+    let branch = toVault ? 'vault' : undefined;
+
     try {
       let message   = text;
       let sendOpts  = {};
       let imageB64  = null;
 
       // ── File handling ──────────────────────────────────────────────────────
-      // DASH-2: "save it to my vault" (or a file DASH cannot read) keeps the file itself, encrypted
-      // explicit only: "save it to my vault", "keep this" ("find Bloom levels, keep it short" must still be answered)
-      if (pendingFile && (/\bvault\b/i.test(text) || /^\s*(please\s+)?(save|store|keep)\s+(it|this|the file|that)\s*[.!]?\s*$/i.test(text)
-        || (pendingFile.type === 'binary' && !text))) {
+      if (toVault) {
         const pf = pendingFile;
         clearFile();
         const r =await window.api.vault.saveFile({ name: pf.name, mime: pf.file.type, data: new Uint8Array(await pf.file.arrayBuffer()) });
@@ -233,6 +243,7 @@ const FloatingChat = (() => {
 
       // ── Push AI response into history ──────────────────────────────────────
       window.sharedHistory.push({ role: 'assistant', content: result.text });
+      branch = result.branch;
 
       // reply text + buttons + side effects, shared with the main chat (js/dash-actions.js)
       window.DashActions.showResult(result);
@@ -242,7 +253,17 @@ const FloatingChat = (() => {
       window.chatSync.removeThinking(thinkId);
       window.sharedHistory.pop(); // Remove failed user entry
       window.chatSync.appendAiMsg('⚠️ ' + err.message);
+    } finally {
+      busy?.done(branch);
     }
+  }
+
+  // ── DASH orb (DASH-UI2): pulses while DASH works, ring in the active branch colour ──
+  function setOrb({ busy, branch } = {}) {
+    if (!bubble) return;
+    bubble.classList.toggle('fc-busy', !!busy);
+    if (busy && branch) bubble.dataset.branch = branch;
+    else delete bubble.dataset.branch;
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────

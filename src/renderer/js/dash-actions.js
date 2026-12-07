@@ -31,6 +31,69 @@
   /* eslint-enable no-undef */
   const mod = (name) => MODS[name]();
 
+  // ── Busy wiring (DASH-UI2): light the brain branch DASH is using ─────────────
+  // window.DashBrain (js/dash-brain.js) refcounts busy/done, so every busy() here is paired with
+  // exactly one DashBrain.done(). The floating orb listens to the 'dash:busy' window event.
+  let inFlight = 0;
+  function orb(branch) {
+    window.dispatchEvent(new CustomEvent('dash:busy', { detail: { busy: inFlight > 0, branch: branch || null } }));
+  }
+  /**
+   * Start a busy period. Returns a handle: set(branch, label) relights it (ignored once done),
+   * done(finalBranch) ends it (once; extra calls are ignored).
+   */
+  function busy(branch, label) {
+    let calls = 0, ended = false, current = null;
+    const light = (b, l) => {
+      current = b;
+      calls++;
+      try { window.DashBrain?.busy(b, l); } catch (_) { /* the brain screen must never break a send */ }
+      orb(b);
+    };
+    inFlight++;
+    light(branch || 'chat', label || 'Thinking…');
+    return {
+      set(b, l) { if (!ended && b && b !== current) light(b, l); },
+      done(finalBranch) {
+        if (ended) return;
+        ended = true;
+        inFlight = Math.max(0, inFlight - 1);
+        for (let k = 0; k < calls; k++) {
+          try { window.DashBrain?.done(k === calls - 1 ? (finalBranch || current) : undefined); } catch (_) { /* ignore */ }
+        }
+        orb(inFlight > 0 ? current : null);
+      },
+    };
+  }
+  /** A message is being sent: show 'chat' at once, then the rule-based branch when the peek returns. */
+  function startSend(text, midChat) {
+    const h = busy('chat', 'Thinking…');
+    try {
+      window.api?.ai?.peekIntent?.(text, { midChat: !!midChat })
+        .then(p => { if (p && p.branch) h.set(p.branch, p.label); })
+        .catch(() => {});
+    } catch (_) { /* no peek: stays 'chat' */ }
+    return h;
+  }
+  /** Brief flash for something DASH did on its own (new email, reminder fired). */
+  function flash(branch, label) {
+    const h = busy(branch, label);
+    setTimeout(() => h.done(branch), 700);
+  }
+  /** ai:proactive payload → flash Email / Schedule (by button action first, then the text's emoji). */
+  function flashProactive(payload) {
+    const text = String((typeof payload === 'string' ? payload : payload?.text) || '').trim();
+    const acts = (payload?.buttons || []).map(b => String(b?.action || ''));
+    if (acts.some(a => a.startsWith('email:')) || text.startsWith('📧')) return flash('email', 'New email…');
+    if (acts.some(a => a.startsWith('reminder:')) || text.startsWith('⏰')) return flash('schedule', 'Reminder…');
+  }
+  const ACTION_BRANCH = {
+    vault:    ['vault', 'Opening from your vault…'],
+    email:    ['email', 'Working on the email…'],
+    schedule: ['schedule', 'Updating your schedule…'],
+    reminder: ['schedule', 'Updating your reminder…'],
+  };
+
   /** Render an ai:send result and run its side effects. Used by both chats. */
   function showResult(result) {
     say(result.text, result.data?.buttons || []);
@@ -53,17 +116,22 @@
   async function ask(text) {
     window.chatSync.appendUserMsg(text);
     window.sharedHistory = window.sharedHistory || [];
+    const b = startSend(text, window.sharedHistory.length > 0);
+    let branch;
     window.sharedHistory.push({ role: 'user', content: text });
     const th = window.chatSync.appendThinking();
     try {
       const r = await window.api.ai.send(text, {}, { history: window.sharedHistory.slice(0, -1) });
       window.chatSync.removeThinking(th);
       if (!r.ok) { window.sharedHistory.pop(); say(`⚠️ ${r.error || 'DASH could not answer.'}`); return; }
+      branch = r.branch;
       window.sharedHistory.push({ role: 'assistant', content: r.text });
       showResult(r);
     } catch (e) {
       window.chatSync.removeThinking(th);
       say(`⚠️ ${e.message}`);
+    } finally {
+      b.done(branch);
     }
   }
 
@@ -90,6 +158,14 @@
       if (!once) setTimeout(() => twins.forEach(b => { b.disabled = false; }), 1500);
     }
 
+    // DASH-UI2: vault / email / schedule buttons light their branch while they run
+    const lit = ACTION_BRANCH[kind];
+    if (!lit) return runAction(kind, verb, rest, arg, action, el);
+    const h = busy(lit[0], lit[1]);
+    try { return await runAction(kind, verb, rest, arg, action, el); } finally { h.done(lit[0]); }
+  }
+
+  async function runAction(kind, verb, rest, arg, action, el) {
     if (kind === 'nav') return nav(verb);
     if (kind === 'ask') return ask([verb, ...rest].join(':'));
 
@@ -179,5 +255,5 @@
 
   function trim(s) { s = String(s || ''); return s.length > 22 ? s.slice(0, 21) + '…' : s; }
 
-  window.DashActions = { run, ask, showResult };
+  window.DashActions = { run, ask, showResult, busy, startSend, flashProactive };
 })();
