@@ -321,38 +321,29 @@ async function sendClaude(userMessage, context, options) {
 
 // ─── Claude via the user's Claude login (`claude -p`, no API key) ─────────────
 
-function sendClaudeLogin(userMessage, context, options) {
-  const { spawn } = require('child_process');
-  return (async () => {
-    const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
-    const hist = (options.history || [])
-      .map(e => `${e.role === 'assistant' ? 'Assistant' : 'User'}: ${e.content}`).join('\n\n');
-    const prompt = hist ? `${hist}\n\nUser: ${userMessage}` : userMessage;
-    // Neutral cwd + no settings/tools/skills so it behaves as a plain text model
-    const args = ['-p', '--output-format', 'json', '--no-session-persistence',
-      '--tools', '', '--setting-sources', '', '--disable-slash-commands',
-      '--system-prompt', systemPrompt];
-    return new Promise((resolve, reject) => {
-      const child = spawn('claude', args, { cwd: require('os').tmpdir(), windowsHide: true });
-      let out = '', err = '';
-      const timer = setTimeout(() => { child.kill(); reject(new Error('Claude login call timed out (90 s)')); }, 90000);
-      child.stdout.on('data', d => { out += d; });
-      child.stderr.on('data', d => { err += d; });
-      child.on('error', e => { clearTimeout(timer); reject(new Error(`Claude CLI not available: ${e.message}`)); });
-      child.on('close', () => {
-        clearTimeout(timer);
-        try {
-          const j = JSON.parse(out);
-          if (j.is_error) return reject(new Error(`Claude login: ${j.result || 'error'}`));
-          const u = j.usage || {};
-          resolve({ text: j.result || '', tokens: (u.input_tokens || 0) + (u.output_tokens || 0), model: 'claude-login' });
-        } catch (_) {
-          reject(new Error(`Claude login call failed: ${(err || out).slice(0, 300)}`));
-        }
-      });
-      child.stdin.end(prompt);
-    });
-  })();
+// DASH2-3: runs on the app's one locked-down pool (claude-pool.js, shared with DASH 2.0):
+// stream-json in/out, no tools/MCP/plugins/settings. Only ever called through sendCloud,
+// so message, history and system prompt arrive already redacted. FacultyMind never warms
+// a spare (its prompts change every call); options.background waits at the pool's gate.
+async function sendClaudeLogin(userMessage, context, options) {
+  const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
+  const hist = (options.history || [])
+    .map(e => `${e.role === 'assistant' ? 'Assistant' : 'User'}: ${e.content}`).join('\n\n');
+  const prompt = hist ? `${hist}\n\nUser: ${userMessage}` : userMessage;
+  const content = [];
+  if (options.imageBase64) content.push({ type: 'image', dataUrl: options.imageBase64 });
+  content.push({ type: 'text', text: prompt });
+  const r = await require('./claude-pool').getPool().run({
+    system: systemPrompt, content, timeoutMs: 90000, warmNext: false, background: !!options.background,
+  });
+  if (r.error) {
+    if (r.error === 'cli_spawn_failed' || r.error === 'cli_missing') throw new Error(`Claude CLI not available: ${r.detail || r.error}`);
+    if (r.error === 'cli_timeout') throw new Error(`Claude login call timed out (90 s)${r.detail ? ': ' + r.detail : ''}`);
+    if (r.error === 'cli_not_logged_in' || r.error === 'cli_spend_limit') throw new Error(`Claude login: ${r.detail || r.error}`);
+    throw new Error(`Claude login call failed: ${String(r.detail || r.error).slice(0, 300)}`);
+  }
+  const u = r.usage || {};
+  return { text: r.text || '', tokens: (u.input_tokens || 0) + (u.output_tokens || 0), model: 'claude-login', warm: !!r.warm, ms: r.ms };
 }
 
 // ─── GPT-4o (OpenAI) ──────────────────────────────────────────────────────────

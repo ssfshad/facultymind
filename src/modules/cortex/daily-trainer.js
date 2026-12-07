@@ -102,7 +102,8 @@ async function runDailyTraining(db, aiRouter, apiKey, activeModel) {
       apiKey,
       model: activeModel,
       systemPrompt: TRAINING_SYSTEM_PROMPT,
-      maxTokens: 400
+      maxTokens: 400,
+      background: true,   // DASH2-3: waits at the Claude pool's background gate
     });
 
     let parsed;

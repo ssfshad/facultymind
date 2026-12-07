@@ -66,13 +66,15 @@ describe('BUG-BL11: the chosen Claude login wins over auto-routing', () => {
       calls.push(cmd);
       const child = new EventEmitter();
       child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
-      child.kill = () => {};
-      child.stdin = { end: () => setImmediate(() => {
-        child.stdout.emit('data', JSON.stringify({ result: '{"ok":true}', usage: {} }));
+      child.kill = () => {}; child.exitCode = null;
+      // DASH2-3: the shared Claude pool speaks stream-json
+      child.stdin = { on() {}, write() {}, end: () => setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({ type: 'result', subtype: 'success', result: '{"ok":true}', usage: {} }) + '\n');
         child.emit('close', 0);
       }) };
       return child;
     };
+    h.src('modules/ai/claude-pool').resetPool({ cliPath: 'claude', prewarm: false });
     const guard = h.src('modules/security/pii-guard');
     const { db } = h.freshDb();
     guard.setDbSource(() => db);
