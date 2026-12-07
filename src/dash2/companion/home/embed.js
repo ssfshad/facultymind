@@ -43,7 +43,19 @@
     return { ok: false, attempts: o.tries };
   }
 
-  const api = { VIEWS, parseEmbed, isHostMissing, waitForHost };
+  // DASH-UI8: the AI picker ("What do you have?") inside FacultyMind. FacultyMind's own
+  // names for the AI sources, and when the picker shows at all:
+  //   'full'   the whole card (outside FacultyMind: nothing chosen yet, or nothing ready)
+  //   'line'   one quiet line (inside FacultyMind: no AI answers DASH yet)
+  //   'hidden' an AI already answers: the sub-tab shows its own content only
+  const AI_NAMES = { 'claude-code': 'Claude (my login)', gemini: 'Gemini', local: 'Local AI' };
+  function aiPicker(status, embedded) {
+    if (!status) return 'hidden';
+    if (!embedded) return (!status.choice || status.none) ? 'full' : 'hidden';
+    return status.none ? 'line' : 'hidden';
+  }
+
+  const api = { VIEWS, parseEmbed, isHostMissing, waitForHost, AI_NAMES, aiPicker };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   // ── In the page ──
@@ -72,7 +84,7 @@
   }
 
   const gate = {
-    embedded: cfg.embedded, view: cfg.view, theme: cfg.theme, ready: false,
+    embedded: cfg.embedded, view: cfg.view, theme: cfg.theme, ready: false, AI_NAMES, aiPicker,
     whenHost(probe, boot) {
       const go = () => waitForHost(probe, { onWait: () => waitCard('waiting') }).then(r => {
         if (!r.ok) { waitCard('missing'); return; }

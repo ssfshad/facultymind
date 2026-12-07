@@ -6,7 +6,14 @@
   const api = window.home;
   if (!api || !api.aiStatus) return;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const mounts = ['#ai-banner', '#ai-settings'];
+  // DASH-UI8: inside FacultyMind, FacultyMind's names for the AI, and the picker only
+  // when no AI answers DASH (embed.js aiPicker). Sub-tabs show their own content first.
+  const fm = window.fmEmbed || null;
+  const embedded = !!(fm && fm.embedded);
+  const NAMES = (fm && fm.AI_NAMES) || { 'claude-code': 'Claude (my login)', gemini: 'Gemini', local: 'Local AI' };
+  const pickerMode = (s) => (fm && fm.aiPicker ? fm.aiPicker(s, embedded) : ((s && (!s.choice || s.none)) ? 'full' : 'hidden'));
+  const loadedAt = Date.now();
+  let expanded = false, recheck = null;
   let status = null, plan = null, progress = null, busy = false, note = '';
 
   const gb = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10) + ' GB';
@@ -26,8 +33,8 @@
   function claudeRow() {
     const s = src('claude-code'), on = status.choice === 'claude-code';
     const state = s.ready ? (s.usable ? 'Ready' : 'Resting: ' + s.why) : 'Not found';
-    return row('claude-code', 'Claude Code', 'Your Claude Pro or Max login. Best answers, no key, uses your plan.', state, s.ready, on,
-      s.ready ? '' : '<p class="muted">Install Claude Code and sign in with your plan, then come back. Not needed if you use Gemini or a local model.</p>');
+    return row('claude-code', NAMES['claude-code'], 'Your Claude Pro or Max login. Best answers, no key, uses your plan.', state, s.ready, on,
+      s.ready ? '' : '<p class="muted">Install the claude command-line tool and sign in with your plan, then come back. Not needed if you use Gemini or Local AI.</p>');
   }
   function geminiRow() {
     const s = src('gemini'), g = status.gemini, on = status.choice === 'gemini';
@@ -39,7 +46,7 @@
   }
   function localRow() {
     const s = src('local'), on = status.choice === 'local';
-    let body = '', state = s.ready ? 'Ready · ' + esc(status.localModel) : 'Not downloaded';
+    let body = '', state = s.ready ? 'Ready' + (status.localModel ? ' · ' + status.localModel : '') : 'Not set up';
     if (!s.ready && plan) {
       const rec = plan.rec, hw = plan.hw;
       const pc = hw.ramGb + ' GB memory' + (hw.gpu ? ', ' + hw.gpu.name + ' ' + hw.gpu.vramGb + ' GB' : ', no supported graphics card (it will run on the CPU)');
@@ -51,7 +58,7 @@
           + (busy ? '' : '<button type="button" class="primary" data-ai="setup" data-tag="' + esc(rec.model.tag) + '">Download and use ' + esc(rec.model.label) + '</button>');
       } else body = '<p>This PC: ' + esc(pc) + '.</p><p class="muted">' + esc((rec && rec.why) || 'A local model is not a good fit here.') + '</p>';
     } else if (s.ready && !on) body = '<small class="muted">Works offline. Weaker with screenshots, so pointing may be less exact.</small>';
-    return row('local', 'A model on this PC', 'Qwen, running locally through Ollama. Free and private.', state, s.ready, on, body + progressHtml());
+    return row('local', NAMES.local, 'Qwen, running locally through Ollama. Free and private.', state, s.ready, on, body + progressHtml());
   }
   function row(id, title, blurb, state, ready, on, body) {
     const dot = ready ? 'ok' : 'off';
@@ -61,8 +68,9 @@
 
   function render() {
     if (!status) return;
-    const first = !status.choice;
-    const names = { 'claude-code': 'Claude Code', gemini: 'Gemini', local: 'the local model' };
+    // Inside FacultyMind an answering AI is not a first run, even with nothing picked yet.
+    const first = !status.choice && (!embedded || status.none);
+    const names = NAMES;
     let now;
     if (status.none) now = 'No AI is ready yet.';
     else now = 'Answering now: <strong>' + esc(names[status.active]) + '</strong>' + (status.fellBack ? ' <span class="muted">(your choice, ' + esc(names[status.choice]) + ', is unavailable right now; DASH goes back to it when it is)</span>' : '');
@@ -70,10 +78,21 @@
       ? '<h3>What do you have?</h3><p class="muted">DASH needs an AI to answer. Pick what you have; DASH checked this PC and shows what fits. Your pick is kept until it runs out, then DASH moves to the next one that is ready and tells you.</p>'
       : '<h3>Which AI answers</h3><p class="muted">Your pick is kept until it runs out or is unavailable, then DASH uses the next ready one and goes back by itself.</p>';
     const html = head + '<p class="ai-now">' + now + '</p>' + claudeRow() + geminiRow() + localRow() + (note ? '<p class="ai-err">' + esc(note) + '</p>' : '');
-    for (const m of mounts) { const el = document.querySelector(m); if (el) el.innerHTML = html; }
+    const settings = document.querySelector('#ai-settings');
+    if (settings) { settings.innerHTML = html; settings.hidden = false; }
     const banner = document.querySelector('#ai-banner');
-    if (banner) banner.hidden = !(first || status.none);
-    const settings = document.querySelector('#ai-settings'); if (settings) settings.hidden = false;
+    if (!banner) return;
+    let mode = expanded ? 'full' : pickerMode(status);
+    // Inside FacultyMind the host checks the AI a few seconds after it starts: until then
+    // nothing reads as ready. Check again before saying "no AI" so the line never flashes.
+    if (mode === 'line' && Date.now() - loadedAt < 6000) {
+      mode = 'hidden';
+      if (!recheck) recheck = setTimeout(() => refresh(), 6000 - (Date.now() - loadedAt) + 100);
+    }
+    if (mode === 'full') banner.innerHTML = html;
+    else if (mode === 'line') banner.innerHTML = '<p class="ai-now">No AI is answering DASH yet. <button type="button" data-ai="expand" class="link">Choose one</button></p>';
+    else banner.innerHTML = '';
+    banner.hidden = mode === 'hidden';
   }
 
   async function refresh(withPlan) {
@@ -90,7 +109,8 @@
     const act = b.dataset.ai;
     note = '';
     try {
-      if (act === 'choose') { await api.aiChoose(b.dataset.src); await refresh(); }
+      if (act === 'expand') { expanded = true; render(); }
+      else if (act === 'choose') { await api.aiChoose(b.dataset.src); await refresh(); }
       else if (act === 'studio') api.openExternal(plan ? plan.aiStudioUrl : 'https://aistudio.google.com/apikey');
       else if (act === 'limit') { const v = Number(document.querySelector('[data-ai-limit]').value); await api.aiGeminiLimit(v); await refresh(); }
       else if (act === 'savekey') {
