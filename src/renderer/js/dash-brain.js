@@ -63,6 +63,7 @@
 
   function toIdle() {
     clearTimers();
+    clearTimeout(chatTimer);
     clearTimeout(watchdog);
     count = 0;
     replyBranch = null;
@@ -73,6 +74,17 @@
     setStatus('', null);
   }
 
+  // DASH-UI7: a send starts as busy('chat') and the rule peek relights the real branch a few ms later;
+  // Chat & Voice is lit only if no other branch arrives within CHAT_DEFER_MS (it flickered on every send).
+  const CHAT_DEFER_MS = 250;
+  let chatTimer = null;
+  function light(nb) {
+    clearTimeout(chatTimer);
+    chatTimer = null;
+    mark('db-on', nb);
+    litAt = Date.now();
+  }
+
   function busy(b, label) {
     const nb = norm(b);
     clearTimers();
@@ -80,9 +92,16 @@
     mark('db-flash-on', null);
     count += 1;
     if (nb !== branch || !view.classList.contains('db-busy')) {
+      const fresh = !view.classList.contains('db-busy');
       branch = nb;
-      mark('db-on', nb);
-      litAt = Date.now();
+      if (nb === 'chat' && fresh) {
+        clearTimeout(chatTimer);
+        mark('db-on', null);
+        litAt = Date.now();
+        chatTimer = setTimeout(() => { chatTimer = null; if (branch === 'chat' && view.classList.contains('db-busy')) light('chat'); }, CHAT_DEFER_MS);
+      } else {
+        light(nb);
+      }
     }
     view.classList.add('db-busy');
     setStatus(label || 'Thinking…', nb);
@@ -97,11 +116,13 @@
     if (count > 0) return;
     const flashBranch = replyBranch || branch;
     replyBranch = null;
+    if (flashBranch !== 'chat') { clearTimeout(chatTimer); chatTimer = null; }   // a fast non-chat reply never lights Chat
     const wait = Math.max(0, MIN_LIT_MS - (Date.now() - litAt));
     clearTimers();
     endTimer = setTimeout(() => {
       endTimer = null;
       clearTimeout(watchdog);
+      clearTimeout(chatTimer);
       view.classList.remove('db-busy');
       mark('db-on', null);
       setStatus('', null);
