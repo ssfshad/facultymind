@@ -9,7 +9,7 @@
 //
 // Adapted from OpenWhispr's dictionary echo filter, src/utils/dictionaryEchoFilter.js
 // (github.com/OpenWhispr/openwhispr, MIT License, Copyright (c) 2024 OpenWhispr
-// Team; see THIRD-PARTY.md): normalize, promptTerms and matchesDictionaryPrompt,
+// Team; see THIRD_PARTY_NOTICES): normalize, promptTerms and matchesDictionaryPrompt,
 // as CommonJS, without the parts for other speech providers.
 
 const normalize = (s) => String(s || '')

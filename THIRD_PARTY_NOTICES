@@ -51,4 +51,6 @@ It is used unmodified.
   - onnxruntime / onnxruntime-node (MIT)
   - sherpa-onnx / sherpa-onnx-node (Apache-2.0)
   - sql.js (MIT)
+  - OpenWhispr dictionary echo filter (MIT, Copyright (c) 2024 OpenWhispr Team) -
+    adapted in src/dash2/companion/src/reflex/prompt-echo.js
   - Every npm package under node_modules keeps the licence in its own folder.
