@@ -1044,7 +1044,8 @@
     // It hangs in the air and breathes, even asleep. This only moves the finished
     // canvas (no redraw), so a sleeping DASH costs a position change, not a paint.
     function updateHover(dt, t) {
-      const H = CH.states[state].hover, still = reduced || !!travel || frozen || !!drag || threadStill(t), e = 1 - Math.exp(-CH.hoverEase * dt);
+      // Asleep (DASH-W7, idle CPU): the hover eases to rest, then the loop stops (see tick).
+      const H = CH.states[state].hover, still = reduced || asleep || !!travel || frozen || !!drag || threadStill(t), e = 1 - Math.exp(-CH.hoverEase * dt);
       hoverAmp = mix(hoverAmp, still ? 0 : H[0] * posScale, e); hoverBreath = mix(hoverBreath, still ? 0 : H[2], e); hoverRate = mix(hoverRate, H[1], e);
       hoverPhase = (hoverPhase + dt * hoverRate) % (TAU * 2);
       hoverY = (Math.sin(hoverPhase) + .18 * Math.sin(hoverPhase * .5 + 1)) * hoverAmp;
@@ -1126,7 +1127,13 @@
         const dt = Math.min(IN.frame.maxDt, Math.max(0, (ms - lastTick) / 1000)), t = ms / 1000;
         lastTick = ms; nextDue = Math.max(nextDue + interval, ms);
         try {
-          if (quiet) { updateHover(dt, t); waitQuietly(); return; }
+          if (quiet) {
+            updateHover(dt, t);
+            // Asleep and the hover has settled: one static frame, then nothing runs at all
+            // (no timer, no frame callback) until requestDraw/wake starts the loop again.
+            if (asleep && hoverAmp < CH.hoverStep * .5 && hoverBreath < .001) { hoverAmp = 0; hoverBreath = 0; hoverY = 0; writeHover(1); return; }
+            waitQuietly(); return;
+          }
           step(dt, t);
           if (state === 'sleeping' && t - stateStart >= SPEC.sleepStop && !gesture && !shapeMoving()) {
             // Asleep: commit the resting pose and paint it once. From here only the hover runs.
@@ -1304,7 +1311,7 @@
         // Checks only: the points this frame would draw.
         debugPoints() { return bodyPoints(effectivePose(nowMs() / 1000)).map((q) => ({ x: q.x, y: q.y })); },
         stats() {
-          return { state, asleep, sleeping: state === 'sleeping', reduced, frozen, held, backdrop, renderScheduled: !!raf, bodyDraws: counters.body, threadDraws: counters.thread, frames: counters.frames, drawCalls: counters.calls, errors: counters.errors, gesture: gesture ? gesture.name : null, travelling: !!travel, tracing: !!travel && travel.kind === 'trace', mark: mark ? { phase: mark.phase, u: mark.u } : null, pose: effectivePose(nowMs() / 1000), shape: { flat: shape.flat.x, face: shape.face.x, loose: shape.loose.x, slack: shape.slack.x, mirror: shape.mirror.x, spin }, phase: thread ? thread.phase : null, kind: thread ? thread.kind : null };
+          return { state, asleep, sleeping: state === 'sleeping', reduced, frozen, held, backdrop, renderScheduled: !!raf, loopRunning: !!(raf || quietTimer), bodyDraws: counters.body, threadDraws: counters.thread, frames: counters.frames, drawCalls: counters.calls, errors: counters.errors, gesture: gesture ? gesture.name : null, travelling: !!travel, tracing: !!travel && travel.kind === 'trace', mark: mark ? { phase: mark.phase, u: mark.u } : null, pose: effectivePose(nowMs() / 1000), shape: { flat: shape.flat.x, face: shape.face.x, loose: shape.loose.x, slack: shape.slack.x, mirror: shape.mirror.x, spin }, phase: thread ? thread.phase : null, kind: thread ? thread.kind : null };
         },
         destroy() {
           if (raf) cancelAnimationFrame(raf); raf = 0; paused = true;
