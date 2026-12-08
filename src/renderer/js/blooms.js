@@ -9,6 +9,9 @@
 
 const BloomsModule = (() => {
 
+  // Messages use the app's toast (diu-portal.js), never a blocking alert box.
+  const toast = (msg, type = '', ms = 4000) => (typeof diuToast === 'function' ? diuToast(msg, type, ms) : console.warn(msg));
+
   // ── Shared elements ──────────────────────────────────────────────────────
   const uploadArea = document.getElementById('blooms-upload-area');
   const fileInput  = document.getElementById('blooms-file-input');
@@ -289,7 +292,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     const supported = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/bmp', 'image/tiff'];
 
     if (!supported.includes(mimeType)) {
-      alert('Please upload a PDF, DOCX, or image file (PNG, JPG, WEBP, BMP).');
+      toast('Please upload a PDF, DOCX, or image file (PNG, JPG, WEBP, BMP).');
       return;
     }
 
@@ -311,7 +314,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         if (textarea && /^Extracting text from document/.test(textarea.value)) textarea.value = '';
       } catch (e) {
         if (textarea) textarea.value = '';
-        alert('Failed to process document: ' + e.message);
+        toast('Failed to process document: ' + e.message, 'error', 6000);
       }
       return;
     }
@@ -330,7 +333,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         window.api.notify.send('📄 Lesson Plan Ready', "Bloom's analysis complete — your lesson plan is ready", true);
       }
     } catch (e) {
-      alert('Error generating lesson plan: ' + e.message);
+      toast('Error generating lesson plan: ' + e.message, 'error', 6000);
       uploadArea.classList.remove('hidden');
     } finally {
       // Reset loading text back to default in case OCR updated it
@@ -385,7 +388,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     };
 
     if (!text && !buffer) {
-      alert('Please paste CLO text or upload a document first.');
+      toast('Please paste CLO text or upload a document first.');
       return;
     }
 
@@ -433,7 +436,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       }
     } catch (e) {
       setProgress(`❌ ${e.message}`, '');
-      alert('CLO analysis failed: ' + e.message);
+      toast('CLO analysis failed: ' + e.message, 'error', 6000);
     } finally {
       if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.textContent = '🔍 Analyze CLOs'; }
     }
@@ -707,7 +710,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           copyBtn.textContent = '✓ Copied!';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
-          alert('Could not copy to clipboard: ' + e.message);
+          toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
         }
       });
     }
@@ -725,7 +728,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           showExportNotice(container, res.path);
           setTimeout(() => { pdfBtn.textContent = orig; pdfBtn.disabled = false; }, 2000);
         } catch (e) {
-          alert('PDF export failed: ' + e.message);
+          toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
           pdfBtn.textContent = '📄 Export as PDF';
         }
@@ -821,7 +824,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       const delBtn  = e.target.closest && e.target.closest('.saved-analysis-delete');
       if (openBtn) {
         const res = await window.api.blooms.getAnalysis(Number(openBtn.dataset.id));
-        if (!res || !res.ok) { alert('Could not open the analysis: ' + ((res && res.error) || 'unknown error')); return; }
+        if (!res || !res.ok) { toast('Could not open the analysis: ' + ((res && res.error) || 'unknown error'), 'error', 6000); return; }
         const courseInput = document.getElementById('blooms-clo-course');
         if (courseInput) courseInput.value = res.data.course_code;
         const resultDiv = document.getElementById('blooms-clo-result');
@@ -832,7 +835,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         const id = Number(delBtn.dataset.id);
         if (!confirm('Delete this saved analysis? Exported PDFs are not affected.')) return;
         const res = await window.api.blooms.deleteAnalysis(id);
-        if (!res || !res.ok) { alert('Could not delete the analysis.'); return; }
+        if (!res || !res.ok) { toast('Could not delete the analysis.', 'error', 6000); return; }
         if (id === cloCurrentAnalysisId) cloCurrentAnalysisId = null;
         loadSavedAnalyses();
       }
@@ -987,7 +990,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         btn.style.color = 'var(--success)';
         btn.style.borderColor = 'var(--success)';
       } catch (err) {
-        alert('Failed to save to ShadSync: ' + err.message);
+        toast('Failed to save to ShadSync: ' + err.message, 'error', 6000);
         btn.textContent = 'Error';
       }
     });
@@ -1029,7 +1032,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     const cosText   = (document.getElementById('syllabus-cos-input') || {}).value || '';
     const weeksText = (document.getElementById('syllabus-weeks-input') || {}).value || '';
     if (cosText.trim().length < 20 || weeksText.trim().length < 20) {
-      alert('Please paste both Course Outcome text and Weekly topic text (at least 20 characters each).');
+      toast('Please paste both Course Outcome text and Weekly topic text (at least 20 characters each).');
       return;
     }
     const progressEl = document.getElementById('syllabus-progress');
@@ -1044,14 +1047,14 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (progressEl) progressEl.classList.add('hidden');
     } catch (e) {
       if (progressEl) progressEl.innerHTML = `❌ ${escapeHtml(e.message)}`;
-      alert('Manual analysis failed: ' + e.message);
+      toast('Manual analysis failed: ' + e.message, 'error', 6000);
     }
   }
 
   async function runSyllabusAnalysis(file) {
     const mimeType = getMimeType(file);
     if (!['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(mimeType)) {
-      alert('Please upload a PDF or DOCX course profile document.');
+      toast('Please upload a PDF or DOCX course profile document.');
       return;
     }
 
@@ -1071,7 +1074,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (progressEl) progressEl.classList.add('hidden');
     } catch (e) {
       if (progressEl) { progressEl.innerHTML = `❌ ${escapeHtml(e.message)}`; }
-      alert('Syllabus analysis failed: ' + e.message);
+      toast('Syllabus analysis failed: ' + e.message, 'error', 6000);
     } finally {
       if (dropZone) dropZone.style.opacity = '1';
     }
@@ -1241,7 +1244,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           copyBtn.textContent = '✓ Copied!';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
-          alert('Could not copy to clipboard: ' + e.message);
+          toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
         }
       });
     }
@@ -1258,7 +1261,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           pdfBtn.textContent = '✓ Saved to Desktop';
           setTimeout(() => { pdfBtn.textContent = orig; pdfBtn.disabled = false; }, 2000);
         } catch (e) {
-          alert('PDF export failed: ' + e.message);
+          toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
           pdfBtn.textContent = '📄 Export as PDF';
         }
@@ -1485,7 +1488,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     const files = (kbFileInput && kbFileInput._pendingFiles) || (kbFileInput && kbFileInput.files ? Array.from(kbFileInput.files) : []);
     if (!files || files.length === 0) {
-      alert('Please select at least one image file first.');
+      toast('Please select at least one image file first.');
       return;
     }
 
@@ -1547,7 +1550,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     } catch (err) {
       if (progressEl) progressEl.textContent = 'Error: ' + err.message;
-      alert('Import failed: ' + err.message);
+      toast('Import failed: ' + err.message, 'error', 6000);
     } finally {
       if (importBtn) { importBtn.disabled = false; importBtn.textContent = '🔍 Parse & Import'; }
     }
@@ -1623,7 +1626,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     } catch (err) {
       if (progressEl) progressEl.textContent = 'Error: ' + err.message;
-      alert('Folder scan failed: ' + err.message);
+      toast('Folder scan failed: ' + err.message, 'error', 6000);
     } finally {
       if (scanBtn)  { scanBtn.disabled  = false; scanBtn.textContent  = '📁 Scan Folder'; }
       if (importBtn){ importBtn.disabled = false; }
@@ -1691,7 +1694,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         window.api.notify.send('✅ All Verified', `${res.count} records marked as verified`, true);
       }
     } catch (e) {
-      alert('Verify all failed: ' + e.message);
+      toast('Verify all failed: ' + e.message, 'error', 6000);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '✓ Verify All'; }
     }
@@ -1709,7 +1712,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       await loadKbStats();
       await loadKbRecords();
     } catch (e) {
-      alert('Delete all failed: ' + e.message);
+      toast('Delete all failed: ' + e.message, 'error', 6000);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = '🗑 Clear All'; }
     }
@@ -1722,7 +1725,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     const accepted = kbPendingRecords.filter(r => r._accepted !== false);
     if (accepted.length === 0) {
-      alert('No records accepted. Check at least one record to save.');
+      toast('No records accepted. Check at least one record to save.');
       return;
     }
 
@@ -1763,7 +1766,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       }
 
     } catch (err) {
-      alert('Save failed: ' + err.message);
+      toast('Save failed: ' + err.message, 'error', 6000);
     } finally {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Save Accepted to Knowledge Base'; }
     }
@@ -1869,7 +1872,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           await loadKbStats();
           await loadKbRecords(filterSel ? filterSel.value || undefined : undefined);
         } catch (err) {
-          alert('Failed to update record: ' + err.message);
+          toast('Failed to update record: ' + err.message, 'error', 6000);
         }
       });
     });
@@ -1885,7 +1888,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           await loadKbStats();
           await loadKbRecords(filterSel ? filterSel.value || undefined : undefined);
         } catch (err) {
-          alert('Failed to delete record: ' + err.message);
+          toast('Failed to delete record: ' + err.message, 'error', 6000);
         }
       });
     });

@@ -6,6 +6,9 @@
 
 const ShadSyncModule = (() => {
 
+  // Messages use the app's toast (diu-portal.js), never a blocking alert box.
+  const toast = (msg, type = '', ms = 4000) => (typeof diuToast === 'function' ? diuToast(msg, type, ms) : console.warn(msg));
+
   const viewContent = document.getElementById('shadsync-content');
   const viewLoading = document.getElementById('shadsync-loading');
   const courseSel   = document.getElementById('shadsync-course-sel');
@@ -37,7 +40,7 @@ const ShadSyncModule = (() => {
         modal.classList.remove('hidden');
         renderDataForm();
       } catch (err) {
-        alert("Bug detected when clicking Manage Data: " + err.message);
+        toast("Bug detected when clicking Manage Data: " + err.message, 'error', 6000);
       }
     });
     document.getElementById('btn-ss-cancel')?.addEventListener('click', () => {
@@ -273,7 +276,7 @@ const ShadSyncModule = (() => {
     `;
     container.innerHTML = html;
     } catch (e) {
-      alert("Error generating form: " + e.message);
+      toast("Error generating form: " + e.message, 'error', 6000);
     }
   }
 
@@ -296,9 +299,9 @@ const ShadSyncModule = (() => {
     const btn = document.getElementById('btn-ss-save');
     const missing = (REQUIRED[type] || []).filter(([id]) => !String(document.getElementById(id)?.value ?? '').trim()).map(([, label]) => label);
     if (type !== 'po' && !document.getElementById('ss-cid')?.value) missing.unshift('Course');
-    if (missing.length) { alert('Please fill in: ' + missing.join(', ') + '.'); return; }
+    if (missing.length) { toast('Please fill in: ' + missing.join(', ') + '.'); return; }
     if (type === 'attendance' && !/^\d{4}-\d{2}-\d{2}$/.test(document.getElementById('ss-a-dt').value.trim())) {
-      alert('Write the date as YYYY-MM-DD, for example 2026-12-13.'); return;
+      toast('Write the date as YYYY-MM-DD, for example 2026-12-13.'); return;
     }
     btn.textContent = 'Saving...';
     btn.disabled = true;
@@ -351,13 +354,13 @@ const ShadSyncModule = (() => {
         });
       }
 
-      if(!res.ok) alert('Could not save: ' + res.error);
+      if(!res.ok) toast('Could not save: ' + res.error, 'error', 6000);
       else {
          document.getElementById('modal-shadsync-data').classList.add('hidden');
          if(courseSel.value) loadAttainment(courseSel.value);
       }
     } catch(e) {
-      alert('Error: ' + e.message);
+      toast('Error: ' + e.message, 'error', 6000);
     }
     
     btn.textContent = 'Save Record';
@@ -407,8 +410,8 @@ const ShadSyncModule = (() => {
     btn.textContent = 'Export BAETE Report';
     btn.disabled = false;
     
-    if(res.ok) alert('✅ Exported successfully to: ' + res.path);
-    else alert('Error exporting PDF: ' + res.error);
+    if(res.ok) toast('BAETE report saved to: ' + res.path, 'success', 8000);
+    else toast('Error exporting PDF: ' + res.error, 'error', 6000);
   }
 
   // ── Marks sheet import ──────────────────────────────────────────

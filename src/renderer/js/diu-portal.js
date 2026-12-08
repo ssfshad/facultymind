@@ -24,13 +24,15 @@ function gradeClass(g) {
 }
 
 // ── Toast ─────────────────────────────────────────────────────────────
-function diuToast(msg, type = '') {
+// The app's one toast (also used by ShadSync and Bloom's instead of alert()).
+// ms: how long it stays; a message with a file path needs longer to read.
+function diuToast(msg, type = '', ms = 2800) {
   let t = document.getElementById('diu-toast');
   if (!t) { t = document.createElement('div'); t.id = 'diu-toast'; document.body.appendChild(t); }
   t.textContent = msg;
   t.className = 'show ' + type;
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => { t.className = ''; }, 2800);
+  t._timer = setTimeout(() => { t.className = ''; }, ms);
 }
 
 // ── Init ──────────────────────────────────────────────────────────────
