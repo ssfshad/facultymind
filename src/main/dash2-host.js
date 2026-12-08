@@ -29,6 +29,7 @@ let started = false, stopped = false;
 let app = null, dash2View = null, log = (m) => console.log(m);
 let companion = null, folders = null, api = null, store = null, ai = null, aiSource = null;
 let dataRoot = '';
+let localModelRef = null;   // DASH-W6: stops at quit the `ollama serve` this app started (by its PID only)
 const timers = [];
 // Step 5 seam: FacultyMind's command router for DASH's voice/typed asks (see setAppRouter).
 let appRouter = null;
@@ -111,6 +112,7 @@ function createAiSources(opts = {}) {
   const { createLLM, createLocalLLM, setSourceTracker, setLocalModels } = dash('companion/src/llm');
   const aiSourceMod = dash('companion/src/ai-source');
   const localModel = opts.localModel || dash('companion/src/local-model');
+  localModelRef = localModel;
   const offline = dash('companion/src/offline-fallback');
   const appModel = opts.appLocalModel || appLocalModel;
   aiSource = aiSourceMod.create({ file: path.join(dataRoot, 'companion', 'ai-source.json'), onChange: () => { try { send('home:ai', aiSource.status()); } catch (_) { /* ok */ } } });
@@ -522,12 +524,19 @@ async function start(opts) {
   return companion;
 }
 
+/** DASH-W6 (Shad, 2026-12-08): an `ollama serve` FacultyMind/DASH spawned is stopped by that PID
+ * (taskkill /PID /T, 5 s timeout, inside the 30 s quit cap); one already running is left alone. */
+function stopLocalModel() {
+  try { const pid = localModelRef && localModelRef.stopStarted ? localModelRef.stopStarted() : null; if (pid) log('[dash2] stopped the local model server it started (pid ' + pid + ')'); } catch (e) { log('[dash2] local model stop: ' + e.message); }
+}
+
 /** Run once from main.js's before-quit: DASH's windows, helpers and its database flush. */
 function shutdown() {
   if (stopped || !started) return;
   stopped = true;
   for (const t of timers) { clearTimeout(t); clearInterval(t); }
   try { if (dash2View) dash2View.setReady(false); } catch (_) { /* window gone */ }
+  stopLocalModel();
   try { if (companion && companion.shutdown) companion.shutdown(); } catch (e) { log('[dash2] shutdown: ' + e.message); }
   try { if (global.__dashVoice && global.__dashVoice.close) global.__dashVoice.close(); } catch (_) { /* already closed */ }
   try { if (api && api.flushPersist) api.flushPersist(); } catch (e) { log('[dash2] flush: ' + e.message); }
@@ -565,5 +574,5 @@ module.exports = { start, shutdown, setAppRouter, say, speak, DASH_DIR, isStarte
   // tests only: the electron that src/dash2 files see; the router main.js installed
   _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter,
     // DASH-W6: the AI sources with fakes for DASH's store, Claude and Ollama; FacultyMind's model getter
-    appLocalModel,
+    appLocalModel, stopLocalModel,
     aiSources: ({ dataRoot: d, store: st, ai: a, ...opts }) => { dataRoot = d; store = st; ai = a; return createAiSources({ noTimers: true, ...opts }); } } };

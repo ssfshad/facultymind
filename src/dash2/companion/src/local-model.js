@@ -80,13 +80,35 @@ async function state() {
   const tags = await getJson(HOST + '/api/tags');
   return { running: !!tags, installed: !!ollamaExe() || !!tags, models: tags && Array.isArray(tags.models) ? tags.models.map((m) => m.name) : [] };
 }
+// DASH-W6 (Shad, 2026-12-08): an `ollama serve` this app started is stopped when it quits, by
+// that PID only (never by image name). An Ollama that was already running is left alone.
+const deps = { spawn, kill: killTree };
+let startedPid = null;
+function killTree(pid) {
+  if (process.platform === 'win32') {
+    // /T takes the model runners that serve started with it; /PID names only this one process tree.
+    require('child_process').spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000, stdio: 'ignore' });
+  } else { try { process.kill(pid); } catch (_) { /* already gone */ } }
+}
 async function start() {
   if ((await state()).running) return true;
   const exe = ollamaExe();
   if (!exe) return false;
-  try { spawn(exe, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (_) { return false; }
+  try {
+    const child = deps.spawn(exe, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true });
+    if (child && child.pid) startedPid = child.pid;
+    if (child && child.unref) child.unref();
+  } catch (_) { return false; }
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if ((await state()).running) return true; }
   return false;
+}
+// Run once at quit. Returns the PID that was stopped, or null when this app started none.
+function stopStarted() {
+  const pid = startedPid;
+  startedPid = null;
+  if (!pid) return null;
+  try { deps.kill(pid); } catch (_) { /* already gone */ }
+  return pid;
 }
 // Download the installer with progress, then run it quietly. onProgress({stage, done, total}).
 async function install(dir, onProgress = () => {}, signal) {
@@ -133,4 +155,5 @@ async function warm(tag, keepAlive = '30m') {
   try { await fetch(HOST + '/api/generate', { method: 'POST', body: JSON.stringify({ model: tag, keep_alive: keepAlive }), headers: { 'content-type': 'application/json' } }); return true; } catch (_) { return false; }
 }
 
-module.exports = { MODELS, HOST, OLLAMA_SETUP_GB, detectHardware, recommend, state, start, install, pull, warm, ollamaExe, BASE_URL: HOST + '/v1' };
+module.exports = { MODELS, HOST, OLLAMA_SETUP_GB, detectHardware, recommend, state, start, stopStarted, install, pull, warm, ollamaExe, BASE_URL: HOST + '/v1',
+  _test: { deps, startedPid: () => startedPid } };

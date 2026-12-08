@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const llmMod = require('../companion/src/llm');
 const S = require('../companion/src/ai-source');
 
-// Local is the answer source; a screenshot should go to Gemini, text should stay local.
+// Local (a vision model) is the answer source; a screenshot should go to Gemini, text should stay local.
 // Local and Gemini are faked at the network edge: fetch (Ollama) and the Google SDK are not called
 // for real, so this checks only the routing and the count.
 test('an ask with a screenshot is counted as a Gemini call; a text ask is not', async () => {
@@ -15,7 +15,7 @@ test('an ask with a screenshot is counted as a Gemini call; a text ask is not', 
   let ollamaCalls = 0;
   global.fetch = async () => { ollamaCalls++; const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(JSON.stringify({ message: { content: 'local text' } }) + '\n')); c.close(); } }); return { ok: true, body, text: async () => '' }; };
   try {
-    const llm = llmMod.createLLM({ provider: 'gemini', apiKeys: { gemini: 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK' }, models: { gemini: { fast: 'gemini-x', smart: 'gemini-x' } }, localModel: 'm' });
+    const llm = llmMod.createLLM({ provider: 'gemini', apiKeys: { gemini: 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK' }, models: { gemini: { fast: 'gemini-x', smart: 'gemini-x' } }, localModel: 'qwen3-vl:2b-instruct' });
     assert.equal(llm.provider, 'local');
     const text = await llm.complete({ system: 's', turns: [{ role: 'user', text: 'hi' }], maxTokens: 50 });
     assert.equal(text, 'local text');
@@ -38,7 +38,7 @@ test('with Gemini out of asks, a screenshot ask stays local and is not counted',
   const realFetch = global.fetch;
   global.fetch = async () => ({ ok: true, body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(JSON.stringify({ message: { content: 'slow local' } }) + '\n')); c.close(); } }), text: async () => '' });
   try {
-    const llm = llmMod.createLLM({ provider: 'gemini', apiKeys: { gemini: 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK' }, models: { gemini: { fast: 'g', smart: 'g' } }, localModel: 'm' });
+    const llm = llmMod.createLLM({ provider: 'gemini', apiKeys: { gemini: 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK' }, models: { gemini: { fast: 'g', smart: 'g' } }, localModel: 'qwen3-vl:2b-instruct' });
     const out = await llm.complete({ system: 's', turns: [{ role: 'user', text: 'x' }], imageDataUrl: 'data:image/png;base64,AAAA', maxTokens: 50 });
     assert.equal(out, 'slow local');
     assert.equal(tracker.geminiUsed(), 1);

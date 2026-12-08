@@ -225,3 +225,51 @@ describe('DASH-W6: the vision download is offered once', () => {
     assert.equal(installs.n, 1);
   });
 });
+
+describe('DASH-W6: an Ollama this app started stops at quit, by its PID only', () => {
+  const lm = realLocalModel;
+  let env, deps;
+  beforeEach(() => { env = process.env.LOCALAPPDATA; deps = { ...lm._test.deps }; });
+  afterEach(() => { process.env.LOCALAPPDATA = env; Object.assign(lm._test.deps, deps); lm.stopStarted(); });
+  // A fake ollama.exe on disk, and Ollama answering /api/tags once "serve" has been spawned.
+  function fakeInstall(upFromStart) {
+    const dir = path.join(tmp, 'Programs', 'Ollama');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ollama.exe'), '');
+    process.env.LOCALAPPDATA = tmp;
+    let up = upFromStart;
+    global.fetch = async () => (up ? { ok: true, json: async () => ({ models: [] }) } : { ok: false, json: async () => ({}) });
+    const spawned = [], killed = [];
+    lm._test.deps.spawn = (exe, args) => { spawned.push(args.join(' ')); up = true; return { pid: 4242, unref() {} }; };
+    lm._test.deps.kill = (pid) => killed.push(pid);
+    return { spawned, killed };
+  }
+
+  test('started by DASH: shutdown kills exactly that PID, once', async () => {
+    const f = fakeInstall(false);
+    assert.equal(await lm.start(), true);
+    assert.deepEqual(f.spawned, ['serve']);
+    host._test.aiSources({ dataRoot: tmp, store: { getSettings: () => ({}) }, ai: fakeClaude(), localModel: lm });
+    host._test.stopLocalModel();
+    host._test.stopLocalModel();
+    assert.deepEqual(f.killed, [4242]);
+  });
+
+  test('already running before: nothing is spawned and nothing is killed', async () => {
+    const f = fakeInstall(true);
+    assert.equal(await lm.start(), true);
+    host._test.aiSources({ dataRoot: tmp, store: { getSettings: () => ({}) }, ai: fakeClaude(), localModel: lm });
+    host._test.stopLocalModel();
+    assert.deepEqual(f.spawned, []);
+    assert.deepEqual(f.killed, []);
+  });
+
+  test('the stop is by PID (taskkill /PID), never by image name, and runs in shutdown()', () => {
+    const src = fs.readFileSync(path.join(SRC, 'local-model.js'), 'utf8');
+    assert.match(src, /'taskkill', \['\/PID', String\(pid\)/);
+    assert.doesNotMatch(src, /\/IM\b|taskkill[^\n]*ollama\.exe/i);
+    const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'dash2-host.js'), 'utf8');
+    const body = hostSrc.slice(hostSrc.indexOf('function shutdown()'), hostSrc.indexOf('function setAppRouter'));
+    assert.match(body, /stopLocalModel\(\)/);
+  });
+});
