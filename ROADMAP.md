@@ -6,7 +6,15 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-**2026-12-08 ~01:00: PAUSED by Shad ("pause all"). Resume here.** Briefs: .claude/briefs/STATE-2026-12-07-night.md (goal, owners, decisions).
+**2026-12-08 (day): PAUSED by Shad ("pause everything"). Resume here.**
+- [x] W6 offline fallback (4944f3d, 43628eb, 537ac15): Claude first → FacultyMind's qwen; screenshots only to a vision model; ask once (native "DASH" dialog) for qwen3-vl:4b, "no" remembered; Ollama on demand, stopped at quit if DASH started it; signed installer only; 1 Claude spare on 8 GB.
+- [x] Opus QA done; fixes by W8 (132f629 packaging + build check, 87dbe67 DevTools, 9f1c0ae + 61c7b9b permissions, 8c81568 cloud-call scan, 1452d45 nits) and W7 (b0ebfa2 toasts, ab2e72e "Claude (my login)", 8594326 + 811acf3 knot idle CPU 4.2% → ~1.8% of a core).
+- [x] Shad (Dec 8): native DASH dialog; stop Ollama on quit; don't hide FacultyMind from screenshots; keep shortcuts; keep Parakeet auto-download; OpenWhispr credit OK (029b031).
+- [ ] **Uncommitted W7 WIP**: DASH describes itself as FacultyMind's assistant (companion/index.js APP_GUIDE + 4 prompt files + guard test in dash2-naming.test.js, 1 hit left → npm test 1 fail). Finish, test, commit.
+- [ ] Then: Shad's real-mic test (list below), then STATUS.md/BUGLOG update.
+- [ ] Shad later: DASH's own Claude calls (src/dash2/src/ai.js) skip pii-guard; demo laptop: download Parakeet/Kokoro beforehand.
+
+**2026-12-08 ~01:00: PAUSED by Shad ("pause all").** Briefs: .claude/briefs/STATE-2026-12-07-night.md (goal, owners, decisions).
 DASH is now part of FacultyMind (one app, one tray, one name; licence Shad only). Commits 49b53f1..44f85d6, npm test 698 / 0 fail / 10 todo.
 - [x] Shared Claude pool (49b53f1); DASH source under src/dash2, pruned, deps, packaging (4cad04c); host + single instance + run-once quit, 30 s cap (d54804a); one tray, no "DASH 2.0" text (5dcdd7a); sub-tabs Dashboard/My DASH/Saved/Map/Folders/DASH Settings (21f40eb); icon fixed (ed29293).
 - [x] Voice/overlay runs FacultyMind (551736a, 6cda736, 44f2c34, 60e8782, 459f192): 61-utterance table, STT spellings (ShadSync/Bloom's/BAETE/ICE301/CLO2), lock respected.
