@@ -278,7 +278,8 @@ const LOCAL_MODEL_DEFAULT = 'qwen3-vl:4b-instruct';
 const offline = require('./offline-fallback');
 let localModels = null;   // () => { text, vision }
 let onNoVision = null;    // () => the line to show (and the ask-once offer)
-function setLocalModels(fn, noVision) { localModels = typeof fn === 'function' ? fn : null; onNoVision = typeof noVision === 'function' ? noVision : null; }
+let ensureLocal = null;   // () => Promise: start Ollama now, only because an ask needs it (B5)
+function setLocalModels(fn, noVision, ensure) { localModels = typeof fn === 'function' ? fn : null; onNoVision = typeof noVision === 'function' ? noVision : null; ensureLocal = typeof ensure === 'function' ? ensure : null; }
 function currentLocalModels(settings) {
   let m = {}; try { m = (localModels && localModels()) || {}; } catch (_) { m = {}; }
   const text = settings.localModel || m.text || LOCAL_MODEL_DEFAULT;
@@ -332,7 +333,8 @@ async function streamOllama({ model, system, turns, imageDataUrl, maxTokens, onT
 function createLocalLLM(settings) {
   const models = () => currentLocalModels(settings);
   const model = models().text;
-  const run = (args) => {
+  const run = async (args) => {
+    if (ensureLocal) { try { await ensureLocal(); } catch (_) { /* the ask reports Ollama's own error */ } }
     const m = models();
     if (args.imageDataUrl) {
       if (!m.vision) throw noVisionError();

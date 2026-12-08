@@ -42,6 +42,9 @@ const IS_WIN = process.platform === 'win32';
 // each spare is a ~250 MB process on an 8 GB laptop that also holds the local
 // model: two at most, and they go after a minute idle.
 const DEFAULT_MAX_SPARES = 2;
+// DASH-W6 B4 (QA 2026-12-08): an 8 GB PC (the competition laptop) keeps one spare, not two.
+const LOW_RAM_BYTES = 8.5 * 2 ** 30;
+function defaultMaxSpares(totalBytes = os.totalmem()) { return totalBytes <= LOW_RAM_BYTES ? 1 : DEFAULT_MAX_SPARES; }
 const DEFAULT_IDLE_TTL_MS = 60000;
 const DEFAULT_FIRST_OUTPUT_MS = 45000;
 const DEFAULT_TIMEOUT_MS = 120000;
@@ -420,7 +423,7 @@ function getPool(opts = {}) {
     env: opts.env,
     log: opts.log || ((m) => console.log('[claude-pool] ' + m)),
     spawn: opts.spawn || nodeSpawn,
-    maxSpares: opts.maxSpares || DEFAULT_MAX_SPARES,
+    maxSpares: opts.maxSpares || defaultMaxSpares(),
     idleTtlMs: opts.idleTtlMs || DEFAULT_IDLE_TTL_MS,
     maxBackground: opts.maxBackground || DEFAULT_MAX_BACKGROUND,
     prewarm: opts.prewarm != null ? !!opts.prewarm : (process.env.FM_TEST !== '1' && process.env.DASH_CLI_PREWARM !== '0'),
@@ -434,4 +437,4 @@ function closePool() { if (shared) { try { shared.close(); } catch (_) { /* best
 /** Tests: drop the singleton (closing it) so the next getPool(opts) builds a new one. */
 function resetPool(opts) { closePool(); shared = null; return opts ? getPool(opts) : null; }
 
-module.exports = { createClaudePool, createParser, userMessage, classifyError, LOCKED_ARGS, pickWindowsCli, quietEnd, getPool, closePool, resetPool, resolveCli };
+module.exports = { createClaudePool, createParser, userMessage, classifyError, LOCKED_ARGS, pickWindowsCli, quietEnd, getPool, closePool, resetPool, resolveCli, defaultMaxSpares };

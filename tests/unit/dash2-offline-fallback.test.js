@@ -46,7 +46,19 @@ afterEach(() => {
 
 function fakeOllama(models) {
   return { ...realLocalModel, state: async () => ({ running: true, installed: true, models: models.slice() }), start: async () => true, warm: async () => true,
+    pulledOnDisk: () => false, stopStarted: () => null,
     pull: async () => { throw new Error('tests never download'); }, install: async () => { throw new Error('tests never install'); } };
+}
+// Ollama installed but stopped; models on disk. start() brings it up with those models.
+function stoppedOllama(onDisk) {
+  const calls = { start: 0, warm: 0 };
+  let running = false;
+  const lm = { ...fakeOllama([]), calls,
+    state: async () => ({ running, installed: true, models: running ? onDisk.slice() : [] }),
+    start: async () => { calls.start++; running = true; return true; },
+    warm: async () => { calls.warm++; return true; },
+    pulledOnDisk: (tag) => onDisk.includes(tag) };
+  return lm;
 }
 function fakeClaude({ cli = true, error = 'cli_not_logged_in' } = {}) {
   const calls = [];
@@ -271,5 +283,103 @@ describe('DASH-W6: an Ollama this app started stops at quit, by its PID only', (
     const hostSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'dash2-host.js'), 'utf8');
     const body = hostSrc.slice(hostSrc.indexOf('function shutdown()'), hostSrc.indexOf('function setAppRouter'));
     assert.match(body, /stopLocalModel\(\)/);
+  });
+});
+
+describe('DASH-W6 B5: Ollama starts on demand, never from the readiness timer', () => {
+  function withOllama(lm, claude) {
+    const store = { getSettings: () => ({ apiKeys: {}, models: {} }), setSettings: () => {} };
+    return host._test.aiSources({ dataRoot: tmp, store, ai: claude || fakeClaude({ cli: false, error: 'no_ai' }), localModel: lm, appLocalModel: () => FM_MODEL,
+      askVision: async () => false, installVision: async () => {} });
+  }
+
+  test('readiness: stopped Ollama with the model on disk is available, and nothing is started or warmed', async () => {
+    const lm = stoppedOllama([FM_MODEL]);
+    const s = withOllama(lm);
+    await s.refreshAiReady();
+    await s.refreshAiReady();
+    assert.deepEqual(lm.calls, { start: 0, warm: 0 });
+    // The first ask that needs it starts Ollama, once, and answers on FacultyMind's model; no warm-up.
+    const r = await s.completeWithFallback('open the vault', {});
+    assert.equal(r.text, 'local answer');
+    assert.equal(lm.calls.start, 1);
+    assert.equal(lm.calls.warm, 0);
+    assert.deepEqual(chats.map((c) => c.model), [FM_MODEL]);
+  });
+
+  test('model not on disk: not available, Ollama is never started', async () => {
+    const lm = stoppedOllama([]);
+    const s = withOllama(lm);
+    await s.refreshAiReady();
+    const r = await s.completeWithFallback('open the vault', {});
+    assert.equal(r.error, 'no_ai');
+    assert.equal(lm.calls.start, 0);
+    assert.equal(chats.length, 0);
+  });
+
+  test('a vision model on disk is found once the on-demand start lists it', async () => {
+    const lm = stoppedOllama([FM_MODEL, VISION]);
+    const s = withOllama(lm);
+    await s.refreshAiReady();
+    await s.completeWithFallback('guide me', { image: IMG });
+    assert.deepEqual(chats.map((c) => [c.model, c.images]), [[VISION, true]]);
+  });
+
+  test('warm() never loads a model that is already in memory', async () => {
+    const urls = [];
+    global.fetch = async (url) => { urls.push(String(url)); return { ok: true, json: async () => ({ models: [{ name: FM_MODEL }] }) }; };
+    assert.equal(await realLocalModel.warm(FM_MODEL), true);
+    assert.equal(urls.some((u) => /api\/generate/.test(u)), false);
+    await realLocalModel.warm(VISION);
+    assert.equal(urls.some((u) => /api\/generate/.test(u)), true);
+  });
+
+  test('the host never calls start() or warm() from refreshAiReady', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'main', 'dash2-host.js'), 'utf8');
+    const body = src.slice(src.indexOf('async function refreshAiReady'), src.indexOf('async function setupLocal'));
+    assert.doesNotMatch(body.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n'), /\.start\(|\.warm\(/);
+  });
+});
+
+describe('DASH-W6 B5b: the Ollama installer runs only when signed by Ollama', () => {
+  const lm = realLocalModel;
+  let deps;
+  beforeEach(() => { deps = { ...lm._test.deps }; });
+  afterEach(() => { Object.assign(lm._test.deps, deps); });
+
+  test('the signature verdict: Valid and signed by Ollama, nothing else', () => {
+    assert.equal(lm.judgeSignature('Valid|CN=Ollama Inc., O=Ollama Inc., C=CA').ok, true);
+    assert.equal(lm.judgeSignature('Valid|CN=Someone Else Ltd').ok, false);
+    assert.equal(lm.judgeSignature('NotSigned|').ok, false);
+    assert.equal(lm.judgeSignature('HashMismatch|CN=Ollama Inc.').ok, false);
+    assert.equal(lm.judgeSignature('').ok, false);
+  });
+
+  test('an unsigned download is deleted and never run', async () => {
+    global.fetch = async () => ({ ok: true, status: 200, headers: { get: () => '4' }, body: (async function* () { yield Buffer.from('MZ!!'); })() });
+    const spawned = [];
+    lm._test.deps.spawn = (...a) => { spawned.push(a); return { on() {} }; };
+    lm._test.deps.readSignature = async () => 'NotSigned|';
+    const dir = path.join(tmp, 'downloads');
+    await assert.rejects(lm.install(dir), /not signed by Ollama \(signature NotSigned\)/);
+    assert.equal(spawned.length, 0);
+    assert.equal(fs.existsSync(path.join(dir, 'OllamaSetup.exe')), false);
+  });
+
+  test('the check is Windows Authenticode (Get-AuthenticodeSignature), before the silent run', () => {
+    const src = fs.readFileSync(path.join(SRC, 'local-model.js'), 'utf8');
+    assert.match(src, /Get-AuthenticodeSignature -LiteralPath \$env:FM_SIG_FILE/);
+    const body = src.slice(src.indexOf('async function install'), src.indexOf('async function pull'));
+    assert.ok(body.indexOf('deps.verify(file)') < body.indexOf('/VERYSILENT'));
+  });
+});
+
+describe('DASH-W6 B4: Claude spares on an 8 GB PC', () => {
+  test('one spare at 8.5 GB or less, two above', () => {
+    const pool = h.src('modules/ai/claude-pool');
+    const GB = 2 ** 30;
+    assert.equal(pool.defaultMaxSpares(7.8 * GB), 1);
+    assert.equal(pool.defaultMaxSpares(8.5 * GB), 1);
+    assert.equal(pool.defaultMaxSpares(16 * GB), 2);
   });
 });

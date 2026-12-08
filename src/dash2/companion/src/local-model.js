@@ -102,6 +102,48 @@ async function start() {
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 500)); if ((await state()).running) return true; }
   return false;
 }
+// Windows' Authenticode check of a file: { ok, status, subject, why }. ok only for a Valid
+// signature whose signer subject names Ollama.
+function readSignature(file) {
+  const script = '$s = Get-AuthenticodeSignature -LiteralPath $env:FM_SIG_FILE; [string]$s.Status + "|" + [string]$s.SignerCertificate.Subject';
+  return new Promise((resolve) => {
+    try {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 30000, windowsHide: true, env: { ...process.env, FM_SIG_FILE: file } },
+        (err, stdout) => resolve(err ? '' : String(stdout || '')));
+    } catch (_) { resolve(''); }
+  });
+}
+function judgeSignature(out) {
+  const line = String(out || '').trim().split(/\r?\n/).pop() || '';
+  const i = line.indexOf('|');
+  const status = (i >= 0 ? line.slice(0, i) : line).trim();
+  const subject = i >= 0 ? line.slice(i + 1).trim() : '';
+  if (status !== 'Valid') return { ok: false, status, subject, why: status ? 'signature ' + status : 'no signature check' };
+  if (!/ollama/i.test(subject)) return { ok: false, status, subject, why: 'signed by someone else' };
+  return { ok: true, status, subject, why: '' };
+}
+async function verifyInstaller(file) { return judgeSignature(await deps.readSignature(file)); }
+deps.readSignature = readSignature;
+deps.verify = verifyInstaller;
+
+// DASH-W6 B5: is a model on disk, without starting Ollama? Its manifest under the models folder
+// (OLLAMA_MODELS, else ~/.ollama/models): manifests/registry.ollama.ai/<library|ns>/<name>/<tag>.
+function pulledOnDisk(tag) {
+  const t = String(tag || '').trim();
+  if (!t) return false;
+  const [nameRaw, tagPart] = t.includes(':') ? [t.slice(0, t.lastIndexOf(':')), t.slice(t.lastIndexOf(':') + 1)] : [t, 'latest'];
+  const parts = nameRaw.split('/');
+  const ns = parts.length > 1 ? parts[parts.length - 2] : 'library';
+  const name = parts[parts.length - 1];
+  const root = process.env.OLLAMA_MODELS || path.join(os.homedir(), '.ollama', 'models');
+  try { return fs.statSync(path.join(root, 'manifests', 'registry.ollama.ai', ns, name, tagPart)).isFile(); } catch (_) { return false; }
+}
+// The models Ollama holds in memory now (/api/ps), [] when it is not running.
+async function loaded() {
+  const ps = await getJson(HOST + '/api/ps');
+  return ps && Array.isArray(ps.models) ? ps.models.map((m) => m.name || m.model).filter(Boolean) : [];
+}
+
 // Run once at quit. Returns the PID that was stopped, or null when this app started none.
 function stopStarted() {
   const pid = startedPid;
@@ -124,9 +166,15 @@ async function install(dir, onProgress = () => {}, signal) {
     done += chunk.length; onProgress({ stage: 'runtime', done, total });
   }
   await new Promise((r) => out.end(r));
+  // DASH-W6 B5b: the installer runs silently, so it runs only when Windows says it is signed by Ollama.
+  const sig = await deps.verify(file);
+  if (!sig.ok) {
+    try { fs.unlinkSync(file); } catch (_) { /* leave it */ }
+    throw new Error('The downloaded Ollama installer is not signed by Ollama (' + sig.why + '), so it was not run. Install Ollama yourself from ollama.com.');
+  }
   onProgress({ stage: 'installing', done, total });
   await new Promise((resolve, reject) => {
-    const p = spawn(file, ['/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES'], { windowsHide: true, stdio: 'ignore' });
+    const p = deps.spawn(file, ['/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES'], { windowsHide: true, stdio: 'ignore' });
     p.on('error', reject); p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error('The Ollama installer stopped (code ' + c + ').'))));
   });
   try { fs.unlinkSync(file); } catch (_) { /* leave it */ }
@@ -152,8 +200,10 @@ async function pull(tag, onProgress = () => {}, signal) {
 }
 // Load the model into memory and keep it there, so the first real ask is not a cold start.
 async function warm(tag, keepAlive = '30m') {
+  // Never a second load of a model that is already in memory (FacultyMind's own pre-warm).
+  try { if ((await loaded()).includes(tag)) return true; } catch (_) { /* warm anyway */ }
   try { await fetch(HOST + '/api/generate', { method: 'POST', body: JSON.stringify({ model: tag, keep_alive: keepAlive }), headers: { 'content-type': 'application/json' } }); return true; } catch (_) { return false; }
 }
 
-module.exports = { MODELS, HOST, OLLAMA_SETUP_GB, detectHardware, recommend, state, start, stopStarted, install, pull, warm, ollamaExe, BASE_URL: HOST + '/v1',
+module.exports = { MODELS, HOST, OLLAMA_SETUP_GB, detectHardware, recommend, state, start, stopStarted, install, verifyInstaller, judgeSignature, pulledOnDisk, loaded, pull, warm, ollamaExe, BASE_URL: HOST + '/v1',
   _test: { deps, startedPid: () => startedPid } };

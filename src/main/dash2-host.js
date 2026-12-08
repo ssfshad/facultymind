@@ -129,11 +129,12 @@ function createAiSources(opts = {}) {
     try { const st = await ai.status(); claude = (!!st.cli && !ai.signedOutResting()) || !!st.apiKey; } catch (_) { /* ok */ }
     let local = false;
     try {
+      // B5 (QA 2026-12-08): never starts or warms Ollama. Stopped but installed with the model on
+      // disk still counts as available; ensureLocal() starts it when an ask needs it.
       const want = s.localModel || appModel();
-      let st = await localModel.state();
-      if (!st.running && st.installed && want && !localJob) { await localModel.start(); st = await localModel.state(); if (st.running && s.localModel) localModel.warm(s.localModel); }
-      installed = st.models || [];
-      local = st.running && offline.hasModel(installed, want);
+      const st = await localModel.state();
+      if (st.running) { installed = st.models || []; local = offline.hasModel(installed, want); }
+      else local = !!(st.installed && want && localModel.pulledOnDisk && localModel.pulledOnDisk(want));
     } catch (_) { /* ok */ }
     aiSource.setReady({ 'claude-code': claude, gemini: !!(s.apiKeys && s.apiKeys.gemini), local });
     announce();
@@ -180,7 +181,21 @@ function createAiSources(opts = {}) {
     }),
     log: (m) => log('[dash2] ' + m),
   });
-  setLocalModels(localModels, () => visionOffer.noVision());
+  // On demand (B5): Ollama is started only when an ask is about to use the local model, and its
+  // model list refreshed then (a vision model is found only once Ollama answers). No warm-up: the
+  // ask loads the model it needs, so nothing sits in memory next to FacultyMind's model.
+  let ensuring = null;
+  function ensureLocal() {
+    if (ensuring) return ensuring;
+    ensuring = (async () => {
+      let st = await localModel.state();
+      if (!st.running && st.installed && !localJob) { await localModel.start(); st = await localModel.state(); }
+      if (st.running) installed = st.models || installed;
+      return st.running;
+    })().catch(() => false).finally(() => { ensuring = null; });
+    return ensuring;
+  }
+  setLocalModels(localModels, () => visionOffer.noVision(), ensureLocal);
 
   // A screen ask from solve names a screenshot file instead of carrying it.
   function fileDataUrl(file) {
@@ -194,7 +209,7 @@ function createAiSources(opts = {}) {
     if (!llm.ready) return null;
     const image = (o && o.image) || (o && o.imagePath ? fileDataUrl(o.imagePath) : '');
     if (o && o.imagePath && !image) return null;
-    if (local && image) { try { installed = (await localModel.state()).models || installed; } catch (_) { /* last look stands */ } }
+    if (local) await ensureLocal();
     try {
       const text = await llm.complete({ system: o && o.system, turns: [{ role: 'user', text: p }], imageDataUrl: image || undefined, maxTokens: (o && o.maxTokens) || 1024, onDelta: o && o.onDelta, signal: o && o.signal });
       return { text: String(text || ''), via: llm.provider, model: llm.model };
@@ -223,7 +238,7 @@ function createAiSources(opts = {}) {
     timers.push(setInterval(() => refreshAiReady().catch(() => {}), 60 * 1000));
     for (const t of timers) if (t.unref) t.unref();
   }
-  return { refreshAiReady, completeWithFallback, localModel, createLLM, setupLocal, localModels, visionOffer, getJob: () => localJob, setJob: (j) => { localJob = j; } };
+  return { refreshAiReady, completeWithFallback, localModel, createLLM, setupLocal, localModels, visionOffer, ensureLocal, getJob: () => localJob, setJob: (j) => { localJob = j; } };
 }
 
 // ── settings the dashboard may change (main-companion.js settingsPatch, minus stats/hosted/sync) ──
