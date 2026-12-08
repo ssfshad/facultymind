@@ -516,8 +516,12 @@ async function start(opts) {
     tourAi: async () => ({ cli: !!(await ai.status()).cli, key: sources.createLLM(store.getSettings()).ready, hosted: false }),
     tourTestKey: (which) => testKeys(String(which || '')),
     tourSaveKey: (kind, key) => settingsPatch({ apiKeys: { [kind]: String(key || '') } }),
-    // FacultyMind's own windows (chat mic, clipboard): allowed, as before the merge.
-    permissionFallback: () => true,
+    // M1 (DASH-W8): only FacultyMind's own pages (main window, DASH home, DASH's own windows) get the mic,
+    // clipboard writes and notifications; portal webviews and every other permission are denied.
+    permissionFallback: require('./dash2-permissions').createPermissionFallback({
+      getMainContents: () => { const w = dash2View.getWindow(); return w ? w.webContents : null; },
+      getHomeContents: () => dash2View.getHomeContents(),
+    }),
     onSessionStart: (meta) => (store.getSettings().persistTranscripts === false ? null : api.addCompanionSession(meta)),
     onSessionEnd: (id, meta) => { const first = api.listCompanionMessages(id)[0]; api.updateCompanionSession(id, { ended_at: meta.ended_at, audio_path: meta.audio_path || '', title: first ? first.text.slice(0, 80) : 'Silent session' }); api.flushPersist(); send('home:state', companion.status()); },
     onMessage: (id, turn) => { if (store.getSettings().persistTranscripts !== false) api.addCompanionMessage(id, turn); send('home:state', companion.status()); },
