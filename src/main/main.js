@@ -335,6 +335,8 @@ function installNavigationGuards(win) {
 
 // Inside a portal webview: https only (SSO redirects are allowed), no popups
 app.on('web-contents-created', (_, contents) => {
+  // M2 (DASH-W8): no window, webview or DASH overlay may keep DevTools open in the installed app
+  if (app.isPackaged) contents.on('devtools-opened', () => contents.closeDevTools());
   if (contents.getType?.() !== 'webview') return;
   contents.setWindowOpenHandler(openHttpsExternally);
   contents.on('will-navigate', (event, url) => {

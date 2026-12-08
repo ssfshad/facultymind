@@ -11,8 +11,11 @@ const { pathToFileURL } = require('url');
 const electron = require('electron');   // the harness fake
 let win;
 
+const appEvents = {};
 before(async () => {
   electron.app.isPackaged = true;
+  const origOn = electron.app.on;
+  electron.app.on = function (ev, fn) { appEvents[ev] = fn; return origOn.call(this, ev, fn); };
   await h.bootMain();
   win = electron.BrowserWindow.getAllWindows()[0];
 });
@@ -57,5 +60,16 @@ test('BUG-S7: webviews only for the DIU portals, stripped of preload/Node, sandb
   }
   for (const src of ['https://evil.example/', 'http://teacherportal.diu.edu.bd/', 'https://teacherportal.diu.edu.bd.evil.example/', 'file:///C:/x.html']) {
     assert.equal(fire('will-attach-webview', {}, { src }), true, src);
+  }
+});
+
+test('M2 (DASH-W8): packaged, any window that opens DevTools has them closed again', () => {
+  for (const type of ['window', 'webview', 'browserView']) {
+    const ev = {}; let closed = 0;
+    const contents = { getType: () => type, on: (n, fn) => { ev[n] = fn; }, setWindowOpenHandler() {}, closeDevTools: () => { closed++; } };
+    appEvents['web-contents-created']({}, contents);
+    assert.equal(typeof ev['devtools-opened'], 'function', type);
+    ev['devtools-opened']();
+    assert.equal(closed, 1, type);
   }
 });
