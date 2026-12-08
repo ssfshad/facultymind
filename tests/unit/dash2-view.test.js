@@ -68,6 +68,7 @@ describe('dash2-view: webview lock-down', () => {
     v.prepareWebview({}, { src: v.homeUrl() + '?embed=fm' });
     const guest = new FakeWc();
     win.webContents.emit('did-attach-webview', {}, guest);
+    guest.emit('did-start-navigation', { url: v.homeUrl() + '?embed=fm', isMainFrame: true });
     assert.equal(v.getHomeContents(), guest);
     assert.deepEqual(seen, [guest]);
     assert.deepEqual(guest.openHandler(), { action: 'deny' });
@@ -79,6 +80,41 @@ describe('dash2-view: webview lock-down', () => {
     guest.emit('destroyed');
     assert.equal(v.getHomeContents(), null);
     assert.deepEqual(seen, [guest, null]);
+  });
+
+  test('DASH-W8: the home is adopted by URL, not as whichever webview attaches next', () => {
+    const v = freshView();
+    const win = fakeWin();
+    v.attach(win);
+    v.prepareWebview({}, { src: v.homeUrl() + '?embed=fm' });
+    // a portal webview attaches first: its URL is not known yet, then it navigates to https
+    const portal = new FakeWc();
+    win.webContents.emit('did-attach-webview', {}, portal);
+    portal.emit('did-start-navigation', { url: 'https://teacherportal.diu.edu.bd/', isMainFrame: true });
+    assert.equal(v.getHomeContents(), null, 'a portal is never adopted');
+    // the home guest: a sub-frame navigation does not decide, the main frame does
+    const home = new FakeWc();
+    win.webContents.emit('did-attach-webview', {}, home);
+    home.emit('did-start-navigation', { url: v.homeUrl(), isMainFrame: false });
+    assert.equal(v.getHomeContents(), null);
+    home.emit('did-start-navigation', { url: v.homeUrl() + '?embed=fm&view=map', isMainFrame: true });
+    assert.equal(v.getHomeContents(), home);
+    // a later navigation of the portal to the home URL changes nothing (its first one decided)
+    portal.emit('did-start-navigation', { url: v.homeUrl(), isMainFrame: true });
+    assert.equal(v.getHomeContents(), home);
+  });
+
+  test('DASH-W8: a guest whose URL is already known at attach is adopted only if it is the home page', () => {
+    const v = freshView();
+    const win = fakeWin();
+    v.attach(win);
+    v.prepareWebview({}, { src: v.homeUrl() });
+    const portal = new FakeWc(); portal.getURL = () => 'https://elearn.daffodilvarsity.edu.bd/';
+    win.webContents.emit('did-attach-webview', {}, portal);
+    assert.equal(v.getHomeContents(), null);
+    const home = new FakeWc(); home.getURL = () => v.homeUrl() + '#x';
+    win.webContents.emit('did-attach-webview', {}, home);
+    assert.equal(v.getHomeContents(), home);
   });
 
   test('attach twice on one window does not double the hooks', () => {

@@ -365,3 +365,17 @@ describe('DASH2-5: main.js wiring', () => {
     } finally { ai.classifyIntent = orig; }
   });
 });
+
+describe('DASH-W8: course codes from the database are matched literally', () => {
+  test('a code with regex characters neither throws nor hides the courses after it', () => {
+    const { db } = h.freshDb();
+    const add = db.prepare('INSERT INTO courses (code, name) VALUES (?, ?)');
+    add.run('ZZ(1', 'Broken pattern');      // unescaped, this threw and skipped every later course
+    add.run('qx.101', 'Dot code');
+    add.run('XYZ 777', 'Later course');
+    assert.equal(R.decide('baete report for xyz 777', { db }).course, 'XYZ777');
+    assert.equal(R.decide('baete report for zz(1', { db }).course, 'ZZ(1');
+    assert.equal(R.decide('baete report for qx.101', { db }).course, 'QX.101');
+    assert.equal(R.decide('baete report for qxa101', { db }).course, null, '"." is not a wildcard');
+  });
+});

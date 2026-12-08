@@ -80,10 +80,22 @@ function attach(win) {
   mainWin = win;
   if (!hooked.has(win.webContents)) {
     hooked.add(win.webContents);
+    // DASH-W8: adopt by URL, not "whichever webview attaches next" (a portal webview could
+    // attach in between). The guest's URL is still empty at did-attach-webview (checked on
+    // Electron 32), so its first main-frame navigation decides; that comes before its preload.
     win.webContents.on('did-attach-webview', (_e, wc) => {
-      if (!pendingHome) return;
-      pendingHome = false;
-      adopt(wc);
+      if (!pendingHome || !wc) return;
+      let now = '';
+      try { now = wc.getURL ? wc.getURL() : ''; } catch (_) {}
+      if (now) { if (isHomeSrc(now)) { pendingHome = false; adopt(wc); } return; }
+      let decided = false;
+      wc.on('did-start-navigation', (details, legacyUrl, _inPlace, legacyMain) => {
+        const url = details && details.url !== undefined ? details.url : legacyUrl;
+        const main = details && details.isMainFrame !== undefined ? details.isMainFrame : legacyMain;
+        if (decided || main === false) return;
+        decided = true;
+        if (pendingHome && isHomeSrc(url)) { pendingHome = false; adopt(wc); }
+      });
     });
   }
   if (ipcDone) return;

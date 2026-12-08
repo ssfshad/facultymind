@@ -104,7 +104,9 @@ function courseIn(t, db) {
     try {
       for (const r of db.prepare('SELECT DISTINCT code FROM courses').all()) {
         const code = String(r.code || '').toLowerCase().replace(/\s+/g, '');
-        if (code && new RegExp('\\b' + code.replace(/^([a-z]+)(\d)/, '$1\\s?-?$2') + '\\b').test(t)) return code.toUpperCase();
+        // DASH-W8: a course code is data, so its regex characters are escaped first ("c++101", "ice(301)")
+        const esc = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (code && new RegExp('\\b' + esc.replace(/^([a-z]+)(\d)/, '$1\\s?-?$2') + '\\b').test(t)) return code.toUpperCase();
       }
     } catch (_) { /* no courses table */ }
   }
