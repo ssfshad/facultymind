@@ -57,3 +57,10 @@ without his permission. Third-party LIBRARY credits (Electron, onnxruntime, sher
   + live testing. W1: DASH-UI6, then build/smoke only.
 - Shad's running app uses his REAL profile: never drive it over CDP, never kill electron by image name (PID only).
   Every launch: scratch --user-data-dir under YOUR scratchpad + your own --remote-debugging-port.
+
+## Shad's decisions, 2026-12-08 (after Opus QA)
+- Vision offer: native "DASH" dialog (Download / No, thanks). Ollama started by DASH is stopped at quit (by PID); an already-running Ollama is left alone.
+- Screenshots: do NOT hide FacultyMind's window from DASH screen captures (no setContentProtection).
+- Global shortcuts: keep as is (Ctrl+Shift+T, Ctrl+Shift+Space, Esc, Ctrl+Win, Ctrl+Alt).
+- Parakeet: keep the automatic download (45 s after launch). Pre-install it on the demo laptop anyway.
+- OpenWhispr echo filter (MIT) credit kept in prompt-echo.js and listed in THIRD_PARTY_NOTICES (project credit, approved).
