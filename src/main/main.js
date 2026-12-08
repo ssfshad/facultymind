@@ -370,6 +370,16 @@ function wipeOpenedCopies() {
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('com.shad.facultymind');
+  // M1 (DASH-W8): scoped mic/clipboard/notification rule from the start, so a failed DASH start never
+  // leaves Electron's allow-all default (DASH's initCompanion later layers its overlay rule on top).
+  try {
+    const { session } = require('electron');
+    const perms = require('./dash2-permissions');
+    perms.installPermissionHandlers(session && session.defaultSession, perms.createPermissionFallback({
+      getMainContents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+      getHomeContents: () => dash2View.getHomeContents(),
+    }));
+  } catch (e) { appLog(`[permissions] ${e.message}`); }
   wipeOpenedCopies();
   // B6: offline first run — copy the bundled embedding model + OCR data into userData when missing
   if (app.isPackaged) {

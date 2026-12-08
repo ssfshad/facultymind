@@ -63,4 +63,19 @@ function createPermissionFallback({ getMainContents, getHomeContents, dashRootUr
   };
 }
 
-module.exports = { createPermissionFallback, ALLOWED, DASH_ROOT_URL };
+/**
+ * M1 follow-up (DASH-W8): main.js installs this on the default session at app ready, BEFORE DASH
+ * starts, so a failed DASH start never leaves Electron's allow-all default. When DASH's
+ * initCompanion starts it replaces both handlers with its own, which allow its overlay page
+ * (DASH's rule) and pass every other webContents to hooks.permissionFallback: dash2-host gives
+ * it a fallback from createPermissionFallback, so the rule for FacultyMind's pages stays the same.
+ */
+function installPermissionHandlers(session, fallback) {
+  if (!session || typeof fallback !== 'function') return false;
+  const safe = (wc, permission, details) => { try { return fallback(wc, permission, details) === true; } catch (_) { return false; } };
+  session.setPermissionRequestHandler((wc, permission, cb, details) => cb(safe(wc, permission, details)));
+  session.setPermissionCheckHandler((wc, permission, _origin, details) => safe(wc, permission, details));
+  return true;
+}
+
+module.exports = { createPermissionFallback, installPermissionHandlers, ALLOWED, DASH_ROOT_URL };

@@ -109,3 +109,46 @@ describe('dash2-permissions: wiring', () => {
     assert.equal(DASH_ROOT_URL, pathToFileURL(path.join(h.ROOT, 'src/dash2')).href + '/');
   });
 });
+
+describe('dash2-permissions: installed before DASH, composed with DASH overlay rule', () => {
+  const { installPermissionHandlers } = require(path.join(h.ROOT, 'src/main/dash2-permissions'));
+
+  test('installPermissionHandlers sets both handlers; a throwing or non-boolean fallback means deny', () => {
+    const got = {};
+    const sess = { setPermissionRequestHandler: (fn) => { got.request = fn; }, setPermissionCheckHandler: (fn) => { got.check = fn; } };
+    assert.equal(installPermissionHandlers(sess, () => 'yes'), true);
+    let v; got.request({}, 'media', (x) => { v = x; }, {});
+    assert.equal(v, false, 'only a strict true allows');
+    assert.equal(got.check({}, 'media', '', {}), false);
+    installPermissionHandlers(sess, () => { throw new Error('x'); });
+    got.request({}, 'media', (x) => { v = x; }, {});
+    assert.equal(v, false);
+    installPermissionHandlers(sess, () => true);
+    assert.equal(got.check({}, 'media', '', {}), true);
+    assert.equal(installPermissionHandlers(null, () => true), false, 'no session (tests): no-op');
+  });
+
+  test('main.js installs it at app ready, before the window and before DASH starts', () => {
+    const src = fs.readFileSync(path.join(h.ROOT, 'src/main/main.js'), 'utf8');
+    const ready = src.indexOf('app.whenReady().then(');
+    const install = src.indexOf('installPermissionHandlers(', ready);
+    assert.ok(ready > 0 && install > ready, 'installed inside whenReady');
+    assert.ok(install < src.indexOf('createWindow();', ready), 'before the first window');
+    // DASH starts from inside createWindow(), so "before the first window" is also "before DASH"
+    const cw = src.indexOf('function createWindow(');
+    const dashStart = src.indexOf("require('./dash2-host').start(");
+    assert.ok(cw > 0 && dashStart > cw && dashStart < ready, 'DASH starts inside createWindow');
+  });
+
+  test("DASH's initCompanion keeps its overlay rule and passes every other page to our fallback", () => {
+    // initCompanion replaces the session handlers. That is only safe while it delegates
+    // non-DASH pages to hooks.permissionFallback and dash2-host passes our scoped fallback.
+    const src = fs.readFileSync(path.join(h.ROOT, 'src/dash2/companion/index.js'), 'utf8');
+    const body = src.slice(src.indexOf('const allowMedia = '), src.indexOf('setDisplayMediaRequestHandler'));
+    assert.ok(/isTrustedCompanionWebContents\(webContents\)/.test(body), 'overlay rule first');
+    assert.ok(/return fallback\(webContents, permission, details\);/.test(body), 'others go to the fallback');
+    assert.ok(/hooks\.permissionFallback\(webContents, permission, details\)/.test(src), 'fallback is the host hook');
+    assert.ok(/setPermissionRequestHandler\(\(webContents, permission, cb, details\) => cb\(allowMedia\(/.test(body));
+    assert.ok(/setPermissionCheckHandler\(\(webContents, permission, _origin, details\) => allowMedia\(/.test(body));
+  });
+});

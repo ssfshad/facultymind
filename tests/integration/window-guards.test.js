@@ -12,8 +12,14 @@ const electron = require('electron');   // the harness fake
 let win;
 
 const appEvents = {};
+const permHandlers = {};
 before(async () => {
   electron.app.isPackaged = true;
+  // M1 follow-up: a fake default session records the permission handlers main.js installs at ready
+  electron.session = { defaultSession: {
+    setPermissionRequestHandler(fn) { permHandlers.request = fn; },
+    setPermissionCheckHandler(fn) { permHandlers.check = fn; },
+  } };
   const origOn = electron.app.on;
   electron.app.on = function (ev, fn) { appEvents[ev] = fn; return origOn.call(this, ev, fn); };
   await h.bootMain();
@@ -71,5 +77,22 @@ test('M2 (DASH-W8): packaged, any window that opens DevTools has them closed aga
     assert.equal(typeof ev['devtools-opened'], 'function', type);
     ev['devtools-opened']();
     assert.equal(closed, 1, type);
+  }
+});
+
+test('M1 (DASH-W8): main.js scopes permissions at ready, before DASH starts (no allow-all default)', () => {
+  assert.equal(typeof permHandlers.request, 'function', 'request handler installed');
+  assert.equal(typeof permHandlers.check, 'function', 'check handler installed');
+  const ask = (wc, p, d = {}) => { let got; permHandlers.request(wc, p, (v) => { got = v; }, d); return got; };
+  win.webContents.getURL = () => pathToFileURL(path.join(h.ROOT, 'src/renderer/index.html')).href;
+  win.webContents.getType = () => 'window';
+  assert.equal(ask(win.webContents, 'media', { mediaTypes: ['audio'] }), true, 'main window mic');
+  assert.equal(permHandlers.check(win.webContents, 'clipboard-sanitized-write', 'file://', {}), true);
+  assert.equal(ask(win.webContents, 'geolocation'), false);
+  assert.equal(ask(win.webContents, 'clipboard-read'), false);
+  const portal = { getURL: () => 'https://teacherportal.diu.edu.bd/', getType: () => 'webview', isDestroyed: () => false };
+  for (const p of ['media', 'clipboard-read', 'geolocation', 'notifications']) {
+    assert.equal(ask(portal, p, { mediaTypes: ['audio'] }), false, 'portal ' + p);
+    assert.equal(permHandlers.check(portal, p, 'https://teacherportal.diu.edu.bd', {}), false, 'portal check ' + p);
   }
 });
