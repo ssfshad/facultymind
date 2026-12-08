@@ -43,6 +43,8 @@ function plainAskError(provider, raw) {
   const keys = 'Settings > Keys';
   // Already one of ours (the no-key copy, a spend cap): keep it.
   if (/^No AI is set up/i.test(text)) return text;
+  // DASH-W6: a screen ask with no vision model to send it to (offline-fallback.js): its own lines.
+  { const m = /(Screen help needs Claude or a local vision model[^\n]*|The local vision model is still downloading[^\n]*)/.exec(text); if (m) return m[1]; }
   if (/no_ai/i.test(text)) return 'No AI is set up yet. Add a free Gemini key in ' + keys + ', or sign in to Claude Code.';
   if (/aborted|AbortError/i.test(text)) return 'Stopped.';
   if (SIGNED_OUT.test(text)) return 'Claude Code is signed out on this computer. The quick fix: paste a free Gemini key on the dashboard, under Settings, Keys. Or sign Claude Code back in.';

@@ -272,6 +272,25 @@ function hostedLLM() {
 }
 
 const LOCAL_MODEL_DEFAULT = 'qwen3-vl:4b-instruct';
+// DASH-W6: inside FacultyMind the host says which local models to use when DASH has none of its own
+// (FacultyMind's text model, plus any vision model Ollama has), and what to say when a screenshot
+// has no vision model to go to. Unset (DASH's own tests), the old default stays.
+const offline = require('./offline-fallback');
+let localModels = null;   // () => { text, vision }
+let onNoVision = null;    // () => the line to show (and the ask-once offer)
+function setLocalModels(fn, noVision) { localModels = typeof fn === 'function' ? fn : null; onNoVision = typeof noVision === 'function' ? noVision : null; }
+function currentLocalModels(settings) {
+  let m = {}; try { m = (localModels && localModels()) || {}; } catch (_) { m = {}; }
+  const text = settings.localModel || m.text || LOCAL_MODEL_DEFAULT;
+  const vision = offline.isVisionModel(text) ? text : (m.vision || '');
+  return { text, vision };
+}
+function noVisionError() {
+  let line = offline.NO_VISION_LINE;
+  try { if (onNoVision) line = onNoVision() || line; } catch (_) { /* the line still goes out */ }
+  const e = new Error('no_vision: ' + line); e.code = 'no_vision'; e.line = line;
+  return e;
+}
 // A local model through Ollama's own chat API, not its OpenAI-compatible one: only the native API
 // takes think:false. Qwen3-VL thinks by default and the thinking is paid out of the token budget, so
 // through the compatible endpoint a 200-token ask came back EMPTY (measured 2026-11-24); with
@@ -306,6 +325,41 @@ async function streamOllama({ model, system, turns, imageDataUrl, maxTokens, onT
   }
   return full;
 }
+// The local model through Ollama. Also built directly by the host when Claude fails and local is
+// the next source, whatever the saved choice (DASH-W6). Text goes to the text model; a screenshot
+// goes to Gemini when usable, else to a local VISION model, and never to the text model: with no
+// vision model the ask fails with the one plain line (noVisionError).
+function createLocalLLM(settings) {
+  const models = () => currentLocalModels(settings);
+  const model = models().text;
+  const run = (args) => {
+    const m = models();
+    if (args.imageDataUrl) {
+      if (!m.vision) throw noVisionError();
+      return streamOllama({ ...args, model: m.vision });
+    }
+    return streamOllama({ ...args, model: args.model || m.text });
+  };
+  const wrap = (fn) => async (p) => { try { const r = await fn(p); noteSuccess('local'); return r; } catch (e) { if (e && e.code !== 'no_vision') noteFailure('local', e); throw e; } };
+  // A screenshot on a CPU-only PC took ~33 s (measured 2026-11-24), so an ask that carries one goes
+  // to Gemini when it is ready and has asks left; text stays on this PC. If Gemini is out or fails,
+  // the local vision model still answers (slowly) rather than the ask failing.
+  const geminiForImage = () => {
+    if (!tracker || !tracker.usable('gemini')) return null;
+    const g = createLLMInner({ ...settings, provider: 'gemini' });
+    return g.ready ? g : null;
+  };
+  const viaGemini = (name, p) => {
+    const g = p && p.imageDataUrl ? geminiForImage() : null;
+    if (!g) return null;
+    return g[name](p).catch((e) => { noteFailure('gemini', e); if (p && p.signal && p.signal.aborted) throw e; return null; });
+  };
+  const localStream = wrap((p) => run({ maxTokens: 2048, ...p, onToken: p.onToken || (() => {}) }));
+  const localComplete = wrap((p) => run({ maxTokens: p.maxTokens || 512, ...p, onToken: p.onToken || p.onDelta || (() => {}) }));
+  return { provider: 'local', model, apiKey: 'ollama', ready: true,
+    stream: async (p) => { const r = viaGemini('stream', p); const v = r ? await r : null; return v != null ? v : localStream(p); },
+    complete: async (p) => { const r = viaGemini('complete', p); const v = r ? await r : null; return v != null ? v : localComplete(p); } };
+}
 // settings.forceProvider: a caller that must test one provider (the key check) skips the resolver.
 function resolveSource(settings) {
   if (!tracker || settings.forceProvider || !tracker.choice) return null;
@@ -315,29 +369,7 @@ function resolveSource(settings) {
 function createLLM(settings) {
   const resolved = (!(process.env.DASH_COMPANION_CLAUDE_API === '1') && !(hosted && hosted.active())) ? resolveSource(settings) : null;
   if (resolved) {
-    if (resolved.source === 'local') {
-      const model = settings.localModel || LOCAL_MODEL_DEFAULT;
-      const run = (args) => streamOllama({ ...args, model: args.model || model });
-      const wrap = (fn) => async (p) => { try { const r = await fn(p); noteSuccess('local'); return r; } catch (e) { noteFailure('local', e); throw e; } };
-      // A screenshot on a CPU-only PC took ~33 s (measured 2026-11-24), so an ask that carries one goes
-      // to Gemini when it is ready and has asks left; text stays on this PC. If Gemini is out or fails,
-      // the local model still answers (slowly) rather than the ask failing.
-      const geminiForImage = () => {
-        if (!tracker || !tracker.usable('gemini')) return null;
-        const g = createLLMInner({ ...settings, provider: 'gemini' });
-        return g.ready ? g : null;
-      };
-      const viaGemini = (name, p) => {
-        const g = p && p.imageDataUrl ? geminiForImage() : null;
-        if (!g) return null;
-        return g[name](p).catch((e) => { noteFailure('gemini', e); if (p && p.signal && p.signal.aborted) throw e; return null; });
-      };
-      const localStream = wrap((p) => run({ maxTokens: 2048, ...p, onToken: p.onToken || (() => {}) }));
-      const localComplete = wrap((p) => run({ maxTokens: p.maxTokens || 512, ...p, onToken: p.onToken || p.onDelta || (() => {}) }));
-      return { provider: 'local', model, apiKey: 'ollama', ready: true,
-        stream: async (p) => { const r = viaGemini('stream', p); const v = r ? await r : null; return v != null ? v : localStream(p); },
-        complete: async (p) => { const r = viaGemini('complete', p); const v = r ? await r : null; return v != null ? v : localComplete(p); } };
-    }
+    if (resolved.source === 'local') return createLocalLLM(settings);
     if (resolved.source === 'claude-code' || resolved.none) {
       // Not ready on purpose: callers fall to the desktop's Claude Code, or say nothing is set up.
       return { provider: resolved.none ? 'none' : 'claude-code', model: '', apiKey: '', ready: false, stream: async () => { throw new Error('no AI is set up'); }, complete: async () => { throw new Error('no AI is set up'); } };
@@ -394,4 +426,4 @@ function createLLMInner(settings) {
   };
 }
 
-module.exports = { setSourceTracker, createLLM, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };
+module.exports = { setSourceTracker, setLocalModels, createLLM, createLocalLLM, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };

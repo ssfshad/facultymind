@@ -83,37 +83,132 @@ function showView(view, extra) {
 function parentWindow() { return dash2View.getWindow() || undefined; }
 
 // ── which AI answers DASH (companion/src/ai-source.js), as in main-companion.js ──
-function createAiSources() {
-  const { createLLM, setSourceTracker } = dash('companion/src/llm');
+// DASH-W6 (Shad, 2026-12-08): Claude first; when it is signed out, offline or failing, the local
+// model answers. DASH's own Settings model when it has one, else FacultyMind's (Settings > Local
+// Model, qwen2.5:3b by default). A screenshot only ever goes to a vision model (offline-fallback.js).
+function appLocalModel() {
+  try {
+    const router = require('../modules/ai/model-router');
+    return router.isLocalEnabled() ? String(router.getOllamaModel() || '') : '';
+  } catch (_) { return ''; }
+}
+// The person's answer to "download a vision model?": a plain FacultyMind dialog, asked once.
+async function askVisionInstall(localModel) {
+  const { dialog } = require('electron');
+  const lm = localModel;
+  const model = lm.MODELS.find((m) => m.tag === dash('companion/src/offline-fallback').VISION_TAG);
+  let st = { installed: true }; try { st = await lm.state(); } catch (_) { /* assume installed */ }
+  const gb = ((model ? model.gb : 3.3) + (st.installed ? 0 : lm.OLLAMA_SETUP_GB)).toFixed(1);
+  const w = dash2View && dash2View.getWindow();
+  const opts = { type: 'question', title: 'DASH', buttons: ['Download', 'No, thanks'], defaultId: 0, cancelId: 1, noLink: true,
+    message: 'Download a vision model for screen help?',
+    detail: 'Claude is not available right now. DASH still answers commands and questions with FacultyMind\'s local model, but screen help (Guide and Answer) needs a model that can see your screen. Qwen3-VL 4B runs on this PC and needs about ' + gb + ' GB. DASH asks only once; you can add it later in DASH Settings.' };
+  const r = (w && !w.isDestroyed() && w.isVisible() && !w.isMinimized()) ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts);
+  return r && r.response === 0;
+}
+
+function createAiSources(opts = {}) {
+  const { createLLM, createLocalLLM, setSourceTracker, setLocalModels } = dash('companion/src/llm');
   const aiSourceMod = dash('companion/src/ai-source');
-  const localModel = dash('companion/src/local-model');
+  const localModel = opts.localModel || dash('companion/src/local-model');
+  const offline = dash('companion/src/offline-fallback');
+  const appModel = opts.appLocalModel || appLocalModel;
   aiSource = aiSourceMod.create({ file: path.join(dataRoot, 'companion', 'ai-source.json'), onChange: () => { try { send('home:ai', aiSource.status()); } catch (_) { /* ok */ } } });
   setSourceTracker(aiSource);
   const announce = () => { try { const line = aiSource.notice(); if (line && companion && companion.flash) companion.flash(line, 7000); } catch (_) { /* ok */ } };
+  const flash = (line, ms) => { try { if (companion && companion.flash) companion.flash(line, ms || 7000); } catch (_) { /* overlay gone */ } };
   let localJob = null;
+  let installed = [];   // what Ollama has, as of the last look
+  const localModels = () => offline.pickLocalModels({ own: store.getSettings().localModel || '', app: appModel(), installed });
+
   async function refreshAiReady() {
     const s = store.getSettings();
-    let cli = false; try { cli = !!(await ai.status()).cli && !ai.signedOutResting(); } catch (_) { /* ok */ }
+    let claude = false;
+    try { const st = await ai.status(); claude = (!!st.cli && !ai.signedOutResting()) || !!st.apiKey; } catch (_) { /* ok */ }
     let local = false;
     try {
+      const want = s.localModel || appModel();
       let st = await localModel.state();
-      if (!st.running && st.installed && s.localModel && !localJob) { await localModel.start(); st = await localModel.state(); if (st.running) localModel.warm(s.localModel); }
-      local = st.running && !!s.localModel && st.models.includes(s.localModel);
+      if (!st.running && st.installed && want && !localJob) { await localModel.start(); st = await localModel.state(); if (st.running && s.localModel) localModel.warm(s.localModel); }
+      installed = st.models || [];
+      local = st.running && offline.hasModel(installed, want);
     } catch (_) { /* ok */ }
-    aiSource.setReady({ 'claude-code': cli, gemini: !!(s.apiKeys && s.apiKeys.gemini), local });
+    aiSource.setReady({ 'claude-code': claude, gemini: !!(s.apiKeys && s.apiKeys.gemini), local });
     announce();
   }
+
+  // The DASH Settings download (home:ai:local:setup), also started by the vision offer. keepText:
+  // the downloaded model sees screens only; text stays on the model it was on (8 GB laptops).
+  async function setupLocal(tag, select, keepText) {
+    const lm = localModel;
+    const model = lm.MODELS.find((m) => m.tag === String(tag || ''));
+    if (!model) throw new Error('Unknown model.');
+    if (localJob) throw new Error('A download is already running.');
+    const ctl = new AbortController();
+    const job = { ctl, progress: { stage: 'starting', done: 0, total: 0 } };
+    localJob = job;
+    const report = (p) => { job.progress = p; send('home:ai-progress', p); };
+    try {
+      let st = await lm.state();
+      if (!st.installed) await lm.install(path.join(dataRoot, 'companion', 'downloads'), report, ctl.signal);
+      else if (!st.running) await lm.start();
+      st = await lm.state();
+      if (!st.models.includes(model.tag)) await lm.pull(model.tag, report, ctl.signal);
+      report({ stage: 'warming', done: 0, total: 0 });
+      if (!keepText) { await lm.warm(model.tag); store.setSettings({ localModel: model.tag }); }
+      await refreshAiReady();
+      if (select) aiSource.setChoice('local');
+      report({ stage: 'done', done: 1, total: 1 });
+      return { ok: true };
+    } catch (e) {
+      const msg = ctl.signal.aborted ? 'Download cancelled.' : String((e && e.message) || e);
+      report({ stage: 'error', message: msg });
+      return { ok: false, message: msg };
+    } finally { localJob = null; }
+  }
+
+  const visionOffer = offline.createVisionOffer({
+    file: path.join(dataRoot, 'companion', 'vision-offer.json'),
+    ask: opts.askVision || (() => askVisionInstall(localModel)),
+    install: opts.installVision || (async () => {
+      flash('Downloading the vision model. DASH says when screen help is ready.', 6000);
+      const r = await setupLocal(offline.VISION_TAG, false, true);
+      flash(r.ok ? 'The vision model is ready. Screen help now works on this PC.' : 'The vision model did not download: ' + r.message, 8000);
+      return r;
+    }),
+    log: (m) => log('[dash2] ' + m),
+  });
+  setLocalModels(localModels, () => visionOffer.noVision());
+
+  // A screen ask from solve names a screenshot file instead of carrying it.
+  function fileDataUrl(file) {
+    try { const b = fs.readFileSync(String(file)); return 'data:image/' + (/\.png$/i.test(String(file)) ? 'png' : 'jpeg') + ';base64,' + b.toString('base64'); } catch (_) { return ''; }
+  }
   async function viaOtherSource(p, o) {
-    const llm = createLLM(store.getSettings());
+    const s = store.getSettings();
+    const local = aiSource.active().source === 'local';
+    // Local is built directly: createLLM only resolves to it when it is the saved choice.
+    const llm = local ? createLocalLLM(s) : createLLM(s);
     if (!llm.ready) return null;
-    try { const text = await llm.complete({ system: o && o.system, turns: [{ role: 'user', text: p }], imageDataUrl: o && o.image, maxTokens: (o && o.maxTokens) || 1024, onDelta: o && o.onDelta, signal: o && o.signal }); return { text: String(text || ''), via: llm.provider, model: llm.model }; } catch (_) { return null; }
+    const image = (o && o.image) || (o && o.imagePath ? fileDataUrl(o.imagePath) : '');
+    if (o && o.imagePath && !image) return null;
+    if (local && image) { try { installed = (await localModel.state()).models || installed; } catch (_) { /* last look stands */ } }
+    try {
+      const text = await llm.complete({ system: o && o.system, turns: [{ role: 'user', text: p }], imageDataUrl: image || undefined, maxTokens: (o && o.maxTokens) || 1024, onDelta: o && o.onDelta, signal: o && o.signal });
+      return { text: String(text || ''), via: llm.provider, model: llm.model };
+    } catch (e) {
+      if (e && e.code === 'no_vision') return { error: 'no_vision', detail: e.line || offline.NO_VISION_LINE };
+      return null;
+    }
   }
   async function completeWithFallback(p, o) {
+    // Claude first: another source answers first only when it is the saved choice or Claude is
+    // not usable now (signed out, no login, or marked down after a failure; it is retried later).
     const a = aiSource.active();
-    if (aiSource.choice && a.source && a.source !== 'claude-code') { const r = await viaOtherSource(p, o); if (r) return r; }
+    if (a.source && a.source !== 'claude-code') { const r = await viaOtherSource(p, o); if (r) return r; }
     const r = await ai.complete(p, o);
-    if (r && r.error && r.error !== 'no_ai') {
-      const reason = aiSourceMod.classifyFailure('claude-code', r);
+    if (r && r.error) {
+      const reason = r.error === 'no_ai' ? 'signedout' : aiSourceMod.classifyFailure('claude-code', r);
       if (reason) aiSource.markDown('claude-code', reason);
       announce();
       const b = aiSource.active();
@@ -121,10 +216,12 @@ function createAiSources() {
     } else if (r && !r.error) aiSource.markUp('claude-code');
     return r;
   }
-  timers.push(setTimeout(() => refreshAiReady().catch(() => {}), 3000));
-  timers.push(setInterval(() => refreshAiReady().catch(() => {}), 60 * 1000));
-  for (const t of timers) if (t.unref) t.unref();
-  return { refreshAiReady, completeWithFallback, localModel, createLLM, getJob: () => localJob, setJob: (j) => { localJob = j; } };
+  if (!opts.noTimers) {
+    timers.push(setTimeout(() => refreshAiReady().catch(() => {}), 3000));
+    timers.push(setInterval(() => refreshAiReady().catch(() => {}), 60 * 1000));
+    for (const t of timers) if (t.unref) t.unref();
+  }
+  return { refreshAiReady, completeWithFallback, localModel, createLLM, setupLocal, localModels, visionOffer, getJob: () => localJob, setJob: (j) => { localJob = j; } };
 }
 
 // ── settings the dashboard may change (main-companion.js settingsPatch, minus stats/hosted/sync) ──
@@ -224,34 +321,7 @@ function registerHomeIpc(sources) {
     const hw = await lm.detectHardware(); const st = await lm.state(); const s = store.getSettings();
     return { hw, ollama: st, rec: lm.recommend(hw, { installed: st.installed, have: st.models }), models: lm.MODELS, runtimeGb: lm.OLLAMA_SETUP_GB, claude: !!(await ai.status()).cli, geminiKey: !!(s.apiKeys && s.apiKeys.gemini), localModel: s.localModel || '', aiStudioUrl: dash('companion/src/get-started').AI_STUDIO_URL };
   });
-  handle('home:ai:local:setup', async (tag, select) => {
-    const lm = sources.localModel;
-    const model = lm.MODELS.find((m) => m.tag === String(tag || ''));
-    if (!model) throw new Error('Unknown model.');
-    if (sources.getJob()) throw new Error('A download is already running.');
-    const ctl = new AbortController();
-    const job = { ctl, progress: { stage: 'starting', done: 0, total: 0 } };
-    sources.setJob(job);
-    const report = (p) => { job.progress = p; send('home:ai-progress', p); };
-    try {
-      let st = await lm.state();
-      if (!st.installed) await lm.install(path.join(dataRoot, 'companion', 'downloads'), report, ctl.signal);
-      else if (!st.running) await lm.start();
-      st = await lm.state();
-      if (!st.models.includes(model.tag)) await lm.pull(model.tag, report, ctl.signal);
-      report({ stage: 'warming', done: 0, total: 0 });
-      await lm.warm(model.tag);
-      store.setSettings({ localModel: model.tag });
-      await sources.refreshAiReady();
-      if (select) aiSource.setChoice('local');
-      report({ stage: 'done', done: 1, total: 1 });
-      return { ok: true };
-    } catch (e) {
-      const msg = ctl.signal.aborted ? 'Download cancelled.' : String((e && e.message) || e);
-      report({ stage: 'error', message: msg });
-      return { ok: false, message: msg };
-    } finally { sources.setJob(null); }
-  });
+  handle('home:ai:local:setup', (tag, select) => sources.setupLocal(tag, select, false));
   handle('home:ai:local:cancel', () => { const j = sources.getJob(); if (j) j.ctl.abort(); return { ok: true }; });
   handle('home:learned:forget', (kind, id) => (companion.learnedForget ? companion.learnedForget(kind, id) : null));
   handle('home:learned:clear', (kind) => (companion.learnedClear ? companion.learnedClear(kind) : null));
@@ -493,4 +563,7 @@ function speak(text) {
 
 module.exports = { start, shutdown, setAppRouter, say, speak, DASH_DIR, isStarted: () => started && !stopped,
   // tests only: the electron that src/dash2 files see; the router main.js installed
-  _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter } };
+  _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter,
+    // DASH-W6: the AI sources with fakes for DASH's store, Claude and Ollama; FacultyMind's model getter
+    appLocalModel,
+    aiSources: ({ dataRoot: d, store: st, ai: a, ...opts }) => { dataRoot = d; store = st; ai = a; return createAiSources({ noTimers: true, ...opts }); } } };
