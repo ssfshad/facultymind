@@ -89,10 +89,13 @@ describe('one app: DASH is FacultyMind\'s assistant', () => {
   });
 
   test('every copyright line in the shipped licence files names Shad only', () => {
+    // Library/project credits Shad approved by name (2026-12-08), allowed in THIRD_PARTY_NOTICES only.
+    const APPROVED_CREDITS = [/Copyright \(c\) 2024 OpenWhispr Team\b/];
     for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'src/dash2/LICENSE', 'src/dash2/NOTICE']) {
       const p = path.join(ROOT, f);
       if (!fs.existsSync(p)) continue;
       for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
+        if (f === 'THIRD_PARTY_NOTICES' && APPROVED_CREDITS.some((re) => re.test(line))) continue;
         if (/copyright \(c\)/i.test(line)) assert.match(line, /Copyright \(c\) 2026 Shad\b/, f + ': ' + line);
       }
     }
