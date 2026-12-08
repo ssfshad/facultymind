@@ -8,9 +8,9 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "build": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && electron-builder",
-    "build:win": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && electron-builder --win",
-    "build:mac": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && electron-builder --mac",
+    "build": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && node scripts/fetch-dash2-resources.js --check && electron-builder",
+    "build:win": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && node scripts/fetch-dash2-resources.js --check && electron-builder --win",
+    "build:mac": "node scripts/prepare-offline-assets.js && node scripts/fetch-dash2-resources.js && node scripts/fetch-dash2-resources.js --check && electron-builder --mac",
     "test": "node tests/run.js",
     "bench": "node bench/run.js",
     "eval": "node eval/run.js",
