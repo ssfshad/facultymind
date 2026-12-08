@@ -85,7 +85,7 @@ describe('encryption: anonymise / reAssociate', () => {
     const fs = require('fs');
     const path = require('path');
     const src = fs.readFileSync(path.join(h.ROOT, 'src/modules/ai/model-router.js'), 'utf8');
-    for (const fn of ['sendClaude', 'sendGPT4o', 'sendGemini', 'sendOpenRouter']) {
+    for (const fn of ['sendClaude', 'sendGPT4o', 'sendGemini', 'sendOpenRouter', 'sendClaudeLogin']) {
       const direct = [...src.matchAll(new RegExp(`(?<!function |sendCloud\\()\\b${fn}\\(`, 'g'))];
       assert.equal(direct.length, 0, `${fn}( is called directly, bypassing sendCloud`);
       assert.ok(src.includes(`sendCloud(${fn},`), `${fn} is never routed through sendCloud`);
@@ -97,19 +97,44 @@ describe('encryption: anonymise / reAssociate', () => {
       'src/dash2/companion/src/ask-error.js',  // only names the provider in an error line ("generativelanguage" -> Gemini)
       'src/dash2/companion/src/llm.js',        // DASH's own Gemini / Anthropic / OpenAI answer providers (the person's keys)
       'src/dash2/companion/src/stt.js',        // DASH's cloud speech-to-text fallback (OpenAI / Gemini keys)
-      'src/dash2/src/ai.js',                   // DASH's Anthropic API path (the person's own key)
+      'src/dash2/src/ai.js',                   // DASH's Claude path: Claude Code CLI (`claude -p` through the shared pool) and the Anthropic API key
+      'src/dash2/src/claude-pool.js',          // re-exports FacultyMind's shared Claude pool for DASH's ai.js (calls it directly, not through sendCloud)
+      'src/dash2/companion/src/reflex/fastroute.js', // DASH's FastRoute intent router: fetch to FASTROUTE_BASE_URL with the person's key; off without one
     ]);
+    // FacultyMind's own transport for "Claude (my login)": spawns `claude -p`. model-router reaches it only
+    // through sendCloud (sendClaudeLogin, checked above); any other require of it outside the files named here fails.
+    const FM_TRANSPORT = new Set(['src/modules/ai/claude-pool.js']);
+    // Code forms only, never mentions in comments: full-line comments are dropped before the match.
+    // S2 (DASH-W8): widened with @google/genai, NVIDIA's endpoint, FastRoute and the Claude CLI pool.
+    const CLOUD = new RegExp([
+      'api\\.anthropic\\.com', 'api\\.openai\\.com', 'generativelanguage', 'openrouter\\.ai\\/api',
+      '@anthropic-ai\\/sdk', "require\\('openai'\\)", '@google\\/generative-ai',
+      '@google\\/genai', 'integrate\\.api\\.nvidia', 'FASTROUTE_BASE_URL',
+      'createClaudePool', 'getPool\\(\\)\\.run', '[\'"]-p[\'"]',
+    ].join('|'));
+    const code = (t) => t.split(/\r?\n/).filter(l => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n');
     const hits = [];
     (function walk(dir) {
       for (const f of fs.readdirSync(dir)) {
         const p = path.join(dir, f);
         if (fs.statSync(p).isDirectory()) { if (!/renderer/.test(p)) walk(p); continue; }
         if (!p.endsWith('.js') || p.endsWith('model-router.js') || p.endsWith('whisperflow.js')) continue;
-        if (DASH2_OWN_CLOUD.has(path.relative(h.ROOT, p).split(path.sep).join('/'))) continue;
-        if (/api\.anthropic\.com|api\.openai\.com|generativelanguage|openrouter\.ai\/api|@anthropic-ai\/sdk|require\('openai'\)|@google\/generative-ai/.test(fs.readFileSync(p, 'utf8'))) hits.push(p);
+        const rel = path.relative(h.ROOT, p).split(path.sep).join('/');
+        if (DASH2_OWN_CLOUD.has(rel) || FM_TRANSPORT.has(rel)) continue;
+        if (CLOUD.test(code(fs.readFileSync(p, 'utf8')))) hits.push(rel);
       }
     })(path.join(h.ROOT, 'src'));
     assert.deepEqual(hits, []);
+    // The widened pattern really catches each form (guards against a typo that matches nothing).
+    for (const s of ["require('@google/genai')", "baseURL: 'https://integrate.api.nvidia.com/v1'", 'fetch(process.env.FASTROUTE_BASE_URL)',
+      "createClaudePool({})", 'getPool().run({})', "spawn('claude', ['-p'])", "require('openai')"]) {
+      assert.ok(CLOUD.test(code(s)), s);
+    }
+    assert.ok(!CLOUD.test(code("// runs `claude -p` through src/claude-pool.js\n  // FASTROUTE_BASE_URL")), 'comments do not count');
+    // An exemption that no longer matches anything is stale: remove it from the list.
+    for (const rel of [...DASH2_OWN_CLOUD, ...FM_TRANSPORT]) {
+      assert.ok(CLOUD.test(code(fs.readFileSync(path.join(h.ROOT, rel), 'utf8'))), 'stale exemption: ' + rel);
+    }
   });
 });
 
