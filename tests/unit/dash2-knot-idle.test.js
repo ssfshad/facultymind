@@ -79,6 +79,45 @@ describe('knot overlay idle CPU', () => {
     assert.equal(engine.knot.stats().errors, 0);
   });
 
+  test('a held surface (bubble, tour card) parks when white, draws the glow slowly when coloured', () => {
+    const { engine, run } = page();
+    const { knot, thread } = engine;
+    knot.setState('ready');
+    run(2);
+    assert.ok(thread.reachTo({ x: 400, y: 300 }), 'surface thread out');
+    thread.setHeld(true);
+    run(5);
+    let s = knot.stats();
+    assert.equal(s.frozen, true, 'strand frozen under the surface');
+    assert.equal(s.loopRunning, false, 'white and held: parked');
+    let f = s.frames;
+    run(5);
+    assert.equal(knot.stats().frames, f, 'nothing drawn while parked');
+    // Thinking: the glow breathes, drawn at about heldGlowFps (10), not 30.
+    knot.setState('thinking');
+    assert.equal(knot.stats().loopRunning, true, 'a state change wakes it');
+    run(2);
+    f = knot.stats().frames;
+    run(10);
+    const perSec = (knot.stats().frames - f) / 10;
+    assert.ok(perSec >= 8 && perSec <= 12, 'held glow at ~10 fps, got ' + perSec);
+    // Speaking keeps the full rate: the voice level moves the colour.
+    knot.setState('speaking');
+    run(1);
+    f = knot.stats().frames;
+    run(2);
+    assert.ok((knot.stats().frames - f) / 2 >= 25, 'speaking draws at the normal rate');
+    // Back to white: parks again; letting the surface go wakes it.
+    knot.setState('ready');
+    run(3);
+    assert.equal(knot.stats().loopRunning, false);
+    thread.setHeld(false);
+    assert.equal(knot.stats().loopRunning, true);
+    run(1);
+    assert.equal(knot.stats().frozen, false);
+    assert.equal(knot.stats().errors, 0);
+  });
+
   test('an idle tick from the host does not wake a parked DASH', () => {
     const { engine, run } = page();
     engine.knot.sleep(); run(20);

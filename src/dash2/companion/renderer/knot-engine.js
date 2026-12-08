@@ -1111,9 +1111,15 @@
       const rest = state === 'idle' || state === 'ready' || state === 'sleeping';
       // Settled at rest the shape is finished: one last paint, then only the hover runs.
       const settled = !active && state === 'idle' && !tint.name && !frozen && !thread && !mark && !poseMoving();
-      const quiet = asleep || (settled && drewQuiet);
+      // DASH-W7: a surface is held open and the strand is frozen. Unless DASH is listening or
+      // speaking (the level moves the colour), the only thing left that changes is the glow's
+      // slow breath: white (idle, ready) parks after one frame like sleep; a coloured glow is
+      // drawn at a low rate. Any change goes through requestDraw and wakes it.
+      const calm = frozen && !active && !poseMoving() && state !== 'listening' && state !== 'speaking';
+      const calmWhite = calm && !tint.name;
+      const quiet = asleep || (settled && drewQuiet) || (calmWhite && drewQuiet);
       const big = !!(drag || travel || gesture || fileHover || burst || trace);
-      const fast = !!(active || (!rest && !frozen)), interval = quiet ? 1000 / CH.asleepFps : fast ? (lowPower && !big ? IN.frame.rest : IN.frame.active) : IN.frame.rest;
+      const fast = !!(active || (!rest && !frozen)), interval = quiet ? 1000 / CH.asleepFps : calm ? 1000 / CH.heldGlowFps : fast ? (lowPower && !big ? IN.frame.rest : IN.frame.active) : IN.frame.rest;
       // The moment something starts moving, the next frame is drawn: no waiting out a rest interval.
       if (fast && !wasFast) nextDue = ms;
       wasFast = fast;
@@ -1129,9 +1135,9 @@
         try {
           if (quiet) {
             updateHover(dt, t);
-            // Asleep and the hover has settled: one static frame, then nothing runs at all
-            // (no timer, no frame callback) until requestDraw/wake starts the loop again.
-            if (asleep && hoverAmp < CH.hoverStep * .5 && hoverBreath < .001) { hoverAmp = 0; hoverBreath = 0; hoverY = 0; writeHover(1); return; }
+            // Asleep (or held, white and calm) and the hover has settled: one static frame, then
+            // nothing runs at all (no timer, no frame callback) until requestDraw/wake starts it again.
+            if ((asleep || calmWhite) && hoverAmp < CH.hoverStep * .5 && hoverBreath < .001) { hoverAmp = 0; hoverBreath = 0; hoverY = 0; writeHover(1); return; }
             waitQuietly(); return;
           }
           step(dt, t);
@@ -1145,7 +1151,7 @@
             return;
           }
           render(t);
-          drewQuiet = settled;
+          drewQuiet = settled || calmWhite;
         } catch (e) { recover(e); }
       }
       // Handlers called from the step may already have scheduled a frame.

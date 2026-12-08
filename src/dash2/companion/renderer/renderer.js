@@ -1361,6 +1361,7 @@
   const tourEl = $('#tour'), tourTuck = $('#tour-tuck');
   const trKicker = $('#tr-kicker'), trDots = $('#tr-dots'), trProgress = $('#tr-progress'), trTitle = $('#tr-title'), trBody = $('#tr-body'), trMid = $('#tr-mid'), trStatus = $('#tr-status'), trActions = $('#tr-actions'), trSkip = $('#tr-skip');
   let tourMic = false, tourMicTimer = null, tourHeardMs = 0, tourLevelAt = 0, tourHeardSent = false, tourBars = null, tourBarsRaf = 0;
+  let tourLevelsSeq = 0, tourBarsSeq = -1, tourBarsAt = 0, tourBarsOn = null;   // paintTourBars: repaint on a new level only
   const tourLevels = new Array(34).fill(0);
   // Timings of the morph and the fold (ms). The frame eases over MORPH, the
   // old words are gone by GHOST, the new ones are in by GHOST + IN.
@@ -1746,16 +1747,21 @@
   function tourLevel(level) {
     const v = Math.min(1, Math.max(0, (level || 0) * 7)), now = Date.now();
     if ((level || 0) > tourPeak) tourPeak = level || 0;
-    tourLevels.push(v); tourLevels.shift();
+    tourLevels.push(v); tourLevels.shift(); tourLevelsSeq++;
     // The bars move for anything; only the person counts, not DASH's own line.
     if (speakingNow) { tourHeardMs = 0; tourLevelAt = 0; return; }
     if (v > .22) { if (tourLevelAt) tourHeardMs += Math.min(60, now - tourLevelAt); tourLevelAt = now; }
     else if (now - tourLevelAt > 400) tourLevelAt = 0;
     if (tourHeardMs >= 500 && !tourHeardSent) { tourHeardSent = true; tourSend('tour-mic-heard'); }
   }
+  // DASH-W7: the meter repaints only when a new level came in, at most 30 times a second.
+  // Every repaint of this transparent full-screen window costs the GPU and the browser process.
   function paintTourBars() {
     tourBarsRaf = tourMic ? requestAnimationFrame(paintTourBars) : 0;
     if (!tourBars) return;
+    const now = performance.now();
+    if (tourBars === tourBarsOn && (tourLevelsSeq === tourBarsSeq || now - tourBarsAt < 32)) return;
+    tourBarsOn = tourBars; tourBarsSeq = tourLevelsSeq; tourBarsAt = now;
     const ctx = tourBars.getContext('2d'), w = tourBars.width, h = tourBars.height, n = tourLevels.length, gap = 4, bw = (w - gap * (n - 1)) / n;
     ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff';
     for (let i = 0; i < n; i++) { const env = Math.sin((i + .5) / n * Math.PI), bh = Math.max(3, h * (.08 + .9 * tourLevels[i] * (.35 + .65 * env))); ctx.fillRect(i * (bw + gap), (h - bh) / 2, bw, bh); }

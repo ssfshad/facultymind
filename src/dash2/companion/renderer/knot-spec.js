@@ -234,6 +234,8 @@
     loose: { lobe: 1, toward: [.8, -.6], stem: 2.6, width: .58, tipWidth: .457, edge: .12, rest: 40, reach: 56, flight: 50, micPulse: .05, threadSpeed: 300, threadMin: .2 },
     spin: { ease: 3.5, stiff: 90, damp: 17, lead: .2, waitFor: .55, waitEase: 9 },
     hoverEase: 4, hoverStep: .25, asleepFps: 20, dragSmooth: .3,
+    // A surface held open with a coloured glow: only the glow's 2.6 s breath moves (DASH-W7).
+    heldGlowFps: 10,
     // Moving, it is a strand with weight, not a picture sliding across the screen.
     motion: { smooth: 16, jump: 240, lagPer: .03, lagMax: 18, lagReach: 44, rippleFull: 800, ripple: 1.8, rippleWaves: 5, waveRate: 13, whip: 5, whipWaves: .9, dragTailAt: 480 },
     // shaped(flat, face, loose, spin rad/s, hover [px, rate, breath], scale, tempo)
