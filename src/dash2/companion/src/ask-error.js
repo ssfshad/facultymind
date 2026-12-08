@@ -45,15 +45,15 @@ function plainAskError(provider, raw) {
   if (/^No AI is set up/i.test(text)) return text;
   // DASH-W6: a screen ask with no vision model to send it to (offline-fallback.js): its own lines.
   { const m = /(Screen help needs Claude or a local vision model[^\n]*|The local vision model is still downloading[^\n]*)/.exec(text); if (m) return m[1]; }
-  if (/no_ai/i.test(text)) return 'No AI is set up yet. Add a free Gemini key in ' + keys + ', or sign in to Claude Code.';
+  if (/no_ai/i.test(text)) return 'No AI is set up yet. Add a free Gemini key in ' + keys + ', or sign in to Claude (my login).';
   if (/aborted|AbortError/i.test(text)) return 'Stopped.';
-  if (SIGNED_OUT.test(text)) return 'Claude Code is signed out on this computer. The quick fix: paste a free Gemini key on the dashboard, under Settings, Keys. Or sign Claude Code back in.';
+  if (SIGNED_OUT.test(text)) return 'Claude (my login) is signed out on this computer. The quick fix: paste a free Gemini key on the dashboard, under Settings, Keys. Or sign in to Claude again.';
   if (NET.test(text)) return 'I could not reach ' + who + '. Check your internet and ask again.';
   // Before the quota check: Anthropic's credit error mentions billing too.
   if (/\b402\b|more credits|credit balance|insufficient.{0,12}credit|out of credits/i.test(text)) {
     return Who + ' is out of credits on this account. Add credit there, or use a free Gemini key in ' + keys + '.';
   }
-  if (/cli_spend_limit|usage limit/i.test(text)) return 'Claude Code is out of usage on your plan for now. Try again later, or add a free Gemini key in ' + keys + '.';
+  if (/cli_spend_limit|usage limit/i.test(text)) return 'Claude (my login) is out of usage on your plan for now. Try again later, or add a free Gemini key in ' + keys + '.';
   if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests/i.test(text)) {
     if (name === 'Gemini') return 'Your free Gemini key hit its limit. Wait a minute and ask again. If it keeps happening, today\'s free asks are used up; they come back tomorrow.';
     return Who + ' hit its usage limit. Wait a minute and ask again.';
@@ -61,13 +61,13 @@ function plainAskError(provider, raw) {
   if (/\b50[234]\b|\b529\b|UNAVAILABLE|overloaded|high demand|temporarily/i.test(text)) return Who + ' is busy right now. Ask again in a few seconds.';
   // Claude Code gave no word in time, and the pool says why (src/claude-pool.js quietEnd, 0.1.32).
   // Overloaded, rate limits, signed out and no plan are caught by the lines above.
-  if (/kept retrying: no response from Claude/i.test(text)) return 'Claude Code could not reach Claude. Check your internet and ask again.';
-  if (/Claude Code did not start within/i.test(text)) return 'Claude Code did not start in time on this computer. Ask again. If it keeps happening, a free Gemini key in ' + keys + ' answers without it.';
-  if (/kept retrying: /i.test(text)) return 'Claude Code could not get an answer from Claude just now. Ask again in a minute.';
+  if (/kept retrying: no response from Claude/i.test(text)) return 'Claude (my login) could not reach Claude. Check your internet and ask again.';
+  if (/Claude Code did not start within/i.test(text)) return 'Claude (my login) did not start in time on this computer. Ask again. If it keeps happening, a free Gemini key in ' + keys + ' answers without it.';
+  if (/kept retrying: /i.test(text)) return 'Claude (my login) could not get an answer from Claude just now. Ask again in a minute.';
   if (/timed? ?out|cli_timeout|deadline/i.test(text)) return Who + ' took too long to answer. Ask again.';
   if (/API key not valid|API_KEY_INVALID|invalid.{0,12}(api.?)?key|authentication|unauthori[sz]ed|\b401\b/i.test(text)) return Who + ' did not accept your key. Check it in ' + keys + '; the Test button there says what is wrong.';
   if (/PERMISSION_DENIED|SERVICE_DISABLED|forbidden|\b403\b/i.test(text)) return Who + ' refused this key. Check it in ' + keys + '.';
-  if (/location|region|not supported in your/i.test(text)) return 'Gemini\'s free key does not work where you are. Claude Code or an Anthropic key in ' + keys + ' works instead.';
+  if (/location|region|not supported in your/i.test(text)) return 'Gemini\'s free key does not work where you are. Claude (my login) or an Anthropic key in ' + keys + ' works instead.';
   if (/\b404\b|not found|no longer available/i.test(text)) return Who + ' no longer offers the model DASH asked for. Use another key in ' + keys + ' for now.';
   if (/SAFETY|blocked|content policy|refus/i.test(text)) return Who + ' would not answer that one. Try asking another way.';
   if (/incomplete model reply|max_tokens|MAX_TOKENS/i.test(text)) return 'The answer got cut off. Ask again, or ask for less at once.';

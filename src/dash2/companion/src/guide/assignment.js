@@ -59,10 +59,10 @@ const SIGNED_OUT = /cli_not_logged_in|not logged in|\/login|failed to authentica
 
 function friendlyError(e) {
   const m = String((e && e.message) || e || 'error');
-  if (SIGNED_OUT.test(m)) return 'Claude Code is signed out on this computer. The quick fix: paste a free Gemini key on the dashboard, under Settings, Keys. Or sign Claude Code back in.';
-  if (/assignment spend limit/i.test(m)) return 'Today\'s assignment budget on your Anthropic key is used up (about $3). It resets at midnight. Claude Code or a Gemini key has no daily cap: Settings > Keys.';
+  if (SIGNED_OUT.test(m)) return 'Claude (my login) is signed out on this computer. The quick fix: paste a free Gemini key on the dashboard, under Settings, Keys. Or sign in to Claude again.';
+  if (/assignment spend limit/i.test(m)) return 'Today\'s assignment budget on your Anthropic key is used up (about $3). It resets at midnight. Claude (my login) or a Gemini key has no daily cap: Settings > Keys.';
   if (/cli_spend_limit|\b429\b|quota|usage limit|rate limit/i.test(m)) return 'The AI is out of quota for now. Try again in a little while.';
-  if (/no_ai|no AI is set up/i.test(m)) return 'No AI is set up. Sign in to Claude Code, or add a key in Settings > Keys.';
+  if (/no_ai|no AI is set up/i.test(m)) return 'No AI is set up. Sign in to Claude (my login), or add a key in Settings > Keys.';
   return plainAskError('', m);
 }
 

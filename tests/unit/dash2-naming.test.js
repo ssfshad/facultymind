@@ -62,6 +62,32 @@ describe('one app: DASH is FacultyMind\'s assistant', () => {
     assert.deepEqual(hits, []);
   });
 
+  // DASH-W7: FacultyMind calls the Claude sign-in "Claude (my login)". Every string a person can
+  // read or hear says that too, not "Claude Code". Unlike visibleJs this scans EVERY string
+  // literal (error texts are returned, not written to a UI sink). Comments, regex literals
+  // (they match error text made elsewhere), console logs and identifiers ('claude-code',
+  // the `claude` CLI) are fine.
+  test('no string in src/dash2 calls the Claude login "Claude Code"', () => {
+    // Named exceptions: [file, a regex for the line, why]. Keep this short.
+    const ALLOW = [];
+    const hits = [];
+    for (const f of files(DASH, '.js')) {
+      const r = rel(f);
+      for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+        const code = line.trim();
+        if (!code || code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) continue;
+        if (/\bconsole\.(log|warn|error|info|debug)\(/.test(code)) continue;
+        if (ALLOW.some(([af, re]) => af === r && re.test(code))) continue;
+        for (const m of code.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+          const str = m[1] ?? m[2] ?? m[3] ?? '';
+          if (/Claude Code/i.test(str)) hits.push(r + ': ' + str.slice(0, 90));
+        }
+      }
+    }
+    for (const f of files(DASH, '.html')) for (const t of visibleHtml(fs.readFileSync(f, 'utf8'))) if (/Claude Code/i.test(t)) hits.push(rel(f) + ': ' + t.slice(0, 90));
+    assert.deepEqual(hits, []);
+  });
+
   test('every copyright line in the shipped licence files names Shad only', () => {
     for (const f of ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'src/dash2/LICENSE', 'src/dash2/NOTICE']) {
       const p = path.join(ROOT, f);

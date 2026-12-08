@@ -29,11 +29,11 @@ function plainKeyError(provider, raw) {
   const text = String(raw || '');
   const net = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed|network|getaddrinfo|socket hang up/i;
   if (provider === 'cli') {
-    if (/not installed|cli_missing/i.test(text)) return 'Claude Code is not on this computer. Use a free Gemini key instead.';
-    if (/cli_not_logged_in|not logged in|login/i.test(text)) return 'Claude Code is installed but not signed in. Open a terminal, run claude, sign in, then press Try again.';
-    if (/cli_spend_limit|usage limit|rate limit|quota/i.test(text)) return 'Claude Code says your plan is out of usage for now. Use a free Gemini key instead, or try again later.';
-    if (/cli_timeout|timed? ?out/i.test(text)) return 'Claude Code took too long to answer. Press Try again.';
-    return 'Claude Code did not answer. Press Try again, or use a free Gemini key instead.';
+    if (/not installed|cli_missing/i.test(text)) return 'Claude (my login) is not set up on this computer. Use a free Gemini key instead.';
+    if (/cli_not_logged_in|not logged in|login/i.test(text)) return 'Claude (my login) is installed but not signed in. Open a terminal, run claude, sign in, then press Try again.';
+    if (/cli_spend_limit|usage limit|rate limit|quota/i.test(text)) return 'Claude (my login) says your plan is out of usage for now. Use a free Gemini key instead, or try again later.';
+    if (/cli_timeout|timed? ?out/i.test(text)) return 'Claude (my login) took too long to answer. Press Try again.';
+    return 'Claude (my login) did not answer. Press Try again, or use a free Gemini key instead.';
   }
   if (provider === 'gemini') {
     if (/no key/i.test(text)) return 'Paste the key from AI Studio here.';
@@ -42,7 +42,7 @@ function plainKeyError(provider, raw) {
     if (/expired/i.test(text)) return 'This key has expired. Make a new one in AI Studio and paste it here.';
     if (/RESOURCE_EXHAUSTED|quota|rate limit|\b429\b/i.test(text)) return 'This key is out of free asks for now. Try again in a minute, or tomorrow.';
     if (/PERMISSION_DENIED|SERVICE_DISABLED|not been used|disabled|\b403\b/i.test(text)) return 'This key cannot use Gemini yet. Make the key in AI Studio, not in Google Cloud, and paste that one.';
-    if (/location|region|not supported/i.test(text)) return 'Google does not offer the free Gemini key where you are. Claude Code or an Anthropic key in Settings works instead.';
+    if (/location|region|not supported/i.test(text)) return 'Google does not offer the free Gemini key where you are. Claude (my login) or an Anthropic key in Settings works instead.';
     return 'That key did not work. Copy it again from AI Studio and paste it here.';
   }
   if (provider === 'nvidia') {

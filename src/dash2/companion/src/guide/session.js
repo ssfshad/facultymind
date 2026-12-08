@@ -428,7 +428,7 @@ class GuideSession {
 
     // The model: exactly the request it has always been sent.
     const llm = this.d.llm();
-    if (!llm || !llm.ready) { this.explain('No AI is set up yet, so I cannot guide you. Add a free Gemini key or an Anthropic key under Settings > Keys, or sign in to Claude Code. The checklist there tests each one.', { fail: true, provider: '', err: 'No AI is set up' }); return; }
+    if (!llm || !llm.ready) { this.explain('No AI is set up yet, so I cannot guide you. Add a free Gemini key or an Anthropic key under Settings > Keys, or sign in to Claude (my login). The checklist there tests each one.', { fail: true, provider: '', err: 'No AI is set up' }); return; }
     T.provider = llm.provider || '';
     const req = buildPointRequest({ task: s.task, history: s.steps, window: s.app || { title: '(no app in front)', process: '' }, elements, hint: hint || null, plan: this.planInline(), previous: s.steps.length ? null : this.previousFor(s.task) });
     const ctx = { gen, epoch, stepIndex, fg, cap, originPhys, elements, probe, provider: T.provider };

@@ -219,11 +219,11 @@ const APP_GUIDE = 'APP GUIDE (answer questions about DASH from this, not from th
   'Talking to DASH: a full chat thread lives in the desktop app under DASH > Companion. It answers questions and can create tasks, move due dates, and draft emails, each with a Confirm step before anything is written. The Ask bar on the Today tab takes one-shot requests from anywhere. ' +
   'Email has its own tab in the rail. Gmail needs no connection at all: open the Email tab, add the address you send from under "Gmail and your addresses", fill the professor email form, press "Draft email", then press "Open in Gmail" and the finished draft opens in a Gmail compose window signed in as that address, where the student presses send. Outlook is a separate optional connection and is read-only until they opt in to sending. ' +
   'Map = rail item 02 (drag the canvas, scroll to zoom). Syllabus import = the Import button, always reviewed before saving. My capture sessions = DASH > History, uploadable to the vault. Automations and Integrations = the Connections tab. ' +
-  'Keys, two of them and they are different: the DESKTOP app uses Claude, either Claude Code if it is installed or an Anthropic API key pasted in desktop Settings > AI provider. I, the Companion, use my OWN key, normally a free Google Gemini key from aistudio.google.com/apikey, pasted either in desktop Settings > "Companion AI key" (the card directly below the AI provider one) or through my gear icon in this command sheet. One Gemini key covers both my answers and speech-to-text for listening. The GPA scale for semester setup is in desktop Settings, the Data section. ' +
+  'Keys, two of them and they are different: the DESKTOP app uses Claude, either Claude (my login) if it is set up or an Anthropic API key pasted in desktop Settings > AI provider. I, the Companion, use my OWN key, normally a free Google Gemini key from aistudio.google.com/apikey, pasted either in desktop Settings > "Companion AI key" (the card directly below the AI provider one) or through my gear icon in this command sheet. One Gemini key covers both my answers and speech-to-text for listening. The GPA scale for semester setup is in desktop Settings, the Data section. ' +
   `Hotkeys: ${HOTKEY_MOD}+Shift+Space hides or shows me, ${HOTKEY_MOD}+Shift+X stops listening and vanishes. I keep running after the dashboard closes and the hotkeys keep working. "Turn off Companion" on DASH > Companion pane removes me completely and releases the hotkeys until turned back on there.`;
 
 // The one sentence for "there is no AI to answer", pointing at the checklist.
-const NO_KEY_COPY = 'No AI is set up yet. Add a free Gemini key or an Anthropic key on the dashboard, under Settings, Keys, or sign in to Claude Code. The checklist there tests each one.';
+const NO_KEY_COPY = 'No AI is set up yet. Add a free Gemini key or an Anthropic key on the dashboard, under Settings, Keys, or sign in to Claude (my login). The checklist there tests each one.';
 
 // What DASH tells someone who asks which keys they need. Until 0.1.22 it said to add a FastRoute
 // key and a Gemini key, which stopped being true in 0.1.18: hosted answers with no key, and voice
@@ -232,7 +232,7 @@ const NO_KEY_COPY = 'No AI is set up yet. Add a free Gemini key or an Anthropic 
 // FacultyMind (DASH2-1): no hosted build, so only the own-key line.
 function keysGuide() {
   const voice = 'Voice commands such as opening an app, typing and searching need no key. A FastRoute key in Settings, Keys is optional.';
-  const own = 'Answers and pointing use one of these, set in Settings, Keys: a free Gemini key, an Anthropic or Nvidia key, or Claude Code if it is installed and signed in.';
+  const own = 'Answers and pointing use one of these, set in Settings, Keys: a free Gemini key, an Anthropic or Nvidia key, or Claude (my login) if it is set up and signed in.';
   return own + ' ' + voice;
 }
 
