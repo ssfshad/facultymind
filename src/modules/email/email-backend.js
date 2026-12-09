@@ -172,9 +172,27 @@ async function fetchProfile(keychain) {
 async function fetchEmails(keychain, max = 20) {
   const auth = await getAuthClient(keychain);
   if (!auth) throw new Error("Gmail not connected");
+  return listMessages(google.gmail({ version: 'v1', auth }), 'in:inbox', max);
+}
 
-  const gmail = google.gmail({ version: 'v1', auth });
-  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q: 'in:inbox' });
+/**
+ * EMAIL-SEARCH: search with a Gmail q string (from:, subject:, newer_than:, has:attachment, in:sent, plain words).
+ * Same lightweight shape as fetchEmails. opts.gmail lets tests inject a fake client. The query is never logged.
+ */
+async function searchEmails(keychain, query, opts = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  let gmail = opts.gmail;
+  if (!gmail) {
+    const auth = await getAuthClient(keychain);
+    if (!auth) throw new Error('Gmail not connected');
+    gmail = google.gmail({ version: 'v1', auth });
+  }
+  return listMessages(gmail, q, Math.max(1, Math.min(50, opts.max || 10)));
+}
+
+async function listMessages(gmail, q, max) {
+  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q });
   const messages = res.data.messages || [];
 
   async function fetchOne(msg) {
@@ -336,6 +354,7 @@ async function signOut(keychain) {
 module.exports = {
   authenticate,
   fetchEmails,
+  searchEmails,
   getEmail,
   getAttachment,
   extractBody,

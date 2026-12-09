@@ -16,6 +16,7 @@ Intent categories:
 - SHADSYNC_QUERY     (asking about student marks, CLO attainment, PO attainment, attendance)
 - SHADSYNC_UPDATE    (entering or updating student data, marks, attendance)
 - EMAIL_FETCH        (check/refresh emails, "any new emails?", "check my inbox", "refresh emails", "sync emails")
+- EMAIL_SEARCH       (find a particular email: "find the email from Rahim", "search my emails about exam schedule", "emails from the dean this week")
 - EMAIL_RULE         (setting email filter: "today only show me...", "ignore all...")
 - EMAIL_DRAFT        (drafting or replying to an email)
 - VAULT_SAVE         (saving a file, link, note, or password)
