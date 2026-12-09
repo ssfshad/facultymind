@@ -88,6 +88,38 @@ describe('one app: DASH is FacultyMind\'s assistant', () => {
     assert.deepEqual(hits, []);
   });
 
+  // DASH-W7: text given to DASH's model (prompts, the app guide, context lines) is read back to
+  // the person, so it must not describe DASH as a separate app either: no "Companion", no
+  // "desktop app" as a second product, no "standalone" assistant.
+  test('no string in src/dash2 tells the model DASH is a separate app', () => {
+    // "FacultyMind, a desktop app for teachers" is correct; only DASH itself as "the desktop app" is not.
+    const SEPARATE = /\bthe Companion\b|I, the Companion|"?Companion AI key|DASH desktop|\bthe desktop app\b|desktop Settings|standalone voice command/i;
+    const SEPARATE_CASED = /\bDESKTOP app\b/;
+    const hits = [];
+    for (const f of files(DASH, '.js')) {
+      for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+        const code = line.trim();
+        if (!code || code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) continue;
+        if (/\bconsole\.(log|warn|error|info|debug)\(/.test(code)) continue;
+        for (const m of code.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+          const str = m[1] ?? m[2] ?? m[3] ?? '';
+          if (SEPARATE.test(str) || SEPARATE_CASED.test(str)) hits.push(rel(f) + ': ' + str.slice(0, 90));
+        }
+      }
+    }
+    assert.deepEqual(hits, []);
+  });
+
+  test('the app guide DASH\'s model gets describes FacultyMind', () => {
+    const src = fs.readFileSync(path.join(DASH, 'companion', 'index.js'), 'utf8');
+    const guide = /function appGuide\(\) \{[\s\S]*?\n\}/.exec(src);
+    assert.ok(guide, 'appGuide() found');
+    assert.match(guide[0], /I am DASH, the assistant inside FacultyMind/);
+    assert.match(guide[0], /ShadSync OBE/);
+    assert.match(guide[0], /Closing the FacultyMind window quits FacultyMind/);
+    assert.doesNotMatch(guide[0], /APP_GUIDE|standalone/i);
+  });
+
   test('every copyright line in the shipped licence files names Shad only', () => {
     // Library/project credits Shad approved by name (2026-12-08), allowed in THIRD_PARTY_NOTICES only.
     const APPROVED_CREDITS = [/Copyright \(c\) 2024 OpenWhispr Team\b/];
