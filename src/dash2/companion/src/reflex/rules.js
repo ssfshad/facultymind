@@ -225,7 +225,7 @@ function fixWindowVerb(text) {
   if (HEARD_MIN.test(t)) return sub(HEARD_MIN, 'minimize');
   return t;
 }
-function fixHeard(text) { return common.fixCommonHeard(fixWindowVerb(String(text || '').replace(HEARD_CLOSE, '$1close '))); }
+function fixHeard(text) { return require('../identity').fixHeardName(common.fixCommonHeard(fixWindowVerb(String(text || '').replace(HEARD_CLOSE, '$1close ')))); } // DASH-IDENTITY: the teacher's name
 // "Enter the recipient as X", "put the subject as Y", "add Z to cc", "change the
 // body to ...": words about a field of the thing just made. Right after a Hands
 // run they are more of that task (live 2026-11-03: the reflex layer typed "the

@@ -199,7 +199,7 @@ function createVoice({ userData, settings, log = () => {}, spawnFn = spawn, exec
     touch();
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject, at: now() });
-      try { w.send({ type: 'say', id, text: String(text || ''), speed: v.speed }); } catch (e) { pending.delete(id); reject(e); }
+      try { w.send({ type: 'say', id, text: require('../identity').forSpeech(text), speed: v.speed }); /* DASH-IDENTITY: respelt for the synthesizer only */ } catch (e) { pending.delete(id); reject(e); }
     });
   }
 
