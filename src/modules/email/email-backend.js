@@ -266,6 +266,10 @@ async function getEmail(keychain, id) {
     from_email:  from.email,
     to:          header(headers, 'To'),
     cc:          header(headers, 'Cc'),
+    // EMAIL-REPLY: threading headers (RFC 5322 ids, not Gmail ids) and where a reply goes
+    message_id:  header(headers, 'Message-ID'),
+    references:  header(headers, 'References'),
+    reply_to:    header(headers, 'Reply-To'),
     received_at: toIso(header(headers, 'Date'), data.internalDate),
     text:        texts.join('\n\n'),
     html,
@@ -325,6 +329,71 @@ function extractBody(payload) {
   return t ? b64(t.body.data).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
 }
 
+// ── EMAIL-REPLY: send one plain-text reply in the same thread ────────────────
+
+const oneLine = (v) => String(v || '').replace(/[\r\n]+/g, ' ').trim();   // header injection guard
+const ASCII = /^[\x20-\x7e]*$/;
+
+/** "Re: <subject>" once; RFC 2047 encoded word when the subject is not plain ASCII (Bangla). */
+function replySubject(subject) {
+  const s = oneLine(subject) || '(no subject)';
+  return /^re:/i.test(s) ? s : `Re: ${s}`;
+}
+function encodeHeader(v) {
+  const s = oneLine(v);
+  return ASCII.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf-8').toString('base64')}?=`;
+}
+// A display name in Bangla is encoded; the <address> part stays as it is.
+function encodeAddress(addr) {
+  const m = /^(.*?)\s*<([^>]+)>$/.exec(addr);
+  if (!m || !m[1]) return addr;
+  const name = m[1].replace(/^"|"$/g, '');
+  return ASCII.test(name) ? `"${name.replace(/"/g, '')}" <${m[2]}>` : `${encodeHeader(name)} <${m[2]}>`;
+}
+
+/**
+ * The RFC 822 message for a reply: UTF-8 plain text, base64 body (Bangla safe), threading headers.
+ * Returns the raw string (CRLF line ends); sendReply base64url-encodes it for Gmail.
+ */
+function buildReplyRaw({ to, subject, body, inReplyTo, references }) {
+  const dest = oneLine(to);
+  if (!dest) throw new Error('No recipient for the reply.');
+  const parent = oneLine(inReplyTo);
+  const refs = [...new Set([...oneLine(references).split(/\s+/), parent].filter(Boolean))].join(' ');
+  const text = String(body || '').replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n');
+  const b64body = (Buffer.from(text, 'utf-8').toString('base64').match(/.{1,76}/g) || []).join('\r\n');
+  const lines = [
+    `To: ${encodeAddress(dest)}`,
+    `Subject: ${encodeHeader(replySubject(subject))}`,
+    ...(parent ? [`In-Reply-To: ${parent}`] : []),
+    ...(refs ? [`References: ${refs}`] : []),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+  ];
+  return lines.join('\r\n') + '\r\n\r\n' + b64body + '\r\n';
+}
+function toBase64Url(s) {
+  return Buffer.from(s, 'utf-8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Send a reply with users.messages.send. Only called after the teacher approved the draft
+ * (email-draft.js sendPending). opts.gmail: a client for tests; the real one needs gmail.send.
+ */
+async function sendReply(keychain, { threadId, inReplyToMessageId, references, to, subject, body }, opts = {}) {
+  let gmail = opts.gmail;
+  if (!gmail) {
+    const auth = await getAuthClient(keychain);
+    if (!auth) throw new Error('Gmail not connected');
+    gmail = google.gmail({ version: 'v1', auth });
+  }
+  const raw = toBase64Url(buildReplyRaw({ to, subject, body, inReplyTo: inReplyToMessageId, references }));
+  const requestBody = threadId ? { raw, threadId } : { raw };
+  const res = await gmail.users.messages.send({ userId: 'me', requestBody });
+  return { id: res && res.data ? res.data.id : null, threadId: res && res.data ? res.data.threadId : threadId || null };
+}
+
 /**
  * Sign out — wipe stored Gmail tokens from keystore.
  */
@@ -341,5 +410,8 @@ module.exports = {
   extractBody,
   fetchProfile,
   getAuthClient,
-  signOut
+  signOut,
+  sendReply,        // EMAIL-REPLY
+  buildReplyRaw,
+  replySubject,
 };

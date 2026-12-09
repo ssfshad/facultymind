@@ -23,6 +23,7 @@
 
 const rules = require('../modules/ai/intent-rules');
 const fixups = require('../modules/ai/entity-fixups');
+const emailDraft = require('../modules/email/email-draft');   // EMAIL-REPLY
 
 // ── words ───────────────────────────────────────────────────────────────────
 
@@ -139,6 +140,11 @@ function decide(text, { db = null } = {}) {
   const base = { handled: true, text: words };
   const course = courseIn(t, db);
 
+  // EMAIL-REPLY: while a reply draft waits for approval, "send it" / "haa pathao" / "make it shorter" /
+  // "discard" are about it. With no draft pending this is null, so "send" never reaches email.
+  const draftTurn = emailDraft.followUpIntent(words);
+  if (draftTurn) return { ...base, kind: 'intent', why: 'email reply draft', intent: draftTurn.intent, presetIntent: draftTurn };
+
   // 1. hero phrases (BAETE / OBE words win over "desktop": the PDF goes to the Desktop)
   if ((/\bbaete\b/.test(t) && /\b(report|pdf|export|download|print)\b/.test(t) && !/^(what|why|how|explain|tell me)\b/.test(t))
     || (/\b(export|download|print|generate|make|create|prepare)\b/.test(t) && /\b(obe|attainment|accreditation|shad ?sync)\b.*\b(report|pdf)\b/.test(t))) {
@@ -164,6 +170,11 @@ function decide(text, { db = null } = {}) {
       return { ...base, kind: 'nav', why: 'screen', view: screen.view, mode: screen.mode || null, label: screen.label };
     }
   }
+
+  // EMAIL-REPLY: "reply to it / that email / Rahim's email" -> FacultyMind. "reply to THIS email" only when an
+  // email was just opened/announced in FacultyMind; otherwise it is the one on screen (Gmail in Chrome): DASH.
+  const replyHit = rules.classifyByRules(words);
+  if (replyHit && replyHit.intent === 'EMAIL_REPLY' && (!DEICTIC.test(t) || emailDraft.hasRecentEmail())) return { ...base, kind: 'intent', why: 'email reply', intent: 'EMAIL_REPLY', presetIntent: replyHit };
 
   const deictic = DEICTIC.test(t.replace(TIME_THIS, ' '));
   const named = FM_TERM.test(t) || !!course;

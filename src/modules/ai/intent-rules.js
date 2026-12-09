@@ -77,6 +77,16 @@ function normaliseModel(text) {
 
 const SECTION = /\b(marks entry|mark entry|attendance|result sheet|results?|dashboard|course registration|registration|grade sheet|gradesheet|ct marks|ct page)\b/i;
 
+// EMAIL-REPLY: a reply to an email that exists (the one just opened/announced, or a sender's)
+const EMAIL_REPLY_RE = new RegExp('^(?:(?:hey|ok|okay) )?(?:dash,? )?(?:(?:please|kindly|can you|could you|would you|now|just) )*'
+  + '(?:'
+  + '(?:(?:reply|respond|answer)(?: back)? to|(?:draft|write|compose|prepare) (?:a |the )?(?:reply|response) to) '
+  + "(?:(?:this|that|it)(?: (?:e-?mail|mail|message))?|(?:the )?(?:last |latest |new |recent |same )?(?:e-?mail|mail|message)(?! from)"
+  + "|(?:the )?[\\p{L}.' -]{2,40}?(?:'s|’s|s')? (?:e-?mail|mail|message)(?! from))"
+  + '|(?:reply|respond|answer)(?: back)? to (?:the )?(?:last |latest |new |recent )?(?:e-?mail|mail|message) from \\S+'
+  + ')(?=$|[\\s,.!?:])', 'u');
+const EMAIL_REPLY_BN = /\b(?:eta|eita|oita|ota|ei ?(?:e-?mail|mail)|oi ?(?:e-?mail|mail)|(?:e-?mail|mail)(?: er| ta| tar)?)r? (?:reply|uttor|jobab) (?:dao|daw|koro|likho|lekho)\b/;
+
 // each rule: (original message, corrected lower-case message) -> { intent, entities?, needsModel? } | null
 const RULES = [
   // ── MODEL_SWITCH ─────────────────────────────────────────────────────────
@@ -119,6 +129,11 @@ const RULES = [
     }
     return null;
   },
+
+  // ── EMAIL_REPLY (EMAIL-REPLY) ────────────────────────────────────────────
+  // A reply to a real email: "reply to it / this email / Rahim's email / the email from Rahim [saying …]".
+  // "reply to the registrar saying …" (no email named) stays EMAIL_DRAFT below.
+  (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) ? { intent: 'EMAIL_REPLY' } : null),
 
   // ── EMAIL_DRAFT ──────────────────────────────────────────────────────────
   (m, t) => {
