@@ -124,14 +124,14 @@ function createNames({ store, fs = nodeFs, homedir, now = () => Date.now(), simi
     for (const [kind, u] of Object.entries(d().usage)) {
       for (const e of Object.values(u)) {
         const recent = Math.max(0.2, 1 - (now() - e.at) / (60 * 86400000));
-        rows.push({ name: stem(e.name), score: e.n * recent, kind });
+        rows.push({ name: stem(e.name), score: e.n * recent, n: e.n, kind });
       }
     }
     rows.sort((a, b) => b.score - a.score);
     const seen = new Set(), out = [];
     for (const r of rows) {
       const k = squash(r.name);
-      if (r.score < 2 || k.length < 4 || seen.has(k) || /^\d+$/.test(k)) continue;   // used at least twice
+      if (r.n < 2 || k.length < 4 || seen.has(k) || /^\d+$/.test(k)) continue;   // used at least twice (the count, not the freshness-weighted score: that is always a hair under n)
       seen.add(k); out.push(r.name);
       if (out.length >= max) break;
     }

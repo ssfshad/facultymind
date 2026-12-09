@@ -38,12 +38,35 @@ public static class DashHands {
   public static string ClassOf(IntPtr h) { var sb = new System.Text.StringBuilder(256); GetClassNameW(h, sb, 256); return sb.ToString(); }
   public static uint PidOf(IntPtr h) { uint p = 0; GetWindowThreadProcessId(h, out p); return p; }
   public static uint FgPid() { uint p = 0; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
-  // Windows only lets a process take the foreground if it just received input.
-  // A tap of Alt is that input; it is the documented way round the focus lock.
+  // Windows only lets a process take the foreground if it just received input (the foreground lock).
+  // The recipe, in order (DASH-FRONT): restore it if minimised (SW_RESTORE); AllowSetForegroundWindow(ASFW_ANY);
+  // tap Alt (counts as input); attach our input queue to the current foreground thread so Windows treats us as
+  // part of it; BringWindowToTop + SetForegroundWindow; detach. If it still is not in front: a brief
+  // HWND_TOPMOST then HWND_NOTOPMOST toggle and one more SetForegroundWindow. Returns true when it is in front.
+  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(uint pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public static bool Restored = false;
   public static bool Activate(IntPtr h) {
-    if (IsIconic(h)) ShowWindow(h, 9);
+    Restored = false;
+    if (IsIconic(h)) { ShowWindow(h, 9); Restored = true; }
+    AllowSetForegroundWindow(0xFFFFFFFF);
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    uint me = GetCurrentThreadId(); uint pid;
+    IntPtr fg = GetForegroundWindow();
+    uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid);
+    bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(h);
     SetForegroundWindow(h);
+    if (attached) AttachThreadInput(me, fgThread, false);
+    if (GetForegroundWindow() != h) {
+      // NOMOVE | NOSIZE | SHOWWINDOW
+      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0043);
+      SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0043);
+      SetForegroundWindow(h);
+    }
     return GetForegroundWindow() == h;
   }
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
@@ -325,30 +348,42 @@ function Handle($req) {
       # Bring an app that is ALREADY running to the front. Launching it again from
       # the background only flashes the taskbar (live 2026-09-21), so keys meant
       # for it would have gone to whatever was in front instead.
+      # DASH-FRONT: `titleContains` finds a window by a word in its title instead (a file just opened:
+      # "report" for "report.docx - Word"); with `name` too, the name wins and the title is the fallback.
       $want = ([string]$req.name).ToLowerInvariant() -replace '[^a-z0-9]', ''
-      if ($want.Length -lt 3) { return @{ ok=$false; error='name too short' } }
+      $tc = ([string]$req.titleContains).ToLowerInvariant() -replace '[^a-z0-9]', ''
+      if ($want.Length -lt 3 -and $tc.Length -lt 3) { return @{ ok=$false; error='name too short' } }
       # DASH: every Explorer folder window belongs to ONE explorer.exe, so the process lookup below cannot
       # tell "This PC" from "Downloads". Explorer's own window list can, by the title it shows.
+      $explorerKey = $want; if ($explorerKey.Length -lt 3) { $explorerKey = $tc }
       try {
         $sh = New-Object -ComObject Shell.Application
         foreach ($w in $sh.Windows()) {
           $ln = ([string]$w.LocationName).ToLowerInvariant() -replace '[^a-z0-9]', ''
-          if ($ln.Length -ge 3 -and $ln -eq $want) {
+          if ($ln.Length -ge 3 -and $ln -eq $explorerKey) {
             $hw = [IntPtr][int64]$w.HWND
-            if ([DashHands]::IsWindow($hw)) { $front = [DashHands]::Activate($hw); if (-not $front) { Start-Sleep -Milliseconds 150; $front = [DashHands]::Activate($hw) }; return @{ ok=[bool]$front; found=$true; process='explorer'; hwnd=[int64]$hw; title=[string]$w.LocationName } }
+            if ([DashHands]::IsWindow($hw)) { $front = [DashHands]::Activate($hw); if (-not $front) { Start-Sleep -Milliseconds 150; $front = [DashHands]::Activate($hw) }; return @{ ok=[bool]$front; found=$true; process='explorer'; hwnd=[int64]$hw; title=[string]$w.LocationName; restored=[bool][DashHands]::Restored } }
           }
         }
       } catch {}
-      $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | Where-Object {
-        $p = $_.ProcessName.ToLowerInvariant() -replace '[^a-z0-9]', ''
-        $t = ([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', ''
-        ($p.Length -ge 3 -and ($want.Contains($p) -or $p.Contains($want))) -or $t.EndsWith($want)
-      } | Sort-Object { [string]::IsNullOrEmpty([string]$_.MainWindowTitle) } | Select-Object -First 1
+      $hit = $null
+      if ($want.Length -ge 3) {
+        $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | Where-Object {
+          $p = $_.ProcessName.ToLowerInvariant() -replace '[^a-z0-9]', ''
+          $t = ([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', ''
+          ($p.Length -ge 3 -and ($want.Contains($p) -or $p.Contains($want))) -or $t.EndsWith($want)
+        } | Sort-Object { [string]::IsNullOrEmpty([string]$_.MainWindowTitle) } | Select-Object -First 1
+      }
+      if (-not $hit -and $tc.Length -ge 3) {
+        $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID -and $_.Id -ne $req.selfPid } | Where-Object {
+          (([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', '').Contains($tc)
+        } | Select-Object -First 1
+      }
       # A window with a title first: Windows 11 runs extra Notepad processes whose main window is
       # hidden, and activating one of those brought nothing forward (walk 2026-11-11).
       if (-not $hit) { return @{ ok=$false; found=$false } }
       $front = [DashHands]::Activate([IntPtr]$hit.MainWindowHandle)
-      return @{ ok=[bool]$front; found=$true; process=$hit.ProcessName; hwnd=[int64]$hit.MainWindowHandle }
+      return @{ ok=[bool]$front; found=$true; process=$hit.ProcessName; hwnd=[int64]$hit.MainWindowHandle; title=[string]$hit.MainWindowTitle; restored=[bool][DashHands]::Restored }
     }
     # Hands: pointer operations, physical pixel coordinates. A click on a
     # secure text field is declined, the same way keys.text declines it.
