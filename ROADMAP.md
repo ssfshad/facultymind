@@ -6,6 +6,19 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-09: W7 done + Email/Vault/file commands built (Shad: "competition wants a full working product").** npm test 934 / 0 fail / 10 todo; src/dash2/test 179 / 0 fail.
+- [x] W7 DASH describes itself as FacultyMind's assistant (5a304bf, 3b36833).
+- [x] EMAIL-FILTER (ca6ec01): "only student mails today" / "no advertisements today" / "show all emails" really filter list + alerts (rules, no model); banner + Show all on the Email screen. Before, the saved rule was never read.
+- [x] CHAT-ROUTE (60b1a50): typed "open google.com", "move report.pdf to Documents", "find lab3.pdf on my pc" go to DASH Hands/file skills; vault phrases stay vault.
+- [x] EMAIL-SEARCH (59e000d): "find the email from Rahim", "emails from the dean this week", Bangla-English; Gmail q built by rules (no operator injection).
+- [x] FILE-OPS (27f47ac): file_write (create bla.txt, approval card, undo) + "save the attachment to Documents/Lab" (card with full path, Save to folder button).
+- [x] EMAIL-REPLY (af8eaa7, a1b8f0d): reply reads the real email, draft with [Send] [Edit by voice] [Discard]; spoken/typed "send" only while a draft is pending; dictation rewrites the draft. Student-looking mail is drafted by the LOCAL model only (needs Ollama).
+- [x] EMAIL-MEMORY (a50c5e6, 234ee50, merged 4803815): migration 009 (tables only), encrypted subject/snippet/body, TF-IDF search in memory, insights (priority senders, reply style). **OFF by default until Shad turns it on** (Working Rule 2). Migration run on a COPY of the real DB: 34 -> 40 tables, no existing row count changed, integrity ok.
+- [ ] **Shad decisions:** (1) memory: keep sender/recipient addresses readable in the DB (recommended) or encrypt them; (2) loosen the student-word check so replies to non-student mail use Claude; (3) turn email memory on in Settings.
+- [ ] Live test with Shad: Gmail send (needs a Gmail sign-in with the gmail.send scope), mic test, vault/file list, then his phrases below.
+- [ ] After the MVP: fine-tune qwen for Bloom/intent (LoRA on synthetic data; hand-label 50 real questions first, the Claude-made answer key is not blind); OpenCode free models as a tier between Claude and Gemini (only DeepSeek V4.1 Flash Free and Hy4 Flash Free are zero-retention, and they need the opencode CLI); qwen3.5:9b does not fit an 8 GB RAM laptop.
+
+
 **2026-12-08 (day): PAUSED by Shad ("pause everything"). Resume here.**
 - [x] W6 offline fallback (4944f3d, 43628eb, 537ac15): Claude first → FacultyMind's qwen; screenshots only to a vision model; ask once (native "DASH" dialog) for qwen3-vl:4b, "no" remembered; Ollama on demand, stopped at quit if DASH started it; signed installer only; 1 Claude spare on 8 GB.
 - [x] Opus QA done; fixes by W8 (132f629 packaging + build check, 87dbe67 DevTools, 9f1c0ae + 61c7b9b permissions, 8c81568 cloud-call scan, 1452d45 nits) and W7 (b0ebfa2 toasts, ab2e72e "Claude (my login)", 8594326 + 811acf3 knot idle CPU 4.2% → ~1.8% of a core).

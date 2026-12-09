@@ -208,3 +208,14 @@ These are deliberate MVP decisions. Do not attempt to fix them for competition.
 
 - ~~LIMIT-007 | Local OSS Models | Ollama / LLaMA not integrated.~~
   OUTDATED (2026-10-29): Ollama (qwen2.5:3b-instruct) is integrated and is now the default.
+
+## 2026-12-09: found by code audit, fixed the same day (not yet verified live)
+- EF1 | Email rules did nothing | `email_rules` rows were saved but `getActiveRules`/`isVip` were never called, yet the reply said "rule saved". "no advertisements today" was not recognised. FIXED ca6ec01 (rules parser, applied to list + alerts + banner).
+- EM5 | Email draft said "loaded into the Email generator" but nothing listened to `open_email`; no send code existed. FIXED af8eaa7/a1b8f0d (draft + Send button / spoken send; only while a draft is pending).
+- EM6 | No email search (fetchEmails fixed to the last 20 inbox mails). FIXED 59e000d.
+- FS1 | No "create a text file in a folder" action; typed "create a file bla.txt" made a vault note. FIXED 27f47ac (file_write + card + undo).
+- FS2 | Attachments could only go to a Save dialog / vault by button. FIXED 27f47ac ("save the attachment to Documents/Lab", card first).
+- CR1 | Typed "open google.com" became VAULT_SEARCH; "move report.pdf to Documents" became chat. FIXED 60b1a50.
+- OPEN | Student-word check (isStudentDataText: marks, result, final...) forces many replies to the local model; if Ollama is off the reply is a code template. Shad to decide.
+- OPEN | Email memory keeps sender/recipient addresses (and FTS over them) in plaintext; may include student IDs. Shad to decide.
+- OPEN | Hands (screen) path sends screenshots/page text to Claude with no redaction (Shad: his call later).
