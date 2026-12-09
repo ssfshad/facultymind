@@ -870,7 +870,19 @@ function setupIpcHandlers() {
         branch: require('../modules/ai/intent-branch').intentToBranch(intent.intent, message) };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   }
-  ipcMain.handle('ai:send', (_, payload) => handleAiSend(payload));
+  // CHAT-ROUTE: a typed PC ask (browser, URL, file on the PC) goes to DASH's Hands, not the chat's vault search.
+  ipcMain.handle('ai:send', (_, payload) => {
+    try {
+      if (!payload?.options?.imageBase64 && typeof payload?.message === 'string') {
+        const hit = require('../modules/ai/pc-ask').pcAsk(payload.message, { vaultHas: (x) => require('./dash2-app-router').vaultHas(dbHandle, x) });
+        if (hit) {
+          const ok = require('./dash2-host').handToDash(payload.message);
+          return { ok: true, intent: 'DASH_HANDS', data: null, text: ok ? 'Handing that to DASH. Watch the overlay.' : 'That one is for DASH (it works on your PC), but DASH is not running right now. Turn DASH on in Settings and ask again.' };
+        }
+      }
+    } catch (_) { /* fall through to the normal chat */ }
+    return handleAiSend(payload);
+  });
 
   // DASH2-5: DASH's voice and overlay asks run FacultyMind first: screens, hero flow, vault,
   // schedule, reminders, email. Same handlers and replies as the chat; the turn lands in both chats.

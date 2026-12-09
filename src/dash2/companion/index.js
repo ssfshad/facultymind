@@ -5777,6 +5777,16 @@ function initCompanion(providedHooks = {}) {
     usage: (days) => getLedger().summary(days || 1),
     // Every model call with its tokens and price (spend.jsonl), and the model picker.
     spend: () => spendView(),
+    // CHAT-ROUTE: FacultyMind's typed chat hands a PC ask (browser, files) to DASH; same path as the overlay line.
+    askTyped: (text) => {
+      const t = String(text || '').trim();
+      if (!t || (agent && agent.active())) return false;
+      noteAsked(t);
+      if (getReflex().enabled()) Promise.resolve(routeUtterance(t, 'typed', undefined, undefined, true)).catch(() => {});
+      else if (handsOn()) routeUtteranceSlow(t, 'typed', Date.now());
+      else getGuide().start(t, 'typed', { askedAt: Date.now() });
+      return true;
+    },
     // A short line on the overlay (the answer source changed, and so on).
     flash: (text, ms) => flash(String(text || ''), ms),
     // DASH's real voice line (bubble + speech) for replies from FacultyMind's router.

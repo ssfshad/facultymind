@@ -267,6 +267,7 @@ const RULES = [
   },
   (m, t) => {   // VAULT_SEARCH (query)
     if (/\b(e-?mail|mail)\b/.test(t)) return null;
+    if (require('./pc-ask').isWebAsk(t)) return null;   // CHAT-ROUTE: "open google.com" is the browser's, not a vault file
     const find = /\b(find|search|where is|where's|where did|look up|locate|what did i save|khuje dao|ber koro|kothay rakhsilam|do i have .* saved)\b/.test(t);
     const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note|notes|file|files|pdf|document|doc|sheet|slides?)\b/.test(t)
       || /\b[\w\-]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|png|jpe?g|zip)\b/.test(t);

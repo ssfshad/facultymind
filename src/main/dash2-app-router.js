@@ -437,4 +437,4 @@ function createAppRouter(deps = {}) {
   return { route, decide: route.decide, runTurn, idle: route.idle };
 }
 
-module.exports = { createAppRouter, decide, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
+module.exports = { createAppRouter, decide, vaultHas, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
