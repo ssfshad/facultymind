@@ -6,18 +6,18 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-**2026-12-09 (later): PAUSED by Shad (Claude 5-hour limit). Resume here.** Main branch a8d0d64 (npm test 934 / 0 fail / 10 todo). App closed, no agents running.
-Shad's live feedback (voice works well) = 5 fixes started, each in its own git worktree under .claude/worktrees/ (branch worktree-agent-<id>), **partly written, UNCOMMITTED, unreviewed**. Either resume each with its brief or redo from the list; never merge unreviewed:
-- [ ] **EMAIL-FOCUS** (agent a4d42d80433f5c24f, no edits yet): "open the email from X" then "reply to it" picks a random email. Plan: one shared current-email focus (set by search result, open-from-X, alert, Email screen, draft), used first for "it/that/this one/its attachment", ordinals ("the second one"), ask "Which email?" if stale (>30 min) instead of guessing; voice + typed share it.
-- [ ] **DICTATION-DUP** (a7a3e5915bb0a9366, hands.ps1 edited): Ctrl+Win dictation types every line twice. Find root cause (double delivery / chord fires twice / two listeners after the merge); regression test.
-- [ ] **DASH-IDENTITY** (ac70d2261b4e0efbe, 8 files edited): one short identity block in every prompt; user = **Shihan Fardin**, spoken "Sheehaan Fardeen" (TTS-only respelling, screen text unchanged); STT variants normalise to the name.
-- [ ] **DASH-FRONT** (a0db9a8bda462b2b0, reflex/hands files edited): apps DASH opens must come to the front (poll for window, foreground recipe); "bring up / switch to X" focus existing window.
-- [ ] **GUIDE-OFF** (af0aa62d0b01f2822, guide/tour/proactive edited): tutorial/Guide/pointing OFF for FacultyMind, gated by one master switch, code kept (not deleted).
-- [x] 2026-12-09 resume: the 5 agents were resumed (SendMessage). Shad's decisions: email memory addresses stay READABLE; email memory stays OFF for now; replies may use Claude for non-student mail ("replies can be anything, the user will see") -> TODO after EMAIL-FOCUS merges: in src/modules/email/email-draft.js drop the academic-words trigger (marks/result/final) from the local-only check, keep local-only for real student addresses/IDs (@s.diu.edu.bd, ID pattern); redaction via sendCloud stays.
+**2026-12-09 (evening): the 5 live-feedback fixes are DONE and merged.** main fa8c1bb, npm test 970 / 0 fail / 10 todo, src/dash2/test 215 / 0 fail. Nothing running; worktrees removed.
+- [x] EMAIL-FOCUS (1ebb199, 207af66): one shared current-email focus for voice + typed ("open the email from X" -> "reply to it" uses THAT email; "reply to the second one"; asks "Which email?" instead of guessing; alerts no longer steal "it").
+- [x] DICTATION-DUP (3babfff, e5382fd): Ctrl+Win typed lines twice because hands.ps1 keys.text retyped after an unconfirmed paste (chat boxes/Electron/web fields). Dictation now sends noRetype; also fixed dictation mode lost when a new press came during the previous paste. Likely cause from code reading, NOT seen live. Quit and restart FacultyMind fully (the hands sidecar keeps running); rebuild the installer for resources/win/hands.ps1.
+- [x] DASH-IDENTITY (f5e6ca4): one identity block (~150 tokens) in every prompt; user = Shihan Fardin (seeded memory, editable), spoken "Sheehaan Fardeen" (TTS-only respelling in src/dash2/companion/src/identity.js SPOKEN table), STT variants normalise.
+- [x] DASH-FRONT (d9e1da4): opened apps are brought to the front (poll + AttachThreadInput/Alt-tap recipe in hands.ps1, win/front.js); "bring up / switch to / where is X window" focus an open window; "open FacultyMind" focuses the main window. resources/win/hands.ps1 kept identical to the source copy (a test checks it).
+- [x] GUIDE-OFF (0eedb04): Guide/pointing/tour gated by src/dash2/companion/src/features.js GUIDE_ENABLED=false (code kept). "where is the X icon / guide me" answer in words. Hands' own marker is still drawn (say if that must go too).
+- [x] Reply AI (fa8c1bb): ordinary mail may use Claude; only a real student ID/name (pii-guard.hasStudentIdentifier) or @s.diu.edu.bd keeps a draft local.
+- [x] Bug fixed on the way: learn/names.js vocabulary used a freshness-weighted score < 2 for "used at least twice" (flaky test + names used twice dropped) -> counts uses (5a941c2).
+- [ ] **NEXT: live test with Shad** (start `npm run dev`, real profile): Gmail reconnect (send needs gmail.send consent) -> his test list below (email filters, search, open-from-X then reply, send to himself, file/vault commands, attachment to folder) + mic test + dictation (Ctrl+Win in a chat box: lines once?) + "bring up Chrome" + name pronunciation (listen once; adjust SPOKEN if off).
 - [ ] Shad's earlier message ended with "and ..." (cut off): ask again what he wanted to add.
-- [ ] Worktree cleanup: before deleting a worktree run `cmd /c rmdir <worktree>
-ode_modules` (it is a junction to the real node_modules; a recursive delete could wipe it).
-- [ ] Still open from before: Shad's 3 decisions (email memory addresses plaintext vs encrypted; loosen student-word check for replies; turn email memory on), Gmail reconnect + live tests of the Dec 9 email/vault/file work (list in this file above), mic test, then fine-tune/OpenCode plans.
+- [ ] Shad decisions already made: addresses stay readable; email memory stays OFF until he turns it on.
+- [ ] After the MVP: qwen LoRA fine-tune (hand-label 50 real questions first), OpenCode free-model tier, other keys.text callers still retype (make noRetype the default? product decision), mic-start race in renderer.js startMic.
 
 **2026-12-09: W7 done + Email/Vault/file commands built (Shad: "competition wants a full working product").** npm test 934 / 0 fail / 10 todo; src/dash2/test 179 / 0 fail.
 - [x] W7 DASH describes itself as FacultyMind's assistant (5a304bf, 3b36833).
