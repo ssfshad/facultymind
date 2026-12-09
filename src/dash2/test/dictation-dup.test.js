@@ -27,7 +27,7 @@ function pasteOutcome(cases) {
     return 'Paste-Outcome ' + [q(c.verified), q(c.before), q(c.after), c.text.includes('\n') ? '"' + c.text.replace(/\n/g, '`n') + '"' : q(c.text), q(Boolean(c.noRetype))].join(' ');
   });
   const ps = '$e=$null;$t=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile(\'' + HANDS.replace(/'/g, "''") + '\',[ref]$t,[ref]$e);' +
-    '$f=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Paste-Outcome"},$true) | Select-Object -First 1;' +
+    'if($e -and $e.Count){"PARSEERR "+$e[0].Message;exit};$f=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Paste-Outcome"},$true) | Select-Object -First 1;' +
     'if(-not $f){"NOFUNC";exit};. ([ScriptBlock]::Create($f.Extent.Text));' + lines.map((l) => '(' + l + ')').join(';');
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc(ps)], { encoding: 'utf8' }).trim().split(/\r?\n/);
 }
@@ -44,6 +44,12 @@ test('after a paste the field cannot confirm, dictation is not typed a second ti
     { verified: false, before: '', after: '', text: 'one\ntwo' },                          // multi-line: never SendKeys
   ]);
   assert.deepEqual(out, ['sendkeys', 'unconfirmed', 'unconfirmed', 'paste', 'paste', 'paste', 'none']);
+});
+
+// The installed app runs resources/win/hands.ps1 (dash2-host is standalone: getHands prefers resourcesPath/win).
+test('the packaged hands.ps1 is the same as the source one', () => {
+  const norm = (f) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(norm(path.join(__dirname, '..', '..', '..', 'resources', 'win', 'hands.ps1')), norm(HANDS));
 });
 
 test('keys.text types with SendKeys only on the sendkeys outcome', () => {
