@@ -95,6 +95,13 @@ contextBridge.exposeInMainWorld('api', {
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
   },
+  // EMAIL-MEMORY: Settings switch, row counts, delete, Markdown export
+  emailMemory: {
+    status:     () => ipcRenderer.invoke('email-memory:status'),
+    setEnabled: (on) => ipcRenderer.invoke('email-memory:set-enabled', !!on),
+    remove:     () => ipcRenderer.invoke('email-memory:delete'),
+    exportMd:   () => ipcRenderer.invoke('email-memory:export'),
+  },
   labs: {
     get: () => ipcRenderer.invoke('labs:get'),
     set: (on) => ipcRenderer.invoke('labs:set', !!on),

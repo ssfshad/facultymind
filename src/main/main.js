@@ -777,6 +777,19 @@ function setupIpcHandlers() {
   // DASH-5: new-email alerts read attachments from the same cache, so button index i
   // is the same attachment 'email:attachment-at' opens.
   require('../modules/email/notifications').setFullLoader(id => getEmailCached(keychain || portableConfig, id));
+  // EMAIL-MEMORY: after each inbox poll, save new incoming + sent mail to the encrypted local memory
+  // (first run back-fills the last 90 days in small steps). Never blocks or breaks the inbox.
+  require('../modules/email/notifications').setMemorySync(async () => {
+    const ks = keychain || portableConfig;
+    if (!dbHandle || !ks || !studentCrypto.isReady()) return;
+    const mem = require('../modules/email/email-memory');
+    if (!mem.isEnabled(dbHandle)) return;
+    const notif = require('../modules/email/notifications');
+    const gmail = await require('../modules/email/email-backend').getGmailClient(ks);
+    if (!gmail) return;
+    await mem.syncMemory(dbHandle, gmail, { categoryOf: notif.categoryFor });
+    mem.setCategories(dbHandle, notif.classifiedCategories());
+  });
 
   // ── Reminders (DASH-4) ─────────────────────────────────────────────────────
   ipcMain.handle('reminder:done', async (_, id) => {
@@ -1135,6 +1148,37 @@ function setupIpcHandlers() {
         }
         throw e;
       }
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // ── EMAIL-MEMORY: Settings controls ──────────────────────────────────────
+  ipcMain.handle('email-memory:status', () => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try { return { ok: true, ...require('../modules/email/email-memory').stats(dbHandle) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('email-memory:set-enabled', (_, on) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try { return { ok: true, enabled: require('../modules/email/email-memory').setEnabled(dbHandle, !!on) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('email-memory:delete', () => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try { return { ok: true, ...require('../modules/email/email-memory').wipe(dbHandle) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('email-memory:export', async () => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try {
+      if (!studentCrypto.isReady()) return { ok: false, error: 'Data key is not loaded' };
+      const { dialog } = require('electron');
+      const r = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export email memory',
+        defaultPath: path.join(app.getPath('documents'), `email-memory-${new Date().toISOString().slice(0, 10)}.md`),
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+      });
+      if (r.canceled || !r.filePath) return { ok: false, error: 'Cancelled' };
+      return { ok: true, ...require('../modules/email/email-memory').exportMarkdown(dbHandle, r.filePath) };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
@@ -2136,14 +2180,20 @@ function setupIpcHandlers() {
       });
       if (result.canceled) return { ok: false, error: 'Cancelled' };
       await dbHandle.backup(result.filePath);  // includes WAL contents
-      if (bundle) {
+      // EMAIL-MEMORY: remembered emails stay on this laptop unless the person asks to include them
+      if (bundle || !opts.includeEmailMemory) {
         const Database = require('better-sqlite3');
         const copy = new Database(result.filePath);
-        copy.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-          .run(studentCrypto.RECOVERY_SETTING, JSON.stringify(bundle));
+        if (!opts.includeEmailMemory) {
+          try { require('../modules/email/email-memory').wipe(copy); } catch (_) {}
+        }
+        if (bundle) {
+          copy.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+            .run(studentCrypto.RECOVERY_SETTING, JSON.stringify(bundle));
+        }
         copy.pragma('journal_mode = DELETE');
         copy.close();
-        studentCrypto.markBackedUp(dbHandle);
+        if (bundle) studentCrypto.markBackedUp(dbHandle);
       }
       return { ok: true, path: result.filePath };
     } catch (e) { return { ok: false, error: e.message }; }

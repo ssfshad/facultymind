@@ -311,6 +311,42 @@ function initLabsToggle() {
   });
 }
 
+// EMAIL-MEMORY: 'Remember my emails on this laptop' (default on), counts, export, delete
+async function refreshEmailMemory() {
+  const s = document.getElementById('email-memory-status');
+  const t = document.getElementById('email-memory-toggle');
+  let st = null;
+  try { st = await window.api.emailMemory.status(); } catch (_) {}
+  if (!st || !st.ok) { if (s) s.textContent = 'Email memory is not available.'; return; }
+  if (t) t.checked = !!st.enabled;
+  if (s) s.textContent = st.total
+    ? `${st.total} emails remembered (${st.incoming} received, ${st.sent} sent)${st.oldest ? `, since ${String(st.oldest).slice(0, 10)}` : ''}.`
+    : (st.enabled ? 'No emails remembered yet. They are saved as Gmail syncs.' : 'Off: new emails are not remembered.');
+}
+
+function initEmailMemory() {
+  const t = document.getElementById('email-memory-toggle');
+  if (!t || t.dataset.wired) return;
+  t.dataset.wired = '1';
+  t.addEventListener('change', async () => { await window.api.emailMemory.setEnabled(t.checked); refreshEmailMemory(); });
+  document.getElementById('email-memory-export')?.addEventListener('click', async () => {
+    const r = await window.api.emailMemory.exportMd();
+    const s = document.getElementById('email-memory-status');
+    if (s && r) s.textContent = r.ok ? `Exported ${r.count} emails to ${r.path}` : (r.error === 'Cancelled' ? s.textContent : `Export failed: ${r.error}`);
+  });
+  document.getElementById('email-memory-delete')?.addEventListener('click', async () => {
+    let st = null;
+    try { st = await window.api.emailMemory.status(); } catch (_) {}
+    const n = st && st.ok ? st.total : 0;
+    if (!window.confirm(`Delete all ${n} remembered emails from this laptop? Your Gmail is not touched.`)) return;
+    const r = await window.api.emailMemory.remove();
+    await refreshEmailMemory();
+    const s = document.getElementById('email-memory-status');
+    if (s && r && r.ok) s.textContent = `Deleted ${r.deleted} remembered emails. ` + s.textContent;
+  });
+  refreshEmailMemory();
+}
+
 function initMainApp() {
   showView('chat');
   initChat();
@@ -318,6 +354,7 @@ function initMainApp() {
   loadModelBadge();
   applyLabs();
   initLabsToggle();
+  initEmailMemory();
 
   if (window.api && window.api.ai.onNavigate) {
     window.api.ai.onNavigate((route) => {

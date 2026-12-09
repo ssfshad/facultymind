@@ -28,6 +28,7 @@ const handlers = {
   EMAIL_FETCH:      handleEmailFetch,
   EMAIL_RULE:       handleEmailRule,
   EMAIL_DRAFT:      handleEmailDraft,
+  EMAIL_MEMORY:     (intent, { db }) => require('../email/email-memory').answerAsk(db, intent.raw_query || ''),   // EMAIL-MEMORY
   VAULT_SAVE:       handleVaultSave,
   VAULT_SEARCH:     handleVaultSearch,
   VAULT_DELETE:     (intent, { db }) => (db ? dash.vaultDeleteAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),

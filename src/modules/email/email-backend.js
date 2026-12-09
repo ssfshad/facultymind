@@ -325,6 +325,89 @@ function extractBody(payload) {
   return t ? b64(t.body.data).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
 }
 
+// ── EMAIL-MEMORY: full messages for the local memory ──────────────────────────
+// These take a gmail client (google.gmail(...) or a test fake with the same
+// users.messages.list/get shape) so they can be tested without Gmail.
+
+const MEMORY_BODY_CAP = 20000;   // characters of body text kept per message
+
+/** A real Gmail client for the connected account, or null when not connected. */
+async function getGmailClient(keychain) {
+  const auth = await getAuthClient(keychain);
+  return auth ? google.gmail({ version: 'v1', auth }) : null;
+}
+
+/** One page of message ids for a Gmail search. -> { ids, nextPageToken } */
+async function listMessageIds(gmail, { q = '', pageToken, max = 50 } = {}) {
+  const res = await gmail.users.messages.list({ userId: 'me', q, maxResults: max, ...(pageToken ? { pageToken } : {}) });
+  const d = (res && res.data) || {};
+  return { ids: (d.messages || []).map(m => m.id).filter(Boolean), nextPageToken: d.nextPageToken || null };
+}
+
+/** One page of SENT mail ids (q 'in:sent'), optionally only the last `days` days. */
+function listSent(gmail, { days, pageToken, max = 50 } = {}) {
+  return listMessageIds(gmail, { q: 'in:sent' + (days ? ` newer_than:${Math.ceil(days)}d` : ''), pageToken, max });
+}
+
+function htmlToText(html) {
+  return decodeEntities(String(html || '')
+    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' '))
+    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
+}
+
+/** A format=full Gmail message -> the record email-memory stores. */
+function toMemoryRecord(data) {
+  const headers = data.payload?.headers || [];
+  const parts = flattenParts(data.payload);
+  const texts = [], htmls = [], attachmentNames = [];
+  for (const p of parts) {
+    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
+    if (p.filename || disp.startsWith('attachment')) { if (p.filename) attachmentNames.push(p.filename); continue; }
+    if (p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
+    else if (p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
+  }
+  const text = (texts.length ? texts.join('\n\n') : htmlToText(htmls.join('\n'))).slice(0, MEMORY_BODY_CAP);
+  const from = parseFrom(header(headers, 'From'));
+  const labels = data.labelIds || [];
+  return {
+    id:          data.id,
+    threadId:    data.threadId || null,
+    direction:   labels.includes('SENT') ? 'out' : 'in',   // self-sent mail (SENT + INBOX) counts as sent
+    from_name:   from.name || from.email || '',
+    from_email:  String(from.email || '').toLowerCase(),
+    to:          [header(headers, 'To'), header(headers, 'Cc')].filter(Boolean).join(', '),
+    subject:     header(headers, 'Subject') || '(no subject)',
+    date:        toIso(header(headers, 'Date'), data.internalDate),
+    labels,
+    snippet:     decodeEntities(data.snippet || ''),
+    text,
+    attachmentNames,
+  };
+}
+
+/**
+ * Full messages for ids, a few at a time (Gmail quota: messages.get = 5 units; 5 in flight with a
+ * pause between batches stays far below the per-user limit). Failed ids are skipped, never thrown.
+ */
+async function fetchFullMessages(gmail, ids, { concurrency = 5, delayMs = 200 } = {}) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += concurrency) {
+    const batch = ids.slice(i, i + concurrency);
+    const got = await Promise.all(batch.map(async (id) => {
+      try {
+        const { data } = await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
+        return data ? toMemoryRecord({ id, ...data }) : null;
+      } catch (_) { return null; }
+    }));
+    out.push(...got.filter(Boolean));
+    if (delayMs && i + concurrency < ids.length) await new Promise(r => setTimeout(r, delayMs));
+  }
+  return out;
+}
+
 /**
  * Sign out — wipe stored Gmail tokens from keystore.
  */
@@ -341,5 +424,7 @@ module.exports = {
   extractBody,
   fetchProfile,
   getAuthClient,
-  signOut
+  signOut,
+  // EMAIL-MEMORY
+  getGmailClient, listMessageIds, listSent, fetchFullMessages, toMemoryRecord, htmlToText,
 };

@@ -181,6 +181,7 @@ function decide(text, { db = null } = {}) {
         case 'VAULT_SEARCH':  return /\b(vault|saved|stored|save kora|rakhsilam)\b/.test(t) || vaultHas(db, words);
         case 'VAULT_DELETE':  return /\bvault\b/.test(t) || vaultHas(db, words);
         case 'EMAIL_DRAFT':   return !deictic;
+        case 'EMAIL_MEMORY':  return true;                        // past mail, from the local memory
         case 'DATA_ADD': case 'DATA_EDIT': case 'DATA_DELETE': case 'SHADSYNC_UPDATE':
           return !PC_VERB.test(t) || named;
         default: return true;

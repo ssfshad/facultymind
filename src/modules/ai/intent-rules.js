@@ -110,6 +110,21 @@ const RULES = [
     return { intent: 'PORTAL_OPEN', entities: { portal: /blc/.test(t) ? 'blc' : 'diu' } };
   },
 
+  // ── EMAIL_MEMORY: past mail from the local memory (before EMAIL_DRAFT: "did I reply to the registrar") ──
+  (m, t) => {
+    if (/\b(draft|compose|ignore|hide|mute|block|filter|unsubscribe)\b/.test(t)) return null;
+    if (/\b(e-?mail|mail) (memory|history|archive)\b/.test(t)) return { intent: 'EMAIL_MEMORY' };
+    if (/\b(did|have) i (ever )?(reply|replied|respond|responded|answer(ed)?|write back|wrote back|get back|e-?mail(ed)?|mail(ed)?|sen[dt]|write|wrote)\b/.test(t)
+      && !/^(please |can you |could you )?(reply|respond|write|send)\b/.test(t)) return { intent: 'EMAIL_MEMORY' };
+    if (/\b(what|when) did (?!you\b)[a-z][\w.' -]{0,40}? (write|wrote|send|sent|e-?mail(ed)?|mail(ed)?)( to)? (me|us)\b/.test(t)) return { intent: 'EMAIL_MEMORY' };
+    if (/\bwhat did i (send|write|e-?mail|mail)\b/.test(t)) return { intent: 'EMAIL_MEMORY' };
+    if (/\b(e-?mails?|mails?|messages?)\b/.test(t)
+      && /\bi (sent|wrote|replied|received|got)\b|\bi'?ve sent\b|\bsent by me\b|\b(sent|wrote|e-?mailed) (to )?me\b/.test(t)
+      && /\b(show|find|search|list|which|what|any|get|pull up|look up|look for|dekhao)\b/.test(t)
+      && !/^(please )?(reply|respond|forward|write|send)\b/.test(t)) return { intent: 'EMAIL_MEMORY' };
+    return null;
+  },
+
   // ── EMAIL_RULE: which emails to show / hide ──────────────────────────────
   (m, t) => {
     if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;

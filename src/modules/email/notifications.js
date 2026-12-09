@@ -159,6 +159,26 @@ async function announceNewEmails(mails) {
   } catch (_) {}
 }
 
+// ── EMAIL-MEMORY: save mail to the local memory after each poll ─────────────
+// main.js passes the sync step (it has the db); a failure never touches the inbox.
+let _memorySync = null;
+let _memoryRunning = false;
+function setMemorySync(fn) { _memorySync = typeof fn === 'function' ? fn : null; }
+/** AI categories known this session: [[gmail id, category]] (the memory refreshes its rows from them). */
+function classifiedCategories() { return [..._classified].filter(([, c]) => c && c.ai_category).map(([id, c]) => [id, c.ai_category]); }
+function categoryFor(rec) {
+  const c = _classified.get(rec && rec.id);
+  if (c && c.ai_category) return c.ai_category;
+  return rec && rec.direction !== 'out' ? quickCategory({ subject: rec.subject || '', snippet: rec.snippet || '', from_email: rec.from_email || '', labels: rec.labels }) : null;
+}
+function rememberInBackground() {
+  if (!_memorySync || _memoryRunning) return;
+  _memoryRunning = true;
+  Promise.resolve().then(() => _memorySync())
+    .catch(err => console.error('[Email memory] sync failed:', err && err.code ? err.code : 'error'))
+    .finally(() => { _memoryRunning = false; });
+}
+
 // ── Full fetch + push (categories follow in the background) ─────────────────
 
 async function syncEmails() {
@@ -166,6 +186,7 @@ async function syncEmails() {
   try {
     let emails = await fetchEmails(_keychain);
     if (!emails) return;
+    rememberInBackground();
     if (emails.length === 0) { _seeded = true; return; }
     emails = applyCategories(emails);
 
@@ -255,4 +276,4 @@ function setContext(keychain, aiRouter) {
 function rememberInbox(emails) { _cachedEmails = emails; }
 
 module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert };
+  setFullLoader, emailButtons, buildAlert, setMemorySync, categoryFor, classifiedCategories };

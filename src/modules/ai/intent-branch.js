@@ -30,6 +30,7 @@ const INTENT_LABELS = {
   LESSON_LOG:      'Logging the lesson…',
   EMAIL_DRAFT:     'Drafting the email…',
   EMAIL_RULE:      'Setting up the email rule…',
+  EMAIL_MEMORY:    'Looking through your remembered emails…',
   SHADSYNC_UPDATE: 'Updating ShadSync…',
 };
 

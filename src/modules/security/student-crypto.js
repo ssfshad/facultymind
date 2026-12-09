@@ -26,7 +26,7 @@ const KEY_SERVICE = 'student_field_key';
 const FP_SETTING  = 'student_key_fp';
 const CIPHERTEXT  = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]*$/;
 const NAME_TOKEN  = /^Student_S\d+$/;
-const SUBKEY_INFO = { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1' };
+const SUBKEY_INFO = { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1', email: 'facultymind/email-memory/v1' };
 
 let _key = null;      // master key
 let _sub  = null;     // { students, vault } derived subkeys
@@ -55,6 +55,7 @@ function useKey(key) {
   _sub = _key ? {
     students: deriveSubkey(_key, SUBKEY_INFO.students),
     vault:    deriveSubkey(_key, SUBKEY_INFO.vault),
+    email:    deriveSubkey(_key, SUBKEY_INFO.email),
   } : null;
 }
 
@@ -138,6 +139,16 @@ function vaultDecryptBytes(buf) {
 function vaultDecrypt(value) {
   if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
   return decryptField(value, _sub.vault);
+}
+
+/** EMAIL-MEMORY: email memory text (subject, snippet, body) under its own subkey. */
+function emailEncrypt(value) {
+  if (!_key) throw new Error('Data key is not loaded — email memory cannot be saved');
+  return encryptField(String(value ?? ''), _sub.email);
+}
+function emailDecrypt(value) {
+  if (!_key) throw new Error('Data key is not loaded — restore it from your recovery file');
+  return decryptField(value, _sub.email);
 }
 
 /** Legacy pre-S1 value → the plaintext it stood for ("Rahman_enc" → "Rahman"). */
@@ -419,7 +430,7 @@ module.exports = {
   KEY_SERVICE, CIPHERTEXT, RECOVERY_SETTING, MIN_PASSPHRASE,
   useKey, isReady, loadKey, fingerprint,
   SUBKEY_INFO, deriveSubkey,
-  encrypt, reveal, vaultEncrypt, vaultDecrypt, vaultEncryptBytes, vaultDecryptBytes, nextSeq, newStudentColumns,
+  encrypt, reveal, vaultEncrypt, vaultDecrypt, vaultEncryptBytes, vaultDecryptBytes, emailEncrypt, emailDecrypt, nextSeq, newStudentColumns,
   migrateData, migrateStudents, migrateVault,
   wrapKey, unwrapKey, dbFingerprint, restoreKey, installKey, markBackedUp, keyStatus,
 };
