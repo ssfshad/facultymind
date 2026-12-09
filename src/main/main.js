@@ -789,6 +789,7 @@ function setupIpcHandlers() {
     if (!gmail) return;
     await mem.syncMemory(dbHandle, gmail, { categoryOf: notif.categoryFor });
     mem.setCategories(dbHandle, notif.classifiedCategories());
+    await mem.warmIndex(dbHandle);   // search index built in small steps, before DASH's first search
   });
 
   // ── Reminders (DASH-4) ─────────────────────────────────────────────────────
@@ -1164,7 +1165,7 @@ function setupIpcHandlers() {
   });
   ipcMain.handle('email-memory:delete', () => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
-    try { return { ok: true, ...require('../modules/email/email-memory').wipe(dbHandle) }; }
+    try { return { ok: true, ...require('../modules/email/email-memory').wipe(dbHandle, { startFresh: true }) }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('email-memory:export', async () => {

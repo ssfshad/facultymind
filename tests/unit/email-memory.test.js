@@ -175,6 +175,20 @@ describe('email memory storage', () => {
     assert.deepEqual(mem.searchMemory(db, 'thesis').map(x => x.gmail_id), ['new1']);
   });
 
+  test('warmIndex builds the same index in the background; a wipe during it wins', async () => {
+    const { db } = h.freshDb();
+    seed(db);
+    const cold = mem.searchMemory(db, 'exam schedule').map(x => x.gmail_id);
+    mem.dropIndex(db);
+    await mem.warmIndex(db, { chunk: 2 });
+    assert.deepEqual(mem.searchMemory(db, 'exam schedule').map(x => x.gmail_id), cold);
+    mem.dropIndex(db);
+    const p = mem.warmIndex(db, { chunk: 2 });
+    mem.wipe(db);
+    await p;
+    assert.deepEqual(mem.searchMemory(db, 'exam schedule'), []);
+  });
+
   test('wipe removes rows, the people index, sync state and the bytes', () => {
     const { db, file } = h.freshDb();
     seed(db);
@@ -293,6 +307,36 @@ describe('email memory sync (fake Gmail)', () => {
       assert.equal(r.saved, 5);
     } finally { Object.assign(console, orig); }
     assert.ok(!lines.some(l => /SECRETBODY|first|third/.test(l)), 'email content logged');
+  });
+
+  test('a fetch that fails once (quota, Wi-Fi) is retried next run; a permanent failure is given up after 3 tries', async () => {
+    const { db } = h.freshDb();
+    const gmail = fakeGmail(box(), { failIds: ['a3'] });
+    const opts = { delayMs: 0, now: NOW };
+    await mem.syncMemory(db, gmail, opts);
+    assert.equal(mem.getMessage(db, 'a3'), null);
+    assert.equal(mem.stats(db).backfillDone, false, 'the page with the failed id is not passed yet');
+    // flaky: works on the second run
+    const ok = fakeGmail(box());
+    await mem.syncMemory(db, ok, opts);
+    assert.ok(mem.getMessage(db, 'a3'), 'retried and stored');
+    // permanent: gives up after 3 tries, back-fill still finishes
+    const { db: db2 } = h.freshDb();
+    const bad = fakeGmail(box(), { failIds: ['a3'] });
+    let r; for (let i = 0; i < 5; i++) r = await mem.syncMemory(db2, bad, opts);
+    assert.equal(r.backfillDone, true);
+    assert.ok(bad.calls.get.filter(id => id === 'a3').length <= 3);
+  });
+
+  test('after "delete my email memory" only mail newer than the delete is remembered (no 90-day refill)', async () => {
+    const { db } = h.freshDb();
+    const msgs = box();
+    await mem.syncMemory(db, fakeGmail(msgs), { delayMs: 0, now: NOW });
+    assert.equal(mem.stats(db).total, 6);
+    mem.wipe(db, { startFresh: true, now: NOW });
+    msgs.push(gmailMsg({ id: 'late', from: 'New <new@x.edu>', subject: 'After', body: 'after', date: new Date(NOW + 600e3).toISOString() }));
+    await mem.syncMemory(db, fakeGmail(msgs), { delayMs: 0, now: NOW + 1200e3 });
+    assert.deepEqual(db.prepare('SELECT gmail_id FROM email_memory').all().map(r => r.gmail_id), ['late']);
   });
 
   test('backend: listSent uses in:sent; toMemoryRecord reads To/Cc and labels', async () => {
@@ -441,6 +485,17 @@ describe('EMAIL_MEMORY intent and DASH command', () => {
     a = await mem.answerAsk(db, 'yes, delete my email memory');
     assert.match(a.text, /deleted 9/);
     assert.equal(mem.stats(db).total, 0);
+  });
+
+  test('export / delete words only act when the memory itself is named', async () => {
+    const { db } = h.freshDb();
+    seed(db);
+    let picked = 0;
+    const pickPath = async () => { picked++; return null; };
+    await mem.answerAsk(db, 'did I email the students the link to download the slides', { pickPath, now: NOW });
+    assert.equal(picked, 0, 'no export dialog for a search');
+    await mem.answerAsk(db, 'yes, did I reply to the dean or did I forget?', { pickPath, now: NOW });
+    assert.equal(mem.stats(db).total, 9, 'nothing deleted');
   });
 
   test('module-router routes EMAIL_MEMORY to the memory', async () => {

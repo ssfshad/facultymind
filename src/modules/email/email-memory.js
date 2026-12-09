@@ -34,6 +34,7 @@ const DAYS_KEY     = 'email_memory_backfill_days';
 const STATE_KEY    = 'email_memory_state';
 const DEFAULT_DAYS = 90;
 const DAY_MS = 24 * 3600 * 1000;
+const MAX_TRIES = 3;   // fetch attempts per message before the sync gives up on it
 
 const QUERY = {
   in:  '-in:sent -in:drafts -in:spam -in:trash',
@@ -85,6 +86,7 @@ function termFreq(tokens) {
   return tf;
 }
 
+const _gens = new WeakMap();      // db -> wipe count (a background build never outlives a wipe)
 const _indexes = new WeakMap();   // db -> { docs: Map(rowId -> {tf, len}), df: Map(term -> n) }
 
 function addDoc(ix, rowId, text) {
@@ -105,6 +107,11 @@ function dec(v) {
   try { return sc.emailDecrypt(v); } catch (_) { return ''; }
 }
 
+// Only the start of a long email is indexed (the stored body is complete): keeps the first search
+// of a session fast and the index small. Quoted history at the end of replies adds little.
+const INDEX_CHARS = 3000;
+const docText = (subject, body) => `${subject} ${subject} ${String(body || '').slice(0, INDEX_CHARS)}`;
+
 /** The in-memory index for this db (built once per session, after the key is loaded). */
 function getIndex(db) {
   let ix = _indexes.get(db);
@@ -112,12 +119,37 @@ function getIndex(db) {
   if (!sc.isReady()) return null;
   ix = { docs: new Map(), df: new Map() };
   for (const r of db.prepare('SELECT id, subject_enc, snippet_enc, body_enc FROM email_memory').iterate()) {
-    addDoc(ix, r.id, `${dec(r.subject_enc)} ${dec(r.subject_enc)} ${dec(r.body_enc) || dec(r.snippet_enc)}`);
+    addDoc(ix, r.id, docText(dec(r.subject_enc), dec(r.body_enc) || dec(r.snippet_enc)));
   }
   _indexes.set(db, ix);
   return ix;
 }
-function dropIndex(db) { _indexes.delete(db); }
+
+/**
+ * Build the index in the background, a chunk at a time, so the first DASH search of the session
+ * does not wait for it (main.js calls this after a memory sync). No-op when already built.
+ */
+async function warmIndex(db, { chunk = 200 } = {}) {
+  if (_indexes.has(db) || !sc.isReady()) return;
+  const gen = _gens.get(db) || 0;
+  const ix = { docs: new Map(), df: new Map() };
+  const ids = db.prepare('SELECT id FROM email_memory').all().map(r => r.id);
+  const get = db.prepare('SELECT id, subject_enc, snippet_enc, body_enc FROM email_memory WHERE id=?');
+  for (let i = 0; i < ids.length; i += chunk) {
+    for (const id of ids.slice(i, i + chunk)) {
+      const r = get.get(id);
+      if (r) addDoc(ix, r.id, docText(dec(r.subject_enc), dec(r.body_enc) || dec(r.snippet_enc)));
+    }
+    await new Promise(r => setImmediate(r));
+    if (_indexes.has(db)) return;   // built meanwhile by a search (which also saw any new rows)
+  }
+  // rows saved while this ran (upsert only updates a built index)
+  for (const r of db.prepare('SELECT id, subject_enc, snippet_enc, body_enc FROM email_memory WHERE id > ?').all(ids.reduce((a, b) => Math.max(a, b), 0))) {
+    addDoc(ix, r.id, docText(dec(r.subject_enc), dec(r.body_enc) || dec(r.snippet_enc)));
+  }
+  if (!_indexes.has(db) && (_gens.get(db) || 0) === gen) _indexes.set(db, ix);   // not if wiped meanwhile
+}
+function dropIndex(db) { _indexes.delete(db); _gens.set(db, (_gens.get(db) || 0) + 1); }
 
 function idf(ix, term) {
   const n = ix.docs.size, d = ix.df.get(term) || 0;
@@ -162,7 +194,7 @@ function upsert(db, rec, { category = null } = {}) {
     sc.emailEncrypt(rec.subject || ''), sc.emailEncrypt(rec.snippet || ''), sc.emailEncrypt(rec.text || ''),
     JSON.stringify(Array.isArray(rec.attachmentNames) ? rec.attachmentNames : []));
   const ix = _indexes.get(db);
-  if (ix) addDoc(ix, Number(info.lastInsertRowid), `${rec.subject || ''} ${rec.subject || ''} ${rec.text || rec.snippet || ''}`);
+  if (ix) addDoc(ix, Number(info.lastInsertRowid), docText(rec.subject || '', rec.text || rec.snippet || ''));
   return 'inserted';
 }
 
@@ -300,8 +332,13 @@ function stats(db) {
 
 // ── delete ──────────────────────────────────────────────────────────────────
 
-/** Remove every stored email, the people index and the in-memory index; overwrite freed pages. */
-function wipe(db) {
+/**
+ * Remove every stored email, the people index and the in-memory index; overwrite freed pages.
+ * startFresh (the person's own delete): remember only mail that arrives after now; without it the
+ * next poll would back-fill the last 90 days again. Without startFresh the sync state is dropped
+ * too (used on DB export copies).
+ */
+function wipe(db, { startFresh = false, now = Date.now() } = {}) {
   const n = db.prepare('SELECT COUNT(*) AS n FROM email_memory').get().n;
   const prev = db.pragma('secure_delete', { simple: true });
   db.pragma('secure_delete = ON');
@@ -310,6 +347,10 @@ function wipe(db) {
       db.prepare('DELETE FROM email_memory').run();
       db.prepare("INSERT INTO email_memory_fts(email_memory_fts) VALUES ('rebuild')").run();
       db.prepare('DELETE FROM settings WHERE key=?').run(STATE_KEY);
+      if (startFresh) {
+        const t = Math.floor(now / 1000);
+        writeState(db, { cutoff: t, startedAt: t, in: { token: null, done: true, caughtUp: t }, out: { token: null, done: true, caughtUp: t } });
+      }
     })();
   } finally {
     db.pragma(`secure_delete = ${prev ? 'ON' : 'OFF'}`);
@@ -374,20 +415,30 @@ async function runSync(db, gmail, { categoryOf, maxPerRun = 40, pageSize = 50, c
   let budget = maxPerRun, saved = 0;
 
   // Walk pages of one search, store the ids not seen before. A page's token is only kept once every
-  // new id on it is stored, so a run that stops halfway re-reads that page next time (cheap: list only).
+  // new id on it is stored, so a run that stops halfway (budget, a failed fetch: quota, Wi-Fi) re-reads
+  // that page next time (cheap: list only). An id that failed MAX_TRIES times is given up on, so one
+  // broken message cannot stall the back-fill.
+  st.failed = st.failed || {};
   async function drain(q, cursor) {
     let token = cursor ? cursor.token : null;
     for (;;) {
       if (budget <= 0) return false;
       const page = await be.listMessageIds(gmail, { q, pageToken: token || undefined, max: pageSize });
       const known = knownIds(db, page.ids);
-      const fresh = page.ids.filter(id => !known.has(id));
+      const fresh = page.ids.filter(id => !known.has(id) && (st.failed[id] || 0) < MAX_TRIES);
       const take = fresh.slice(0, budget);
+      let missed = 0;
       if (take.length) {
         const recs = await be.fetchFullMessages(gmail, take, { concurrency, delayMs });
         if (!isEnabled(db)) return false;               // switched off mid-run: keep nothing more
         saved += upsertMany(db, recs, { categoryOf }).inserted;
         budget -= take.length;
+        const got = new Set(recs.map(r => r.id));
+        for (const id of take) if (!got.has(id)) { st.failed[id] = (st.failed[id] || 0) + 1; missed++; }
+        for (const id of got) delete st.failed[id];
+        const ids = Object.keys(st.failed);
+        if (ids.length > 500) for (const id of ids.slice(0, ids.length - 500)) delete st.failed[id];
+        if (missed) { writeState(db, st); return false; }   // retry this page next run
       }
       if (take.length < fresh.length) return false;     // budget ran out on this page
       token = page.nextPageToken;
@@ -441,12 +492,14 @@ function lineFor(m) {
 async function defaultPickPath() {
   const { dialog, BrowserWindow, app } = require('electron');
   const path = require('path');
-  const win = BrowserWindow.getAllWindows()[0];
-  const r = await dialog.showSaveDialog(win, {
+  // the focused window (getAllWindows()[0] can be a DASH overlay); no parent when nothing has focus
+  const win = typeof BrowserWindow.getFocusedWindow === 'function' ? BrowserWindow.getFocusedWindow() : null;
+  const opts = {
     title: 'Export email memory',
     defaultPath: path.join(app.getPath('documents'), `email-memory-${new Date().toISOString().slice(0, 10)}.md`),
     filters: [{ name: 'Markdown', extensions: ['md'] }],
-  });
+  };
+  const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   return r && !r.canceled && r.filePath ? r.filePath : null;
 }
 
@@ -459,7 +512,9 @@ async function answerAsk(db, raw, { pickPath = defaultPickPath, now = Date.now()
   const t = String(raw || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const st = stats(db);
 
-  if (/\b(export|download|save)\b/.test(t)) {
+  // export / delete only when the memory itself is named ("did I email the download link" is a search)
+  const names = /\b(e-?mail|mail) (memory|history|archive)\b|\bremembered e-?mails\b/.test(t);
+  if (names && /\b(export|download|save)\b/.test(t) || /\bexport\b.*\b(e-?mails?|mails?)\b.*\b(markdown|\.?md)\b/.test(t)) {
     if (!st.total) return { text: 'Your email memory is empty, so there is nothing to export yet.' };
     if (!sc.isReady()) return { text: 'Your data key is not loaded, so the email memory cannot be read. Restore it in Settings first.' };
     const file = await pickPath();
@@ -468,15 +523,15 @@ async function answerAsk(db, raw, { pickPath = defaultPickPath, now = Date.now()
     return { text: `Exported ${r.count} emails to ${r.path}. It holds private mail, so keep it somewhere safe.`, data: { action: 'email_memory_exported', path: r.path } };
   }
 
-  if (/\b(delete|wipe|erase|forget|clear)\b/.test(t)) {
+  if (names && /\b(delete|wipe|erase|forget|clear)\b/.test(t)) {
     if (/^(yes|confirm)\b/.test(t)) {
-      const r = wipe(db);
+      const r = wipe(db, { startFresh: true, now });
       return { text: `Done. I deleted ${r.deleted} remembered emails from this laptop.` + (isEnabled(db) ? ' New mail will be remembered again; turn off "Remember my emails" in Settings to stop that.' : '') };
     }
     return { text: `This deletes all ${st.total} remembered emails (${st.incoming} received, ${st.sent} sent) from this laptop. Your Gmail is not touched. Say "yes, delete my email memory" to go ahead.`, data: { action: 'email_memory_confirm_delete', count: st.total } };
   }
 
-  if (/\b(how many|stats|status|size)\b/.test(t) || /^(what is|show) (my )?e-?mail memory$/.test(t)) {
+  if ((names || /\bremember\b/.test(t)) && /\b(how many|stats|status|size)\b/.test(t) ||/^(what is|show) (my )?e-?mail memory$/.test(t)) {
     return { text: st.total
       ? `I remember ${st.total} emails on this laptop: ${st.incoming} received and ${st.sent} sent, from ${fmtDate(st.oldest)} to ${fmtDate(st.newest)}.${st.enabled ? '' : ' Remembering is switched off in Settings.'}`
       : (st.enabled ? 'I have not remembered any emails yet. Connect Gmail and they are saved as they arrive (the last 90 days are filled in slowly in the background).' : 'Remembering emails is switched off in Settings.') };
@@ -533,7 +588,7 @@ async function answerAsk(db, raw, { pickPath = defaultPickPath, now = Date.now()
 module.exports = {
   ENABLED_KEY, DAYS_KEY, STATE_KEY, DEFAULT_DAYS,
   isEnabled, setEnabled, backfillDays,
-  tokenize, getIndex, dropIndex, scoreDoc, termFreq,
+  tokenize, getIndex, warmIndex, dropIndex, scoreDoc, termFreq,
   upsert, upsertMany, knownIds, setCategories,
   searchMemory, recentFrom, thread, getMessage, stats,
   wipe, exportMarkdown, syncMemory, answerAsk, sinceFromText,
