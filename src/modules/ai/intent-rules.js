@@ -145,6 +145,15 @@ const RULES = [
     return null;
   },
 
+  // ── EMAIL_SEARCH: find a particular email (after EMAIL_FETCH, which keeps "new/unread/check") ──
+  (m, t) => {
+    if (!/\b(e-?mails?|mails?|inbox|messages?)\b/.test(t)) return null;
+    if (/\b(draft|write|compose|reply|respond|ignore|hide|mute|block|filter|only show|from now on|prioriti[sz]e|save|vault|delete|remove)\b/.test(t)) return null;
+    const { parseEmailSearch, looksLikeSearch } = require('../email/email-search-parse');
+    if (!looksLikeSearch(t) || !parseEmailSearch(t)) return null;
+    return { intent: 'EMAIL_SEARCH' };
+  },
+
   // ── DATA_DELETE ──────────────────────────────────────────────────────────
   (m, t) => {
     if (HOW_QUESTION.test(t) || OTHER_THINGS.test(t)) return null;

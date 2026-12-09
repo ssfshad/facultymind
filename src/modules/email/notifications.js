@@ -253,6 +253,7 @@ function setContext(keychain, aiRouter) {
   if (aiRouter) _aiRouter = aiRouter;
 }
 function rememberInbox(emails) { _cachedEmails = emails; }
+function getKeychain() { return _keychain; }   // EMAIL-SEARCH: the DASH search handler reuses the connected keychain
 
 module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert };
+  setFullLoader, emailButtons, buildAlert, getKeychain };

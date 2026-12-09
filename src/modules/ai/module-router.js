@@ -26,6 +26,7 @@ const handlers = {
   SHADSYNC_QUERY:   handleShadsyncQuery,
   SHADSYNC_UPDATE:  handleDataAdd,
   EMAIL_FETCH:      handleEmailFetch,
+  EMAIL_SEARCH:     handleEmailSearch,
   EMAIL_RULE:       handleEmailRule,
   EMAIL_DRAFT:      handleEmailDraft,
   VAULT_SAVE:       handleVaultSave,
@@ -472,6 +473,40 @@ async function handleEmailFetch(intent, { db }) {
   return {
     text: summary,
     data: { action: 'email:refresh' },
+  };
+}
+
+// EMAIL-SEARCH: "find the email from Rahim". Code only: the sentence becomes a Gmail q string, Gmail answers,
+// nothing goes to an AI model, and neither the query nor the results are logged.
+async function handleEmailSearch(intent, deps = {}) {
+  const { parseEmailSearch } = require('../email/email-search-parse');
+  const parsed = parseEmailSearch(intent.raw_query || '');
+  if (!parsed) return { text: 'What should I search your email for? For example: "find the email from the dean about the exam".' };
+  const notif = require('../email/notifications');
+  const keychain = deps.keychain || notif.getKeychain();
+  let list;
+  try {
+    list = await require('../email/email-backend').searchEmails(keychain, parsed.q, { max: 5, gmail: deps.gmail });
+  } catch (e) {
+    if (/not connected/i.test(e.message || '')) return { text: 'Gmail is not connected. Connect it in the Email screen and I can search your mail.' };
+    return { text: 'I could not search Gmail just now. Please try again in a moment.' };
+  }
+  if (!list.length) return { text: 'I found no emails matching that.', data: { action: 'email:search', count: 0 } };
+  const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const lines = list.map((m, i) => {
+    const d = m.received_at ? new Date(m.received_at) : null;
+    const when = d && !isNaN(d) ? d.toISOString().slice(0, 10) : 'unknown date';
+    return `${i + 1}. **${clip(m.from_name || m.from_email || 'Unknown', 30)}**: ${clip(m.subject || '(no subject)', 70)} (${when})`;
+  });
+  // one Summarise / Show whole email pair per result, labelled by its number
+  const buttons = [];
+  list.slice(0, 3).forEach((m, i) => {
+    buttons.push({ label: `Summarise #${i + 1}`, action: `email:summary:${m.id}` });
+    buttons.push({ label: `Show whole email #${i + 1}`, action: `email:full:${m.id}` });
+  });
+  return {
+    text: `Found ${list.length === 5 ? 'the latest 5' : list.length} matching email${list.length > 1 ? 's' : ''}:\n${lines.join('\n')}`,
+    data: { action: 'email:search', count: list.length, buttons },
   };
 }
 

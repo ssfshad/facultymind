@@ -57,6 +57,9 @@ const TABLE = [
   ['how many unread emails do I have', true, { kind: 'intent', intent: 'EMAIL_FETCH' }],
   ['summarise my emails', true, { kind: 'intent', intent: 'EMAIL_FETCH' }],
   ['notun mail ache ki', true, { kind: 'intent', intent: 'EMAIL_FETCH' }],
+  ['find the email from Rahim', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
+  ['emails from the dean this week', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
+  ['Rahim er mail khuj', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
   ['draft a reply to the dean about the exam schedule', true, { kind: 'intent', intent: 'EMAIL_DRAFT' }],
   // portal sections, model
   ['go to marks entry', true, { kind: 'intent', intent: 'DIU_PORTAL_NAV' }],
