@@ -22,6 +22,7 @@
 const STEP = { hello: 0, mic: 1, key: 2, questions: 3, home: 4, sharing: 5, ai: 6, guide: 7, hands: 8, dashboard: 9, done: 10 };
 const OF = 10;
 const { geminiKeyShape } = require('./get-started');
+const { GUIDE_ENABLED } = require('./features');   // GUIDE-OFF: the first-run tour never shows
 const QUESTIONS = [
   { q: 'What are you working on these days?', ack: 'Got it.', note: 'working on' },
   { q: 'What would you like to get done this week?', ack: 'Noted.', note: 'this week' },
@@ -96,7 +97,7 @@ const KEY_FAILED_LINE = 'That key did not answer. Check it and try again, or com
 // Who sees it: an install whose first dashboard window opened on a build with
 // the tour. An upgrade has home_seen already and never sees it. Done or
 // skipped once, it stays gone; Quick tour starts it again any time.
-function shouldShow(prefs) { const p = prefs || {}; return p.tour_pending === true && p.tour_done !== true; }
+function shouldShow(prefs) { if (!GUIDE_ENABLED) return false; const p = prefs || {}; return p.tour_pending === true && p.tour_done !== true; }
 function onFirstWindow(prefs) { const p = prefs || {}; return p.home_seen ? {} : { tour_pending: true }; }
 
 // The system locale is read once and never guessed from what was heard.

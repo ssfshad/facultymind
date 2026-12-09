@@ -31,6 +31,7 @@ const { createSnapshotter } = require('./src/guide/snapshot');
 const { createFastPointer } = require('./src/guide/fastpoint');
 const { hedged } = require('./src/guide/hedge');
 const { createProactive } = require('./src/proactive');
+const Features = require('./src/features');   // GUIDE-OFF: the master switch (GUIDE_ENABLED = false)
 const { cleanTranscript, classifyUtterance } = require('./src/guide/voice');
 const { bitmapHash } = require('./src/guide/verify');
 const { parsePointReply } = require('./src/guide/pointing');
@@ -192,6 +193,7 @@ let speechTurn = 0, speechStoppedAt = 0;
 const speechOwner = new Map();   // stream -> the turn its first line was said in
 function hushSpeech(why) { speechTurn++; speechStoppedAt = Date.now(); send('voice:hush', { why: String(why || '') }); }
 function send(channel, data) {
+  if (Features.dropsChannel(channel, data)) return;   // GUIDE-OFF: no pointer, circle or step is ever drawn
   // The tour's guide card waits for a real guide step to reach the screen.
   if (channel === 'guide:target' && tour && tour.step === Tour.STEP.guide && !tour.shown && data && data.task === 'guide') tourTargetShown();
   if (channel === 'guide:say' && data && data.stream) {
@@ -1845,7 +1847,7 @@ function registerIpc() {
     const at = Number(p.at);
     pending.resolve(p.visible && assignment?.gen === pending.gen && Number.isFinite(at) && at >= pending.started && at <= Date.now() + 100 ? at - pending.origin : null);
   });
-  if (process.env.DASH_ASSIGNMENT_BENCH === '1' && process.env.DASH_ASSIGNMENT_FIXTURE_DIR) {
+  if (Features.GUIDE_ENABLED && process.env.DASH_ASSIGNMENT_BENCH === '1' && process.env.DASH_ASSIGNMENT_FIXTURE_DIR) {
     const { createBench } = require('./src/guide/assignment-bench');
     const bench = createBench({ dir: process.env.DASH_ASSIGNMENT_FIXTURE_DIR, assignment: getAssignment, capture: opts => getAssignment().d.capture(opts), oldCapture: solveCapture, ocr: cap => ocrJpeg(cap.jpeg, capturesDir(), probe) });
     companionIpc.handle('companion:assignment:bench', (event, payload) => {
@@ -3127,6 +3129,7 @@ function assignmentPulse() {
   a.pulse().catch((e) => console.log('[assignment] ' + e.message));
 }
 function assignmentOn(source, opts) {
+  if (!Features.GUIDE_ENABLED) return Promise.resolve();   // GUIDE-OFF
   const a = getAssignment();
   if (!assignmentTimer) assignmentTimer = setInterval(() => { a.lookSoon(ASSIGNMENT_WATCH === 'poll' ? 'poll' : 'safety').catch((e) => console.log('[assignment] ' + e.message)); }, ASSIGNMENT_WATCH === 'poll' ? 1000 : ASSIGNMENT_TICK_MS);
   if (!assignmentPulseTimer) assignmentPulseTimer = setInterval(assignmentPulse, ASSIGNMENT_PULSE_MS);
@@ -3171,6 +3174,7 @@ function releaseAssignmentSelection() {
   if (win && !win.isDestroyed()) { win.blur(); overlayMouse.set(true); }
 }
 async function assignmentRoute(text, source) {
+  if (!Features.GUIDE_ENABLED) return false;   // GUIDE-OFF: assignment mode (it points at the problem) is off
   const a = getAssignment();
   const seq = ++assignmentRouteSeq;
   const decision = await routeAssignmentCommand(text, { on: a.isOn(), showing: a.showing(), source, problem: a.status().problem });
@@ -3340,7 +3344,8 @@ function getGuide() {
   // the one place it is counted, and the one place its timer starts; finish
   // and dismiss are the two ways a session ends, so they stop it.
   const startGuide = guide.start.bind(guide);
-  guide.start = (text, source, opts) => { noteAsk('guide', 'guide'); featureBegin('guide'); if (!(opts && opts.answer) && showOnce(text)) opts = Object.assign({}, opts, { once: true }); return startGuide(text, source, opts); };
+  // GUIDE-OFF: a how-do-I / where-is ask is answered in words, never walked or pointed. Screen answers (opts.answer) stay.
+  guide.start = (text, source, opts) => { if (!Features.GUIDE_ENABLED && !(opts && opts.answer)) return answerStepsInWords(text, source, opts); noteAsk('guide', 'guide'); featureBegin('guide'); if (!(opts && opts.answer) && showOnce(text)) opts = Object.assign({}, opts, { once: true }); return startGuide(text, source, opts); };
   const finishGuide = guide.finish.bind(guide);
   guide.finish = (...a) => { featureEnd('guide'); return finishGuide(...a); };
   const dismissGuide = guide.dismiss.bind(guide);
@@ -4271,7 +4276,7 @@ function tourAskAi() {
 }
 function tourPublicState() {
   const p = hooks.tourPrefs ? hooks.tourPrefs.get() : {};
-  return { show: Tour.shouldShow(p), done: p.tour_done === true, running: !!tour, step: tour ? tour.step : 0, of: Tour.OF };
+  return { show: Features.GUIDE_ENABLED && Tour.shouldShow(p), done: p.tour_done === true, running: !!tour, step: tour ? tour.step : 0, of: Tour.OF };
 }
 function tourNotifyHome() { if (typeof hooks.onTourState === 'function') { try { hooks.onTourState(tourPublicState()); } catch (_) { /* the dashboard may be closed */ } } }
 function tourSay(text) { if (text) send('guide:say', { text, first: true, sessionId: null, cached: Boolean(getLines().get(text)) }); }
@@ -4327,6 +4332,7 @@ function tourWatchFront() {
   look();
 }
 function tourStart(from) {
+  if (!Features.GUIDE_ENABLED) return;   // GUIDE-OFF: no first-run tour, no tutorial cards
   if (tour) { tourCardOut({ spoken: '' }); return; }
   tour = { step: from === 'hello' ? Tour.STEP.hello : 1, name: '', qa: Tour.QUESTIONS.map((q) => ({ q: q.q, a: '' })), hear: null, caps: tourCaps(), from: from || 'home', handsRunning: false, handsAbort: false, shown: false, voiceWas: null };
   tour.voiceWas = tour.caps.voice.installed;
@@ -5017,10 +5023,17 @@ function routeAnswerCore(kind, text, source, heardAt) {
   // "Help", "can you help me", "um so like": ask back, no screen read, no model.
   if (!guideFollowUp && vagueAsk(kind.text)) { routeLog('-> ask back: "' + kind.text.slice(0, 40) + '"'); sayShort(CLARIFY_LINE, source, heardAt, 'ask back'); return; }
   if (!needsScreen(kind.text) && !guideFollowUp) { routeLog('-> plain answer: "' + kind.text.slice(0, 80) + '"'); lastPlainAt = Date.now(); answerPlain(kind.text, source === 'typed' ? 'typed' : 'voice', heardAt); return; }
+  if (!Features.GUIDE_ENABLED) { routeLog('-> steps in words (guide is off): "' + kind.text.slice(0, 80) + '"'); answerStepsInWords(kind.text, source, { askedAt: heardAt }); return; }
   routeLog('-> guide: "' + kind.text.slice(0, 80) + '"');
   sayAck('guide', source, heardAt);
   if (source === 'typed') { getGuide().start(kind.text, 'typed', { askedAt: heardAt }); return; }
   getGuide().start(kind.text, 'voice', { askedAt: heardAt });
+}
+
+// GUIDE-OFF: the answer to "where is", "show me where", "guide me", "how do I ... on screen": steps in words from the Answer path, no pointer, no screen read.
+function answerStepsInWords(text, source, opts) {
+  const how = source === 'typed' ? 'typed' : 'voice';
+  return answerPlain(String(text || ''), how, (opts && opts.askedAt) || Date.now(), { system: Features.STEPS_IN_WORDS_SYSTEM, feature: 'chat' });
 }
 
 // A spoken answer with no screen: two or three sentences from the same brain
@@ -5371,6 +5384,7 @@ let selection = null;
 let selectionGeneration = 0;
 let selectInFlightUntil = 0;
 async function selectAtCursor() {
+  if (!Features.GUIDE_ENABLED) return;   // GUIDE-OFF: no select-and-point-at-a-control
   if (!win || win.isDestroyed() || !win.isVisible()) return;
   // A held Ctrl+Shift+T repeats with the keyboard (live 2026-11-02: a hundred
   // lookups queued on the probe, each timing out, and DASH lost topmost).
@@ -5473,10 +5487,11 @@ async function answerSelection(text) {
   if (selection !== sel || !win || win.isDestroyed()) return;
   send('guide:state', { state: 'explaining', task: 'ask' });
   // A failure keeps the same bubble but says so (kind) and offers the fix.
-  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', kind: failed ? 'error' : '', actions: [{ id: 'walk', label: 'Walk me through it', primary: walk }, { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
+  send('guide:bubble', { text: answer.replace(/[–—]/g, ',').slice(0, 600), anchor: 'tip', task: 'ask', kicker: failed ? 'could not answer' : sel.name ? sel.name.slice(0, 40) : 'selected', kind: failed ? 'error' : '', actions: [...(Features.GUIDE_ENABLED ? [{ id: 'walk', label: 'Walk me through it', primary: walk }] : []), { id: 'dismiss', label: 'OK' }, ...(failed ? [{ id: 'settings', label: 'Open Settings', primary: true }] : [])] });
 }
 
 function walkFromSelection() {
+  if (!Features.GUIDE_ENABLED) { guideDismiss('walk'); return; }   // GUIDE-OFF
   const sel = selection;
   selection = null;
   disarmEsc();
@@ -5486,6 +5501,7 @@ function walkFromSelection() {
   getGuide().start(sel.question, 'typed');
 }
 function harnessStep() {
+  if (!Features.GUIDE_ENABLED) return;   // GUIDE-OFF: the pointing harness never runs
   if (!win || win.isDestroyed() || !win.isVisible()) return;
   if (!harness.active) {
     harness.active = true;
@@ -5727,7 +5743,7 @@ function initCompanion(providedHooks = {}) {
     show: forceShow,
     startTour: (from) => { forceShow(); tourStart(from || 'home'); return companionStatus(); },
     // The first run only (main, after the sign-in): the Notepad hello, then its card. Once.
-    helloFirstRun: () => { const p = hooks.tourPrefs ? hooks.tourPrefs.get() : {}; if (p.hello_done || p.tour_done || tour) return false; tourStart('hello'); return true; },  // no forceShow: on Windows it activates DASH's window, which would take the focus from Notepad (walk 2026-11-11)
+    helloFirstRun: () => { if (!Features.GUIDE_ENABLED) return false; const p = hooks.tourPrefs ? hooks.tourPrefs.get() : {}; if (p.hello_done || p.tour_done || tour) return false; tourStart('hello'); return true; },  // no forceShow: on Windows it activates DASH's window, which would take the focus from Notepad (walk 2026-11-11)
     tourState: () => tourPublicState(),
     // The dashboard's home view: the task list, its buttons, Continue, the pill's word.
     tasksHome: dashboardTasks,

@@ -7,6 +7,8 @@
 // Companion is listening to a meeting. Pure: time and state are passed in.
 'use strict';
 
+const { GUIDE_ENABLED } = require('./features');   // GUIDE-OFF: the "walkthroughs saved here" nudge points at a replay, so it is off
+
 const SOON_MS = 60 * 60 * 1000;         // an event starting within the hour
 const COOLDOWN_MS = 20 * 60 * 1000;     // between any two nudges
 const EVENING_HOUR = 18;                // "due tomorrow" only from the evening on
@@ -91,7 +93,7 @@ function createProactive(opts = {}) {
     if (input.quiet) return null;
     if (t - lastNudgeAt < COOLDOWN_MS) return null;
 
-    if (appChanged && input.walkthroughs && typeof input.walkthroughs.forApp === 'function') {
+    if (GUIDE_ENABLED && appChanged && input.walkthroughs && typeof input.walkthroughs.forApp === 'function') {
       const saved = input.walkthroughs.forApp(proc);
       const key = 'app:' + proc + ':' + today;
       if (saved.length && fresh(key)) {
