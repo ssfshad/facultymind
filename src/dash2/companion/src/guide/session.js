@@ -41,6 +41,7 @@ const { sensitiveTarget, REFUSAL } = require('./sensitive');
 const { regionFor } = require('./region');
 const { plainAskError } = require('../ask-error');
 const { buildScreenAnswer, answerMs } = require('./screen-answer');
+const { GUIDE_ENABLED } = require('../features');   // GUIDE-OFF master switch
 const { answerish, handsAskBack, noClickLine } = require('./screen-ask');
 
 const MAX_STEPS = 12;
@@ -130,6 +131,8 @@ class GuideSession {
   async start(text, source, opts) {
     const task = String(text || '').trim();
     if (!task) return false;
+    // GUIDE-OFF: only a screen answer in words (opts.answer) may start; no pointing session ever does.
+    if (!GUIDE_ENABLED && !(opts && opts.answer)) { this.d.log('guide is off, ignoring ask'); return false; }
     if (this.active()) { this.d.log('busy, ignoring ask'); this.d.send('status', { message: 'Still on the last one. Esc winds it back.' }); return false; }
     const gen = ++this.gen;
     const now = this.d.now();
