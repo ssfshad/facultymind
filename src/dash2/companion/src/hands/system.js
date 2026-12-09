@@ -19,6 +19,8 @@ const CMD_DEFAULT_MS = 30000;
 const CMD_MAX_MS = 120000;
 const NAMED = ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos'];
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const WRITE_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.html']);   // plain text only: never a program or a script
+const MAX_WRITE = 200000;      // characters a created file may hold
 const BAD_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001f]/;
 
 function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -219,6 +221,25 @@ function createSystem(o = {}) {
       const why = denyReason(r.path, { write: true }); if (why) return bad(why);
       return { kind: name, dir: norm(r.path), already: isDirPath(r.path) };
     }
+    if (name === 'file_write') {
+      const r = resolveArg(a.path, ctx); if (r.error) return bad(r.error);
+      const why = denyReason(r.path, { write: true, container: true }); if (why) return bad(why);
+      const nn = path.basename(r.path);
+      if (!nn || nn === '.' || nn === '..' || nn.length > 200 || BAD_NAME_CHARS.test(nn) || RESERVED_NAMES.test(nn) || /[. ]$/.test(nn)) return bad('that is not a valid file name');
+      const ext = path.extname(nn).toLowerCase();
+      if (!WRITE_EXTS.has(ext)) return bad('I only create plain text files (' + [...WRITE_EXTS].join(' ') + '), not ' + (ext || 'a file with no type'));
+      const text = String(a.text == null ? '' : a.text);
+      if (text.length > MAX_WRITE) return bad('that is too much text for a new file (over ' + MAX_WRITE + ' characters)');
+      const parent = path.dirname(norm(r.path));
+      if (!isDirPath(parent)) return bad('the folder ' + path.basename(parent) + ' does not exist; make it first');
+      const to = path.join(real(parent), nn);
+      const st = statOf(to);
+      if (st && !st.isFile()) return bad('"' + nn + '" is a folder or something other than a file');
+      const replace = a.replace === true || a.overwrite === true;
+      if (st && !replace) return bad('"' + nn + '" already exists there; say replace to overwrite it (the old one goes to the Recycle Bin)');
+      if (st && !(await canTrash(to))) return bad('the existing one cannot go to the Recycle Bin on that drive, so I will not replace it');
+      return { kind: name, to, text, chars: text.length, replace: Boolean(st && replace) };
+    }
     if (name === 'file_delete') {
       const r = resolveArg(a.path, ctx); if (r.error) return bad(r.error);
       const why = denyReason(r.path, { write: true, container: true }); if (why) return bad(why);
@@ -318,7 +339,7 @@ function createSystem(o = {}) {
     const name = String(action && action.name || '');
     const a = (action && action.args) || {};
     try {
-      if (/^(list_files|file_mkdir|file_delete|file_rename|file_move|file_copy)$/.test(name)) return await planFile(name, a, ctx);
+      if (/^(list_files|file_mkdir|file_write|file_delete|file_rename|file_move|file_copy)$/.test(name)) return await planFile(name, a, ctx);
       if (name === 'run_command') return planCommand(a);
       if (name === 'clipboard_read') return { kind: name };
       if (name === 'clipboard_write') return { kind: name };
@@ -442,6 +463,26 @@ function createSystem(o = {}) {
         catch (_) { return skipU(nameOf(p.dir) + ' has things in it now, so I left it'); }
       });
       return { ok: true, report: 'created the folder ' + p.dir, noLook: true };
+    },
+
+    async file_write(args, ctx) {
+      const p = await planned('file_write', args, ctx); if (!p || p.error) return refuse(p || { error: 'could not plan that' });
+      try {
+        if (p.replace) await trash(p.to);
+        else if (exists(p.to)) return { ok: false, report: nameOf(p.to) + ' appeared there since I checked; nothing written', noLook: true };
+        fs.writeFileSync(p.to, p.text, { encoding: 'utf8', flag: 'wx' });
+      } catch (e) { return fail('creating the file', e); }
+      if (!exists(p.to)) return notThere('created the file', p.to);
+      const mine = sizeOf(p.to);
+      note(ctx, 'creating a file', async () => {
+        if (!exists(p.to)) return skipU(nameOf(p.to) + ' is already gone');
+        if (sizeOf(p.to) !== mine) return skipU(nameOf(p.to) + ' has been changed since I made it, so I left it');
+        if (!(await canTrash(p.to))) return skipU(nameOf(p.to) + ' is on a drive without a Recycle Bin, so I left it');
+        await trashAside(p.to);
+        if (p.replace && !(await restoreFromBin(p.to))) return skipU('removed the new ' + nameOf(p.to) + ', but could not bring back the file it replaced (it is in the Recycle Bin)');
+        return okU('removed ' + nameOf(p.to) + (p.replace ? ' and brought back the one it replaced' : ''));
+      });
+      return { ok: true, report: 'created ' + p.to + ' (' + p.chars + ' characters)' + (p.replace ? '; the old one is in the Recycle Bin' : ''), noLook: true };
     },
 
     async file_copy(args, ctx) {

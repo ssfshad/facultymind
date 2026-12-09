@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld('api', {
     get:             (id) => ipcRenderer.invoke('email:get', id),
     attachment:      (opts) => ipcRenderer.invoke('email:attachment', opts),
     attachmentAt:    (opts) => ipcRenderer.invoke('email:attachment-at', opts),
+    attachmentSaveTo: (opts) => ipcRenderer.invoke('email:attachment-save-to', opts),
     summarize:       (id) => ipcRenderer.invoke('email:summarize', id),
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),

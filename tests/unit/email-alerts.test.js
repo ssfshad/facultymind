@@ -89,7 +89,7 @@ describe('DASH-5: new-email alerts', () => {
     assert.match(p.text, /📎 3 attachments/);
     const acts = p.buttons.map(b => b.action);
     assert.deepEqual(acts, ['email:summary:att0001', 'email:full:att0001',
-      'email:att:att0001:0:open', 'email:att:att0001:0:vault', 'email:att:att0001:1:open', 'email:att:att0001:1:vault']);
+      'email:att:att0001:0:open', 'email:att:att0001:0:vault', 'email:att:att0001:0:pick', 'email:att:att0001:1:open', 'email:att:att0001:1:vault', 'email:att:att0001:1:pick']);
     assert.match(p.buttons[2].label, /routine\.pdf/);
   });
 
@@ -168,7 +168,7 @@ describe('DASH-5: email:summarize IPC', () => {
     assert.match(cloudSent[0], /room 405/);
     assert.ok(!cloudSent[0].includes('dean@daffodilvarsity.edu.bd'), 'sender address is not sent');
     const acts = r.buttons.map(b => b.action);
-    assert.deepEqual(acts, ['email:full:sum0001', 'email:open:sum0001', 'email:att:sum0001:0:open', 'email:att:sum0001:0:vault']);
+    assert.deepEqual(acts, ['email:full:sum0001', 'email:open:sum0001', 'email:att:sum0001:0:open', 'email:att:sum0001:0:vault', 'email:att:sum0001:0:pick']);
   });
 
   test('a seeded student name in the body never reaches the cloud provider', async () => {

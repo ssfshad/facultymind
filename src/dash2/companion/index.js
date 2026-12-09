@@ -3856,19 +3856,20 @@ function learnedSummaryLine() {
   return bits.length ? 'So far I know ' + bits.join(', ') + '.' : 'I have not learned much yet. The more you use me, the more I learn.';
 }
 // Spoken file work and phrases that became shortcuts, before the model is involved at all.
+let lastFileFolder = null;      // "that folder": the folder a file skill last made, opened or wrote into (memory only)
 async function learnedRoute(text, source, heardAt) {
   if (!learnOn() || !handsOn() || (agent && (agent.active() || agent.asking()))) return false;
   if (source === 'voice' && OPEN_MIC) return false;                      // room talk never starts file work
   const L = getLearn();
   const typed = source === 'typed' ? 'typed' : 'voice';
-  if (L.names.size() > 0) {
+  if (L.names.size() > 0 || (FileSkills.parse(text) || {}).kind === 'mkfile') {
     let p = null;
-    try { p = FileSkills.plan(text, { names: L.names, home: require('os').homedir(), isApp: (n) => { try { return handsAppNames().some((a) => soundSim(n, a) >= 0.85); } catch (_) { return false; } }, alias: (n) => L.heard.aliasFor(n) }); } catch (e) { routeLog('file skill: ' + e.message); }
+    try { p = FileSkills.plan(text, { names: L.names, home: require('os').homedir(), isApp: (n) => { try { return handsAppNames().some((a) => soundSim(n, a) >= 0.85); } catch (_) { return false; } }, alias: (n) => L.heard.aliasFor(n), lastFolder: lastFileFolder }); } catch (e) { routeLog('file skill: ' + e.message); }
     if (p) {
       routeLog('-> file skill: "' + text.slice(0, 80) + '" (' + p.steps.map((s) => s.name).join(', ') + ')');
       noteAsk(askModeFor(source), 'hands'); sayAck('hands', source, heardAt);
       for (const s of p.steps) recordPathUse(s.args.path || s.args.from);
-      L.habits.note('file_skill');
+      L.habits.note('file_skill'); if (p.folder) lastFileFolder = p.folder;
       getAgent().run(text, typed, { prebaked: p.steps, say: p.say, askedAt: heardAt });
       return true;
     }

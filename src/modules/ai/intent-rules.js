@@ -79,6 +79,10 @@ const SECTION = /\b(marks entry|mark entry|attendance|result sheet|results?|dash
 
 // each rule: (original message, corrected lower-case message) -> { intent, entities?, needsModel? } | null
 const RULES = [
+  (m, t) => {   // EMAIL_ATTACHMENT_SAVE (FILE-OPS): "save the attachment to Documents/Lab", "put that attachment in the lab folder on desktop"
+    if (HOW_QUESTION.test(t) || /\?\s*$/.test(t)) return null;
+    return require('../email/attachment-save').parseCommand(m) ? { intent: 'EMAIL_ATTACHMENT_SAVE' } : null;
+  },
   // ── MODEL_SWITCH ─────────────────────────────────────────────────────────
   (m, t) => {
     if (!MODEL_NAME.test(t) || /\b(e-?mail|mail|vault)\b/.test(t)) return null;

@@ -716,7 +716,7 @@ function setupIpcHandlers() {
     const t = String(message).toLowerCase();
     const quick = () => !!require('../modules/ai/entity-fixups').quickEntities(hit.intent, message);
     switch (hit.intent) {
-      case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
+      case 'EMAIL_ATTACHMENT_SAVE': case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
         return true;
       case 'REMINDER_SET': return /^(please\s+)?(remind me|set (a |an )?reminder)\b/.test(t) && quick();
       case 'VAULT_SAVE':   return /\b(save|store|keep|vault)\b/.test(t) && quick();
@@ -840,7 +840,7 @@ function setupIpcHandlers() {
       const intent = titleHit || presetIntent || await aiRouter.classifyIntent(message, { apiKey, model: activeModel });
 
       // Step 2: Route to correct module handler
-      const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() };
+      const deps = { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir(), home: app.getPath('home'), getPath: (n) => app.getPath(n) };
       const result = moduleRouter
         ? await moduleRouter.route(intent, deps)
         : await aiRouter.send(message, context || {}, fullOpts);
@@ -1050,6 +1050,7 @@ function setupIpcHandlers() {
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error('No keystore available.');
       const data = await getEmailCached(activeKeystore, id);
+      try { require('../modules/email/notifications').setLastEmail(id); } catch (_) { /* tracking only */ }
       return { ok: true, data };
     } catch (e) { return { ok: false, error: e.message }; }
   });
@@ -1079,6 +1080,38 @@ function setupIpcHandlers() {
       const buf = await backend.getAttachment(activeKeystore, messageId, att.attachmentId, att.partId);
       if (action === 'vault') return { ...vaultKeep(buf, att.filename, att.mimeType), name: att.filename };
       return { ...(await deliverFile(buf, att.filename, action, 'facultymind-attachments', messageId)), name: att.filename };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // FILE-OPS: save an attachment into a folder. 'pick' = the person chooses it in a folder dialog; otherwise
+  // 'folder' is the encoded spec the chat card showed (resolved again here, home folders only). Programs and
+  // scripts are never written silently: they go to the Save dialog like every other attachment.
+  ipcMain.handle('email:attachment-save-to', async (_, { messageId, index, folder, pick }) => {
+    try {
+      if (typeof messageId !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(messageId)) throw new Error('Bad message id');
+      const as = require('../modules/email/attachment-save');
+      const activeKeystore = keychain || portableConfig;
+      const full = await getEmailCached(activeKeystore, messageId);
+      const att = (full.attachments || [])[Number(index)];
+      if (!att) throw new Error('That attachment is no longer in the email.');
+      require('../modules/email/notifications').setLastEmail(messageId);
+      let dir, create = false;
+      if (pick) {
+        const { dialog } = require('electron');
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Save attachment to…', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+        if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, canceled: true };
+        dir = r.filePaths[0];
+      } else {
+        const spec = as.dec(folder);
+        if (!spec) throw new Error('I could not read that folder.');
+        const r = as.resolveFolder(spec, { home: app.getPath('home'), getPath: (n) => app.getPath(n) });
+        if (!r.ok) throw new Error(r.error);
+        dir = r.dir; create = spec.create;
+      }
+      const buf = await require('../modules/email/email-backend').getAttachment(activeKeystore, messageId, att.attachmentId, att.partId);
+      const res = as.saveToFolder(buf, att.filename, dir, { create });
+      if (res.risky) return { ...(await deliverFile(buf, att.filename, 'save', 'facultymind-attachments', messageId)), name: att.filename, viaDialog: true };
+      return { ...res, dir };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
