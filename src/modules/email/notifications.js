@@ -101,10 +101,11 @@ let _seen   = new Set();   // message ids already known (announced or present at
 let _seeded = false;
 let _fullLoader = null;    // main.js getEmailCached (shared cache → same attachment order)
 
-// FILE-OPS: the email DASH last announced or the person last opened ("that attachment" means its attachment)
-let _lastEmailId = null;
-function setLastEmail(id) { if (typeof id === 'string' && id) _lastEmailId = id; }
-function getLastEmail() { return _lastEmailId; }
+// FILE-OPS / EMAIL-FOCUS: the email the person last opened or DASH announced ("that attachment" = its attachment).
+// One shared state in email-focus.js; getLastEmail is null when there is no fresh focus (then DASH asks which).
+const focus = require('./email-focus');
+function setLastEmail(idOrEmail, source = 'open') { focus.set(idOrEmail, source); }
+function getLastEmail() { const f = focus.get(); return f ? f.id : null; }
 
 function setFullLoader(fn) { _fullLoader = typeof fn === 'function' ? fn : null; }
 
@@ -172,7 +173,11 @@ async function announceNewEmails(mails) {
     attachments: i < MAX_LISTED && mail.ai_category !== 'OTP' ? await loadAttachments(mail.id) : [],
   })));
   const alert = buildAlert(items);
-  { const lead = items.find(x => x.mail.ai_category !== 'OTP'); if (lead) setLastEmail(lead.mail.id); }
+  { // EMAIL-FOCUS: one new email is "it"; several are a numbered list ("reply to the second one"). Never replaces an email the person chose lately.
+    const real = items.filter(x => x.mail.ai_category !== 'OTP').map(x => x.mail);
+    if (real.length === 1) focus.set(real[0], 'alert');
+    else if (real.length > 1) focus.setList(real.slice(0, MAX_LISTED), { source: 'alert' });
+  }
   pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons, source: 'email' });
   try {
     const first = items[0].mail;

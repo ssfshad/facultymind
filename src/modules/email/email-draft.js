@@ -20,12 +20,12 @@
  */
 
 const crypto = require('crypto');
+const focus = require('./email-focus');   // EMAIL-FOCUS: the one shared "which email" state
 
 const TTL_MS = 15 * 60 * 1000;   // a "send" said long after the draft was shown does nothing
 
 const state = {
   draft: null,          // { draftId, messageId, threadId, to, toName, subject, body, status, student, lang, ... }
-  lastEmailId: null,    // the email most recently opened / summarised / announced
   loadEmail: null,      // async (id) -> full email (main.js getEmailCached)
   sendReply: null,      // async ({threadId, inReplyToMessageId, references, to, subject, body}) -> {id}
   recentEmails: null,   // () -> inbox snapshot (notifications.getRecentEmails)
@@ -37,20 +37,17 @@ function configure(o = {}) {
   for (const k of ['loadEmail', 'sendReply', 'recentEmails', 'now']) {
     if (typeof o[k] === 'function') state[k] = o[k];
   }
+  if (typeof o.now === 'function') focus.configure({ now: o.now });
 }
 
-/** An email was opened, summarised or announced: "reply to it" means this one. */
-function noteEmail(id) {
-  if (typeof id === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(id)) { state.lastEmailId = id; state.lastEmailAt = state.now(); }
-}
+/** An email was opened or summarised: "reply to it" means this one (EMAIL-FOCUS: kept in email-focus.js). */
+function noteEmail(id, source = 'open') { focus.set(id, source); }
 
-/** Was an email opened/announced in FacultyMind lately? ("reply to THIS email" by voice may mean one on screen elsewhere.) */
-function hasRecentEmail(maxAgeMs = 30 * 60 * 1000) {
-  return !!state.lastEmailId && state.now() - (state.lastEmailAt || 0) <= maxAgeMs;
-}
+/** Was an email (or a list of emails) shown in FacultyMind lately? ("reply to THIS email" by voice may mean one on screen elsewhere.) */
+function hasRecentEmail(maxAgeMs = focus.FRESH_MS) { return focus.active(maxAgeMs); }
 
 function reset() {
-  state.draft = null; state.lastEmailId = null; state.lastEmailAt = 0;
+  state.draft = null; focus.reset();
   state.loadEmail = null; state.sendReply = null; state.recentEmails = null; state.now = () => Date.now();
 }
 
@@ -142,7 +139,7 @@ function discard() {
 
 // ── which email ────────────────────────────────────────────────────────────
 
-const NOT_NAMES = /^(this|that|it|the|my|his|her|their|last|latest|new|recent|an?|its|that's|this'?s)$/;
+const NOT_NAMES = /^(this|that|it|the|my|his|her|their|last|latest|new|recent|an?|its|that's|this'?s|same|(?:the )?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)|last)(?: one)?|number \S+|#\d+)$/;
 
 /** The name in "reply to Rahim's email" / "reply to rahim email" / "reply to Dr. Karim's mail", or null. */
 function nameIn(text) {
@@ -156,7 +153,8 @@ function nameIn(text) {
   return name;
 }
 
-/** Find the email to answer. Returns { id } or { error }. */
+/** Find the email to answer. Returns { id } or { error, buttons? }.
+ *  EMAIL-FOCUS: a named sender, else "the second one" from the last list, else the focus, else ASK (never a silent guess). */
 function pickEmail(text) {
   const recent = (() => { try { return (state.recentEmails && state.recentEmails()) || []; } catch (_) { return []; } })();
   const name = nameIn(text);
@@ -169,10 +167,9 @@ function pickEmail(text) {
     if (hit) return { id: hit.id };
     return { error: `I couldn't find a recent email from **${name}** in your inbox. Open the email first, then say "reply to it".` };
   }
-  if (state.lastEmailId) return { id: state.lastEmailId };
-  const first = recent.find(e => !['Advertisement', 'OTP'].includes(e.ai_category));
-  if (first) return { id: first.id };
-  return { error: 'Which email? Open it (or ask me to summarise it) first, then say "reply to it". Your inbox has not been loaded yet.' };
+  const r = focus.resolve(text, { recent, verb: 'reply to' });
+  if (r.id) return { id: r.id };
+  return { error: r.ask, buttons: r.buttons };
 }
 
 // ── follow-ups while a draft is pending ─────────────────────────────────────
@@ -281,11 +278,11 @@ async function handleReply(intent, { db, aiRouter, apiKey, activeModel } = {}) {
   if (!state.loadEmail) return { text: 'Email is not connected yet. Connect Gmail in the Email screen first.' };
   const raw = intent.raw_query || '';
   const pick = pickEmail(raw);
-  if (pick.error) return { text: pick.error };
+  if (pick.error) return { text: pick.error, data: pick.buttons && pick.buttons.length ? { buttons: pick.buttons } : undefined };
   let email;
   try { email = await state.loadEmail(pick.id); } catch (e) { return { text: `⚠️ I couldn't open that email: ${e.message}` }; }
   if (!email || !email.id) return { text: "⚠️ I couldn't open that email." };
-  noteEmail(email.id);
+  focus.set(email, 'reply');
   const d = startDraft(email);
   const saying = sayingIn(raw);
   const signer = teacherName(db);

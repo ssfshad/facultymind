@@ -93,6 +93,13 @@ const RULES = [
     if (HOW_QUESTION.test(t) || /\?\s*$/.test(t)) return null;
     return require('../email/attachment-save').parseCommand(m) ? { intent: 'EMAIL_ATTACHMENT_SAVE' } : null;
   },
+  // EMAIL-FOCUS: "open the email from Rahim", "open it", "what does it say", "summarise it", "open number 3"
+  // (before EMAIL_SEARCH, which would read "show the email from X" as a search). Bare pronouns and
+  // ordinals match only while an email / a list is in view (email-focus.commandIntent).
+  (m) => {
+    const c = require('../email/email-focus').commandIntent(m);
+    return c ? { intent: 'EMAIL_FOCUS', entities: { op: c.op } } : null;
+  },
   // ── MODEL_SWITCH ─────────────────────────────────────────────────────────
   (m, t) => {
     if (!MODEL_NAME.test(t) || /\b(e-?mail|mail|vault)\b/.test(t)) return null;
@@ -154,7 +161,7 @@ const RULES = [
   // ── EMAIL_REPLY (EMAIL-REPLY) ────────────────────────────────────────────
   // A reply to a real email: "reply to it / this email / Rahim's email / the email from Rahim [saying …]".
   // "reply to the registrar saying …" (no email named) stays EMAIL_DRAFT below.
-  (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) ? { intent: 'EMAIL_REPLY' } : null),
+  (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) || require('../email/email-focus').isOrdinalReply(t) ? { intent: 'EMAIL_REPLY' } : null),
 
   // ── EMAIL_DRAFT ──────────────────────────────────────────────────────────
   (m, t) => {

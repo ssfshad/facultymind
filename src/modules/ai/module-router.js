@@ -27,6 +27,7 @@ const handlers = {
   SHADSYNC_UPDATE:  handleDataAdd,
   EMAIL_FETCH:      handleEmailFetch,
   EMAIL_SEARCH:     handleEmailSearch,
+  EMAIL_FOCUS:      (intent, deps) => require('../email/email-open').handle(intent, deps),   // EMAIL-FOCUS: open / show / summarise "it"
   EMAIL_RULE:       handleEmailRule,
   EMAIL_DRAFT:      handleEmailDraft,
   // EMAIL-REPLY: reply to a real email (draft shown, sent only on approval) and its follow-ups
@@ -497,6 +498,7 @@ async function handleEmailSearch(intent, deps = {}) {
     return { text: 'I could not search Gmail just now. Please try again in a moment.' };
   }
   if (!list.length) return { text: 'I found no emails matching that.', data: { action: 'email:search', count: 0 } };
+  require('../email/email-focus').setList(list, { source: 'search' });   // EMAIL-FOCUS: one hit = "it"; several = "the second one"
   const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const lines = list.map((m, i) => {
     const d = m.received_at ? new Date(m.received_at) : null;
@@ -510,7 +512,8 @@ async function handleEmailSearch(intent, deps = {}) {
     buttons.push({ label: `Show whole email #${i + 1}`, action: `email:full:${m.id}` });
   });
   return {
-    text: `Found ${list.length === 5 ? 'the latest 5' : list.length} matching email${list.length > 1 ? 's' : ''}:\n${lines.join('\n')}`,
+    text: `Found ${list.length === 5 ? 'the latest 5' : list.length} matching email${list.length > 1 ? 's' : ''}:\n${lines.join('\n')}`
+      + (list.length > 1 ? '\nSay "open number 1", "summarise the second one" or "reply to number 2".' : '\nSay "open it", "summarise it" or "reply to it".'),
     data: { action: 'email:search', count: list.length, buttons },
   };
 }
