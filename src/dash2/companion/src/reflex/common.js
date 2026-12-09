@@ -209,6 +209,35 @@ function closeTarget(text) {
   return n && n.split(/\s+/).length <= 4 ? { target: n } : null;
 }
 
+// ---------------------------------------------------------------------------------------- bring to the front (DASH-FRONT)
+// "bring chrome to the front", "bring Word up", "bring up the chrome window", "where is my Chrome window",
+// "show me Excel", "open FacultyMind": focus a window that is ALREADY open, never start a second copy.
+// "bring up chrome" / "switch to chrome" stay the open_app rule, which also focuses an open window and
+// launches the app only when it is not running. "show me" / "where is" count only for an app name that is
+// known, or one that ends in "window" / "app", so "where is the search bar" stays a guide ask.
+// -> { target } ('FacultyMind' for the app itself) | null
+const FACULTYMIND = /^faculty\s?(?:mind|mine|minds)$/i;
+const KNOWN_WINDOWS = /^(?:chrome|google chrome|brave|edge|microsoft edge|firefox|opera|word|microsoft word|excel|microsoft excel|powerpoint|outlook|onenote|notepad|file explorer|explorer|teams|vs code|vscode|visual studio code|terminal|powershell|spotify|whatsapp|zoom|calculator|paint|task manager|settings)$/i;
+function focusTarget(text) {
+  const t = String(text || '').trim().replace(POLITE_RE, '').replace(TAIL_RE, '').replace(/[.!?]+$/, '');
+  let m, name = null, windowWord = false;
+  if ((m = /^(?:bring|pull|put|get|move|send)\s+(.+?)\s+(?:up\s+)?(?:to|in|into|on)\s+(?:the\s+)?(?:front|foreground|top)(?:\s+of\s+(?:the\s+)?(?:screen|everything|other windows|my windows|the other windows))?$/i.exec(t))) name = m[1];
+  else if ((m = /^(?:bring|pull)\s+(?:up\s+|forward\s+)(?:the\s+|my\s+)?(.+?)\s+(?:window|app|application)$/i.exec(t))) { name = m[1]; windowWord = true; }
+  else if ((m = /^(?:bring|pull)\s+(.+?)\s+(?:up|forward|front)$/i.exec(t))) name = m[1];
+  else if ((m = /^(?:open|bring up|show|show me|switch to|go to|launch|pull up)\s+(?:the\s+|my\s+)?(faculty\s?(?:mind|mine|minds))(?:\s+(?:app|application|window))?$/i.exec(t))) return { target: 'FacultyMind' };
+  else if ((m = /^(?:show me|where(?:'s| is| are)|find|locate)\s+(?:the\s+|my\s+)?(.+?)$/i.exec(t))) {
+    let n = m[1].trim();
+    if (/\s(?:window|app|application)$/i.test(n)) windowWord = true;
+    n = n.replace(/\s+(?:window|app|application)$/i, '').trim();
+    if (!(windowWord || KNOWN_WINDOWS.test(n) || FACULTYMIND.test(n))) return null;
+    name = n;
+  }
+  if (!name) return null;
+  name = String(name).replace(/^(?:the|my)\s+/i, '').replace(/\s+(?:window|app|application|program)$/i, '').trim();
+  if (!name || GENERIC.test(name) || /^(?:it|this|that|them|everything|up|front|forward)$/i.test(name) || name.split(/\s+/).length > 4) return null;
+  return { target: FACULTYMIND.test(name) ? 'FacultyMind' : name };
+}
+
 // ---------------------------------------------------------------------------------------- what a speech engine writes instead
 // Each is a way these particular commands come out wrong; none of them is a sentence a person would plausibly say.
 const HOMOPHONES = [
@@ -263,4 +292,4 @@ function fixCommonHeard(text) {
 const allPhrases = () => Array.from(KEY_MAP.keys());
 const COMMAND_VERBS = ['open', 'close', 'minimize', 'maximize', 'switch', 'snap', 'scroll', 'refresh', 'reload', 'zoom', 'select', 'copy', 'paste', 'save', 'lock', 'restore', 'search', 'type', 'undo', 'redo', 'show', 'hide', 'launch', 'press'];
 
-module.exports = { allPhrases, COMMAND_VERBS, VK, KEYS, commonKey, spokenKeys, keysFor, parseKeyWords, refusedChord, sideBySide, closeTarget, fixCommonHeard, norm, labelOf };
+module.exports = { allPhrases, COMMAND_VERBS, VK, KEYS, commonKey, spokenKeys, keysFor, parseKeyWords, refusedChord, sideBySide, closeTarget, focusTarget, fixCommonHeard, norm, labelOf };

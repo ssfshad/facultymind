@@ -4,6 +4,7 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { looksSensitive } = require('../memory');
+const { createFront } = require('../win/front');
 
 const VK = { CTRL: 0x11, SHIFT: 0x10, ALT: 0x12, WIN: 0x5B, TAB: 0x09, LEFT: 0x25, UP: 0x26, RIGHT: 0x27, DOWN: 0x28, N: 0x4E, T: 0x54, W: 0x57, PRTSC: 0x2C, VOL_MUTE: 0xAD, VOL_DOWN: 0xAE, VOL_UP: 0xAF, PLAY: 0xB3 };
 
@@ -74,11 +75,12 @@ function browserExe(appName) {
   return found;
 }
 
-function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, resolveApp, findApp }) {
+function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, resolveApp, findApp, focusSelf }) {
   // probe reads (foreground window); hands presses keys. Tests pass one fake for both.
   const keys = hands || probe;
   const say = log || (() => {});
   const start = spawnFn || spawn;
+  const front = createFront({ probe, hands: keys, selfPid: process.pid, log: say, isFront: (f, t) => isApp(f, t && t.name) });
 
   async function fg() {
     try { return await probe.request('fg', { ignorePid: process.pid }, 1500); } catch (_) { return null; }
@@ -101,7 +103,7 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
   // skipped as unsafe). Returns the window, or null when time runs out.
   async function settle(beforeHwnd, maxMs, appName) {
     const t0 = Date.now();
-    let pulled = false;
+    let pulledAt = 0;
     while (Date.now() - t0 < maxMs) {
       const f = await fg();
       if (f && f.hwnd && f.hwnd !== beforeHwnd && (!appName || isApp(f, appName) || Date.now() - t0 > 1500)) { await sleep(180); return f; }
@@ -109,8 +111,9 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
       if (f && f.hwnd && Date.now() - t0 >= 350 && isApp(f, appName)) return f;
       // Already running but behind another window: Windows will not bring it
       // forward on a second launch. Pull it to the front once.
-      if (!pulled && appName && Date.now() - t0 >= 600) {
-        pulled = true;
+      // DASH-FRONT: asked again every 1.2 s while time remains (the window may not exist yet on the first ask).
+      if (appName && Date.now() - t0 >= 600 && Date.now() - pulledAt >= 1200) {
+        pulledAt = Date.now();
         try {
           const r = await keys.request('win.activate', { name: appName }, 2500);
           if (r && r.ok) { say('[reflex] brought ' + appName + ' to the front'); await sleep(150); const g = await fg(); if (g && isApp(g, appName)) return g; }
@@ -241,6 +244,23 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
         await press([VK.WIN, VK.RIGHT]);
         await sleep(300);
         return { ok: true, target: (sb.a || 'this window') + ' + ' + got2 };
+      }
+      case 'focus_window': {
+        // DASH-FRONT: "bring Chrome to the front", "where is my Word window", "open FacultyMind": a window that is
+        // ALREADY open comes to the front. Nothing is launched, so there is never a second copy.
+        const ft = common.focusTarget(d.clause);
+        if (!ft) return { ok: false, error: 'no window named' };
+        if (ft.target === 'FacultyMind') {
+          if (typeof focusSelf !== 'function') return { ok: false, error: 'could not reach FacultyMind' };
+          try { await focusSelf(); } catch (e) { return { ok: false, error: 'could not bring up FacultyMind' }; }
+          return { ok: true, target: 'FacultyMind' };
+        }
+        let name = ft.target;
+        try { name = (resolveApp ? resolveApp(ft.target) : null) || ft.target; } catch (_) { name = ft.target; }
+        const r = await front.bringToFront({ name, label: name }, { timeoutMs: 2500, waitForWindow: false });
+        if (r.ok) return { ok: true, target: r.title || name, restored: Boolean(r.restored) };
+        if (r.state === 'not_found') return { ok: false, error: 'no open window for ' + name };
+        return { ok: false, error: r.say };
       }
       case 'maximize':
       case 'minimize': {

@@ -1969,6 +1969,7 @@ function getReflex() {
   if (!reflex) {
     reflex = createReflex({
       searchUrl: (q) => learnSearchUrl(q),
+      focusSelf: () => { if (typeof hooks.showApp !== 'function') throw new Error('no host window'); hooks.showApp(); },   // DASH-FRONT: "open FacultyMind"
       probe: { request: (op, p, ms) => probe.request(op, p, ms) },
       hands: { request: (op, p, ms) => getHands().request(op, p, ms) },
       shell,
