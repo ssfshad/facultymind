@@ -11,6 +11,7 @@
 const path = require('path');
 const { chooseElement, overlap } = require('../guide/chooser');
 const { sensitiveTarget } = require('../guide/sensitive');
+const { createFront } = require('../win/front');
 
 const VK = { enter: 0x0D, return: 0x0D, escape: 0x1B, esc: 0x1B, tab: 0x09, backspace: 0x08, delete: 0x2E, del: 0x2E, space: 0x20, home: 0x24, end: 0x23, pageup: 0x21, pagedown: 0x22, up: 0x26, down: 0x28, left: 0x25, right: 0x27, ctrl: 0x11, control: 0x11, shift: 0x10, alt: 0x12, win: 0x5B, insert: 0x2D };
 for (let i = 1; i <= 12; i++) VK['f' + i] = 0x6F + i;
@@ -141,22 +142,26 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
     return d ? { name: d.label, process: d.process } : { name: 'the browser', anyBrowser: true };
   }
   // Poll the front window until it belongs to the app, up to ms. -> fg or null.
-  async function awaitFront(app, ms, ctx) {
+  // DASH-FRONT: the poll-and-focus step (win/front.js). Started minimized or behind
+  // Windows' foreground lock: it asks the sidecar every ~450 ms to restore the window
+  // and take the foreground (DashHands.Activate), and says plainly which way it failed.
+  const front = createFront({ probe, hands, isFront: frontIs, selfPid, sleep, log });
+  async function awaitFront(app, ms, ctx, opts) {
     if (!probe) return null;
-    const t0 = Date.now();
-    let fg = null, nudgedAt = 0;
-    while (Date.now() - t0 < ms) {
-      try { const r = await probe.request('fg', { ignorePid: selfPid }, 1500); fg = r && r.hwnd ? r : null; } catch (_) { fg = null; }
-      if (frontIs(fg, app)) { await sleep(250); return fg; }
-      // Started minimized or behind: after a second, bring it forward by name
-      // (the sidecar restores a minimized window and takes the foreground).
-      if (Date.now() - t0 > 1000 && Date.now() - nudgedAt > 1500) {
-        nudgedAt = Date.now();
-        try { await hands.request('win.activate', { name: app.name }, 2000); } catch (_) { /* keep waiting */ }
-      }
-      await sleep(200);
-    }
+    const target = { name: app.anyBrowser ? undefined : app.name, process: app.process, anyBrowser: app.anyBrowser, label: app.name };
+    const r = await front.bringToFront(target, Object.assign({ timeoutMs: ms }, opts));
+    if (ctx) ctx.frontSay = r.say;
+    if (r.ok && r.fg) { await sleep(250); return r.fg; }
     return null;
+  }
+  async function frontHwnd() { const g = await front.readFg(); return g ? g.hwnd : 0; }
+  // After a file or folder was handed to Windows: the window is found by a word of its title
+  // (the file name, or the folder's name). Never fails the action; says where things stand.
+  async function frontAfterOpen(titleWord, label, before) {
+    const word = String(titleWord || '').replace(/\.[^.\\/]{1,6}$/, '');
+    if (!probe && !hands) return '';
+    const r = await front.bringToFront({ titleContains: word, label: label || word }, { timeoutMs: 3000, before, yieldIfMoved: true });
+    return r.state === 'unchecked' ? '' : '; ' + (r.ok ? 'it is in front' : r.say);
   }
   // Keys carry the window Hands last read and our own pid: the sidecar puts
   // that window back in front if the Companion has taken it, and never types
@@ -293,7 +298,7 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
       const fg = await awaitFront(hit, activated ? 2500 : APP_FRONT_MS, ctx);
       ctx.target = { name: hit.name };
       if (fg) { ctx.fg = fg; await pointWindow(fg, hit.name); return { ok: true, report: hit.name + ' is in front' + (fg.title ? ' ("' + clip(fg.title, 50) + '")' : ''), lookAfter: 150, settle: activated ? 600 : 1500, giveUp: 500 }; }
-      return { ok: true, report: how + ' ' + hit.name + ', but its window is not in front yet; take a look before typing into it', lookAfter: 400, settle: 2500, giveUp: 1500 };
+      return { ok: true, report: how + ' ' + hit.name + ', but it is not in front (' + (ctx.frontSay || 'its window is not in front yet') + '); take a look before typing into it', lookAfter: 400, settle: 2500, giveUp: 1500 };
     },
 
     async open_url(args, ctx) {
@@ -319,7 +324,7 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
       ctx.target = target;
       const fg = await awaitFront(target, APP_FRONT_MS, ctx);
       if (fg) { ctx.fg = fg; await pointWindow(fg, target.name); return { ok: true, report: 'opened ' + clip(url, 80) + ' in ' + where + '; ' + (fg.title ? '"' + clip(fg.title, 50) + '" is in front' : 'it is in front'), lookAfter: 500, settle: 2200, giveUp: 900 }; }
-      return { ok: true, report: 'opened ' + clip(url, 80) + ' in ' + where + ', but the browser window is not in front; do not type yet: take a look, or open_app the browser', lookAfter: 400, settle: 2500, giveUp: 1500 };
+      return { ok: true, report: 'opened ' + clip(url, 80) + ' in ' + where + ', but the browser window is not in front (' + (ctx.frontSay || 'no window yet') + '); do not type yet: take a look, or open_app the browser', lookAfter: 400, settle: 2500, giveUp: 1500 };
     },
 
     async web_search(args, ctx) {
@@ -341,9 +346,10 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
       const i = Number(args.index) - 1;
       const hit = ctx.files && ctx.files[i];
       if (!hit) return { ok: false, report: 'no file number ' + args.index + ' in the last search' };
+      const before = await frontHwnd();
       const err = await openPath(hit.path);
       if (err) return { ok: false, report: 'could not open it: ' + clip(err, 80) };
-      return { ok: true, report: 'opened ' + hit.name, lookAfter: 800, settle: 4000 };
+      return { ok: true, report: 'opened ' + hit.name + await frontAfterOpen(path.basename(hit.path), hit.name, before), lookAfter: 800, settle: 4000 };
     },
 
     // Exact paths from the on-device index (learn/names.js): open it, or show it selected in its folder.
@@ -351,14 +357,17 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
     async open_path(args) {
       const p = String(args.path || '');
       if (!underHomeDir(p) || !require('fs').existsSync(p)) return { ok: false, report: 'that is not in your own folders' };
+      const before = await frontHwnd();
       const err = await openPath(p);
-      return err ? { ok: false, report: 'could not open it: ' + clip(err, 80) } : { ok: true, report: 'opened ' + path.basename(p), lookAfter: 800, settle: 4000 };
+      return err ? { ok: false, report: 'could not open it: ' + clip(err, 80) } : { ok: true, report: 'opened ' + path.basename(p) + await frontAfterOpen(path.basename(p), path.basename(p), before), lookAfter: 800, settle: 4000 };
     },
     async reveal_file(args) {
       const p = String(args.path || '');
       if (!underHomeDir(p) || !require('fs').existsSync(p)) return { ok: false, report: 'that is not in your own folders' };
+      const before = await frontHwnd();
       try { shell.showItemInFolder(p); } catch (e) { return { ok: false, report: 'could not show it: ' + clip(e && e.message, 80) }; }
-      return { ok: true, report: 'showing ' + path.basename(p) + ' selected in its folder', lookAfter: 600, settle: 2500 };
+      // The Explorer window is titled with the folder's name.
+      return { ok: true, report: 'showing ' + path.basename(p) + ' selected in its folder' + await frontAfterOpen(path.basename(path.dirname(p)), 'the folder window', before), lookAfter: 600, settle: 2500 };
     },
 
     async wait(args) {

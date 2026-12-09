@@ -22,6 +22,8 @@ const RULES = [
   // combinations said as phrases ("select all", "show desktop") or spelled out ("use keyboard windows d").
   ['side_by_side', { test: (t) => !!common.sideBySide(t) }],
   ['close_window', { test: (t) => !!common.closeTarget(t) }],
+  // "bring chrome to the front", "where is my Word window", "open FacultyMind": a window that is already open.
+  ['focus_window', { test: (t) => !!common.focusTarget(t) }],
   ['keys', { test: (t) => !!common.keysFor(t) }],
   // Tabs before "next": "next tab" is a tab switch, not the next step.
   ['next_tab', lead('next tab|switch tabs?|(?:go to |switch to )?the next tab')],

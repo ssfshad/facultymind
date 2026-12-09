@@ -29,12 +29,12 @@ const { createWarm } = require('../guide/assignment-watch');
 const GUIDE_OPEN = /^(?:(?:hey|ok|okay|so|um|uh|please|dash|dash|can you|could you|would you)[\s,]+)*(?:how (?:do|can|would|should) (?:i|you|we)|how to|help me|show me|where is|where's|where are|where do i|where can i|walk me through|point (?:at|to|me to)|guide me|teach me)\b/i;
 function opensLikeGuideAsk(text) { return GUIDE_OPEN.test(String(text || '').trim()); }
 
-function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, onWillFire, onBrain, onVerb, onSpeak, onIntent, fastrouteClient, spawnFn, routinesFile, onOffer, onOfferClosed, offerDelayMs, onUnavailable, onFocusGuard, refuseSite, searchUrl, rules = true }) {
+function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, onWillFire, onBrain, onVerb, onSpeak, onIntent, fastrouteClient, spawnFn, routinesFile, onOffer, onOfferClosed, offerDelayMs, onUnavailable, onFocusGuard, refuseSite, searchUrl, focusSelf, rules = true }) {
   const say = log || (() => {});
   // With no classifier key the rules (src/reflex/rules.js) answer the same
   // questions, so the engine still runs: conservative, never a guess fired.
   const client = fastrouteClient || (fastroute.ready() || !rules ? fastroute : createRulesClient({ apps: () => apps }));
-  const exec = createExecutor({ probe, hands, shell, log: say, vaultDir, notesFile, spawnFn, refuseSite, searchUrl,
+  const exec = createExecutor({ probe, hands, shell, log: say, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, focusSelf,
     // "minimize breve" -> the app it sounds like (Brave), from the installed apps
     resolveApp: (name) => { const h = require('./soundslike').soundsLike('open ' + name, apps); return h ? h.app.name : null; },
     findApp: (name) => { const h = require('./soundslike').soundsLike('open ' + name, apps); return h ? h.app : null; } });
