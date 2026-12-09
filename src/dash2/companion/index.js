@@ -3700,10 +3700,10 @@ function dictateFlush() {
   dict.lastAt = Date.now();
   dict.queue = dict.queue.then(async () => {
     try {
-      const r = await getHands().request('keys.text', { text }, 6000);
+      const r = await getHands().request('keys.text', Dictation.typeRequest(text), 6000);
       if (r && r.refused) flash('I did not type that: it is a password box.', 3000);
       else if (!r || !r.ok) flash('I could not type that here.', 3000);
-      else routeLog('dictated ' + text.length + ' chars');
+      else routeLog('dictated ' + text.length + ' chars (' + (r.how || '?') + (r.verified === false ? ', not confirmed' : '') + ')');
     } catch (e) { routeLog('dictate failed: ' + e.message); flash('I could not type that here.', 3000); }
   });
   return dict.queue;
@@ -4036,6 +4036,7 @@ function spendView() {
 
 
 async function dictateFinish(pcm) {
+  const press = ptt.press;   // a new Ctrl+Win press while these words are pasted owns the mode from then on
   try {
     if (ptt.streaming) {
       ptt.streaming = false;
@@ -4047,11 +4048,13 @@ async function dictateFinish(pcm) {
     }
     await dictateFlush();
     await dict.queue;
-    if (!dict.typedAny) flash('I did not catch that. Hold the key and speak.', 2500);
+    if (!dict.typedAny && ptt.press === press) flash('I did not catch that. Hold the key and speak.', 2500);
   } finally {
-    ptt.mode = null; dict.latched = false; dict.ignoreUp = false;
-    send('dictation:state', { on: false });
-    restoreKnotState();
+    if (ptt.press === press) {
+      ptt.mode = null; dict.latched = false; dict.ignoreUp = false;
+      send('dictation:state', { on: false });
+      restoreKnotState();
+    }
   }
 }
 

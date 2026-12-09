@@ -75,4 +75,9 @@ function format(raw, state) {
   return { text: out, state: st };
 }
 
-module.exports = { format, freshState, isStop, STOP_RE };
+// What the dictation asks the typing helper (reflex/hands.ps1, keys.text) for. noRetype: once Ctrl+V has gone in,
+// the words are never typed a second time with SendKeys when the field cannot show them back (DICTATION-DUP,
+// 2026-12-09: chat boxes and rich editors report a value that does not follow the paste, so every line went in twice).
+function typeRequest(text) { return { text: String(text || ''), noRetype: true }; }
+
+module.exports = { format, freshState, isStop, STOP_RE, typeRequest };

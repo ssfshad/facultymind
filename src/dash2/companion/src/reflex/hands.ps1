@@ -225,6 +225,20 @@ function Read-FocusedText() {
 }
 function Squash($s) { return ([regex]::Replace([string]$s, '\s+', ' ')).Trim() }
 function Clip-Needle($s) { $q = Squash $s; if ($q.Length -gt 40) { $q = $q.Substring(0, 40) }; return $q }
+# keys.text, once Ctrl+V has gone in and the field was read back: 'paste' (the words are there, or the
+# box changed where the read cannot see, or it cannot be read at all), 'none' (a multi-line paste that
+# cannot be confirmed: SendKeys would turn its line breaks into Enter, security validation 2026-11-01,
+# L4), or 'sendkeys' (the box plainly refused the paste: type the words instead).
+# noRetype (dictation, DICTATION-DUP 2026-12-09): an unconfirmed paste is never typed again. Many fields
+# report a value that does not follow the paste (chat boxes in Electron and WebView2 apps, rich editors),
+# so "unchanged" there meant the words went in twice: once by Ctrl+V, once by SendKeys. -> 'unconfirmed'.
+function Paste-Outcome($verified, $before, $after, [string]$text, [bool]$noRetype) {
+  if ($verified -ne $false) { return 'paste' }
+  if ($text -match "[\r\n]") { return 'none' }
+  if ($null -ne $before -and $after -ne $before) { return 'paste' }
+  if ($noRetype) { return 'unconfirmed' }
+  return 'sendkeys'
+}
 
 function Handle($req) {
   switch ([string]$req.op) {
@@ -389,7 +403,7 @@ function Handle($req) {
       # cannot be used.
       $how = 'paste'
       if ($t.Length -gt 0) {
-        $pasted = $false
+        $pasted = $false; $sent = $false
         try {
           # What was on the clipboard: text, an image or copied files are put
           # back afterwards (a data object taken off the clipboard cannot be
@@ -408,6 +422,7 @@ function Handle($req) {
           $CB::SetText($t, [System.Windows.Forms.TextDataFormat]::UnicodeText)
           Start-Sleep -Milliseconds 30
           [DashHands]::Chord([int[]]@(0x11, 0x56))
+          $sent = $true
           # A browser reads the clipboard a moment after the key, so the old
           # clipboard goes back only once the field shows the words (live
           # 2026-10-13: YouTube's search box got an empty paste and Enter
@@ -424,17 +439,9 @@ function Handle($req) {
             Start-Sleep -Milliseconds 70
           } while ([DateTime]::Now -lt $deadline)
           if ($null -eq $verified) { Start-Sleep -Milliseconds (160 + [math]::Min(400, $t.Length / 4)) }
-          if ($verified -eq $false -and $t -match "[\r\n]") {
-            # SendKeys turns a line break into Enter (and Ctrl+Enter), keys the
-            # caller never asked for (security validation 2026-11-01, L4): a
-            # multi-line paste that cannot be confirmed is reported, not retyped.
-            $how = 'none'
-          } elseif ($verified -eq $false -and $null -ne $before -and $v -ne $before) {
-            # The box changed, so the paste went in where the read cannot see it.
-            $how = 'paste'
-          } elseif ($verified -eq $false) {
+          $how = Paste-Outcome $verified $before $v $t ([bool]$req.noRetype)
+          if ($how -eq 'sendkeys') {
             # The paste did not land (a box that rejects paste): type it instead.
-            $how = 'sendkeys'
             $esc = [regex]::Replace($t, '[+^%~(){}\[\]]', '{$0}')
             [System.Windows.Forms.SendKeys]::SendWait($esc)
             Start-Sleep -Milliseconds 120
@@ -452,6 +459,9 @@ function Handle($req) {
         if (-not $pasted -and $t -match "[\r\n]") {
           # Same rule when the clipboard itself failed (L4): no Enter by accident.
           $how = 'none'; $verified = $false
+        } elseif (-not $pasted -and $sent -and $req.noRetype) {
+          # Ctrl+V already went in: not typed a second time (DICTATION-DUP).
+          $how = 'unconfirmed'; $verified = $false
         } elseif (-not $pasted) {
           $how = 'sendkeys'
           $esc = [regex]::Replace($t, '[+^%~(){}\[\]]', '{$0}')
