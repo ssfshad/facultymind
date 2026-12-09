@@ -78,8 +78,10 @@ function isStudentEmail(e, body) {
   const subject = e.subject || '';
   let quick = null;
   try { quick = require('./notifications').quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }); } catch (_) { quick = null; }
+  // Shad (2026-12-09): replies may use Claude for ordinary mail ("the user will see the draft"), so only a
+  // real student identifier (ID, or a name/ID in the student table) keeps it local, not words like "marks".
   let piiHit = true;   // can't check -> treat as student data (fail closed)
-  try { piiHit = require('../security/pii-guard').isStudentDataText(`${subject}\n${body}`); } catch (_) { piiHit = true; }
+  try { piiHit = require('../security/pii-guard').hasStudentIdentifier(`${subject}\n${body}`); } catch (_) { piiHit = true; }
   return quick === 'Students'
     || /@(s|std)\.diu\.edu\.bd$/.test(addr)
     || (/@diu\.edu\.bd$/.test(addr) && /\d/.test(addr.split('@')[0]))
@@ -296,7 +298,7 @@ async function revise(instruction, { db, aiRouter, apiKey, activeModel } = {}) {
   const d = pending();
   if (!d) return { text: 'There is no reply draft open right now. Say "reply to it" after opening an email.' };
   // the teacher's own words can name a student too: then the local model only
-  try { if (require('../security/pii-guard').isStudentDataText(instruction)) d.student = true; } catch (_) { d.student = true; }
+  try { if (require('../security/pii-guard').hasStudentIdentifier(instruction)) d.student = true; } catch (_) { d.student = true; }
   const signer = teacherName(db);
   const dictated = /^(?:write|dictate|type|reply)\s*[:\-–]\s*/i.test(instruction) || /^(?:dear|assalamu|as-?salamu|respected)\b/i.test(instruction);
   const ask = `Original email from ${d.toName}:\nSubject: ${d.subject.replace(/^re:\s*/i, '')}\n\n${d.original}\n\n---\n`

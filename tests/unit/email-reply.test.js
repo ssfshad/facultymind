@@ -258,6 +258,24 @@ describe('EMAIL-REPLY: draft, approval, revisions', () => {
     assert.equal(sent.length, 0);
   });
 
+  test('ordinary mail with words like marks or result may use the cloud model (Shad, 2026-12-09); a student ID stays local', async () => {
+    const deps = setup();
+    const guard = h.src('modules/security/pii-guard');
+    const { db: studentDb } = h.freshDb();   // an empty student table: no known names, so only the ID pattern can match
+    guard.setDbSource(() => studentDb);
+    const dean = { ...EMAIL, id: 'msgD7654321', from_name: 'The Dean', from_email: 'dean@daffodilvarsity.edu.bd', text: 'Please send the final marks and result summary by Sunday.' };
+    draft.configure({ loadEmail: async () => dean });
+    draft.noteEmail(dean.id);
+    await draft.handleReply(ask('reply to it saying I will send the marks on Sunday'), deps);
+    assert.ok(!ai.calls[0].options.localOnly, 'academic words alone no longer force the local model');
+    draft.reset();
+    const withId = { ...dean, id: 'msgD7654322', text: 'Please confirm the marks for student 221-15-1234.' };
+    draft.configure({ loadEmail: async () => withId });
+    draft.noteEmail(withId.id);
+    await draft.handleReply(ask('reply to it'), deps);
+    assert.equal(ai.calls[ai.calls.length - 1].options.localOnly, true, 'a real student ID keeps the draft local');
+  });
+
   test('no email content reaches a log line', async () => {
     const lines = [];
     const orig = { error: console.error, warn: console.warn, log: console.log };

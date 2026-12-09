@@ -177,7 +177,20 @@ function isStudentDataText(text, { db, identifiers } = {}) {
   catch (_) { return true; }   // can't check → treat as student data (fail closed)
 }
 
-const SPREADSHEET_EXT  = /\.(xlsx?|xlsm|xlsb|ods|csv|tsv)$/i;
+// Narrower than isStudentDataText: true only when the text holds a real student identifier
+// (a DIU student ID, or a name/ID that is in the student table). Everyday academic words such as
+// "marks" or "result" do NOT count. Used where Shad allowed the cloud model for ordinary mail
+// (email reply drafts, 2026-12-09); redaction in sendCloud still removes any identifier it knows.
+function hasStudentIdentifier(text, { db, identifiers } = {}) {
+  const t = String(text || '');
+  DIU_ID.lastIndex = 0;
+  if (DIU_ID.test(t)) { DIU_ID.lastIndex = 0; return true; }
+  DIU_ID.lastIndex = 0;
+  try { const g = createRedactor({ db, identifiers }); g.redact(t); return g.size > 0; }
+  catch (_) { return true; }   // can't check: fail closed
+}
+
+const SPREADSHEET_EXT  =/\.(xlsx?|xlsm|xlsb|ods|csv|tsv)$/i;
 const SPREADSHEET_MIME = /spreadsheet|ms-excel|text\/csv|tab-separated|opendocument\.spreadsheet/i;
 
 function isSpreadsheet(mimeType, fileName) {
@@ -202,5 +215,5 @@ function looksLikeStudentTable(text) {
 
 module.exports = {
   setDbSource, knownIdentifiers, createRedactor, PiiGuardError,
-  isStudentDataText, looksLikeStudentTable, isSpreadsheet,
+  isStudentDataText, hasStudentIdentifier, looksLikeStudentTable, isSpreadsheet,
 };
