@@ -181,7 +181,7 @@ function decide(text, { db = null } = {}) {
   if (replyHit && replyHit.intent === 'EMAIL_FOCUS') {
     const c = emailFocus.parseCommand(words);
     const recent = c && c.kind === 'search' ? true : emailFocus.active(c && c.kind === 'pronoun' ? 5 * 60 * 1000 : undefined);
-    if (recent && (!DEICTIC.test(t) || emailFocus.active())) return { ...base, kind: 'intent', why: 'email focus', intent: 'EMAIL_FOCUS', presetIntent: replyHit };
+    if (recent && (c && c.kind === 'search' || !DEICTIC.test(t.replace(TIME_THIS, ' ')) || emailFocus.active())) return { ...base, kind: 'intent', why: 'email focus', intent: 'EMAIL_FOCUS', presetIntent: replyHit };
     return no('email words, no email in view');
   }
 

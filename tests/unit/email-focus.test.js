@@ -178,6 +178,36 @@ describe('EMAIL-FOCUS: end to end (fake Gmail)', () => {
     assert.equal(notif.getLastEmail(), RAHIM.id);
   });
 
+  test('regression through announceNewEmails itself: alerts after opening X leave "it" on X', async () => {
+    notif.setFullLoader(async (id) => ALL.find(e => e.id === id));
+    try {
+      await say('open the email from Rahim');
+      await notif.announceNewEmails([DEAN, KARIM]);
+      await notif.announceNewEmails([KARIM]);
+      await say('reply to it');
+      assert.equal(draftTo(), RAHIM.id);
+      // with no email chosen, a single alert IS "it"
+      setup();
+      notif.setFullLoader(async (id) => ALL.find(e => e.id === id));
+      await notif.announceNewEmails([DEAN]);
+      await say('reply to it');
+      assert.equal(draftTo(), DEAN.id);
+    } finally { notif.setFullLoader(null); }
+  });
+
+  test('"save its attachment to the lab folder" routes and uses the focused email', async () => {
+    assert.equal(intent('save its attachment to the lab folder').intent, 'EMAIL_ATTACHMENT_SAVE');
+    await say('open the email from Rahim');
+    const n = { getLastEmail: notif.getLastEmail, loadAttachments: async (id) => (ALL.find(e => e.id === id) || {}).attachments || [] };
+    const r = await as.ask('save its attachment to the lab folder', { home: require('os').tmpdir(), notif: n });
+    assert.match(r.text, /routine\.pdf/);
+  });
+
+  test('"the last email" is not an ordinal; "the last one" is', () => {
+    assert.equal(focus.ordinalIn('reply to the last email'), null);
+    assert.equal(focus.ordinalIn('open the last one'), 'last');
+  });
+
   test('open the email from X with several matches lists them and asks; "open number 2" / "reply to the first one"', async () => {
     deps.gmail = fakeGmail(ALL);
     const { r } = await say('open the email from daffodilvarsity');
@@ -263,6 +293,7 @@ describe('EMAIL-FOCUS: end to end (fake Gmail)', () => {
     assert.equal(decide('open it').handled, false, 'no email in view: the screen\'s');
     assert.equal(decide('summarise this email').handled, false);
     assert.equal(decide('open the email from Rahim').intent, 'EMAIL_FOCUS');
+    assert.equal(decide('open the email from Rahim this morning').intent, 'EMAIL_FOCUS');
     focus.set(RAHIM, 'open');
     for (const s of ['open it', 'summarise it', 'what does it say', 'summarise this email', 'reply to it']) {
       const d = decide(s);

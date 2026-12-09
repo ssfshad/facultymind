@@ -305,4 +305,4 @@ function rememberInbox(emails) { _cachedEmails = emails; }
 function getKeychain() { return _keychain; }   // EMAIL-SEARCH: the DASH search handler reuses the connected keychain
 
 module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories };
+  setFullLoader, emailButtons, buildAlert, announceNewEmails, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories };

@@ -122,7 +122,8 @@ function ordinalIn(text) {
   if (m) { const n = /^\d+$/.test(m[1]) ? Number(m[1]) - 1 : ORD[m[1]]; return n >= 0 && n < 10 ? n : null; }
   m = new RegExp(`\\b(?:the )?${ORD_WORD}(?: ${ITEM})?$`).exec(head) || new RegExp(`\\b${ORD_WORD} ${ITEM}\\b`).exec(head);
   if (!m) return null;
-  if (m[1] === 'last') return 'last';
+  // "the last one" = the bottom of the list; "the last email" usually means the newest, so it is not an ordinal
+  if (m[1] === 'last') return /\blast(?: one)?$/.test(m[0]) ? 'last' : null;
   return ORD[m[1]];
 }
 
