@@ -182,7 +182,7 @@ const DISCARD = /^(?:discard|cancel|scrap|drop|delete|forget)(?: (?:it|that|the 
 const REVISE = [
   /^(?:make|keep) (?:it|this|the (?:e-?mail|reply|draft|mail|message))\b/,
   /^(?:change|switch|set) (?:it|the (?:tone|greeting|closing|subject|wording|language|ending|opening))\b/,
-  /^(?:add|mention|include|say|also say|also mention|tell (?:him|her|them)|let (?:him|her|them) know) that\b/,
+  /^(?:add|mention|include|also say|also mention|tell (?:him|her|them)|let (?:him|her|them) know) that\b/,
   /^(?:add|include|mention|put)\b.*\b(?:to|in|into) (?:the |my )?(?:e-?mail|reply|draft|mail|message)\b/,
   /^(?:add|include) (?:a |an )?(?:line|sentence|note|paragraph|greeting|closing|signature|thanks|thank you)\b/,
   /^(?:remove|delete|drop|take out|cut) (?:the |that )?(?:line|sentence|part|bit|paragraph|mention|greeting|closing|last|first)\b/,
@@ -191,7 +191,7 @@ const REVISE = [
   /^(?:translate|write) (?:it |this )?(?:in|into|to) (?:bangla|bengali|bangla language|english)\b/,
   /^(?:write|dictate|type|reply)\s*[:\-–]\s*\S/,
   /^(?:write|dictate) (?:this|the (?:e-?mail|reply)|that)\b/,
-  /^(?:dear|hello|hi|assalamu ?alaikum|as-?salamu ?alaikum|respected)\b.{15,}/,
+  /^(?:dear|assalamu ?alaikum|as-?salamu ?alaikum|respected)\b.{15,}/,
   /\b(?:choto koro|chhoto koro|boro koro|formal koro|bhalo kore likho)\b/,
 ];
 
@@ -301,7 +301,7 @@ async function revise(instruction, { db, aiRouter, apiKey, activeModel } = {}) {
   // the teacher's own words can name a student too: then the local model only
   try { if (require('../security/pii-guard').isStudentDataText(instruction)) d.student = true; } catch (_) { d.student = true; }
   const signer = teacherName(db);
-  const dictated = /^(?:write|dictate|type|reply)\s*[:\-–]\s*/i.test(instruction) || /^(?:dear|hello|hi|assalamu|as-?salamu|respected)\b/i.test(instruction);
+  const dictated = /^(?:write|dictate|type|reply)\s*[:\-–]\s*/i.test(instruction) || /^(?:dear|assalamu|as-?salamu|respected)\b/i.test(instruction);
   const ask = `Original email from ${d.toName}:\nSubject: ${d.subject.replace(/^re:\s*/i, '')}\n\n${d.original}\n\n---\n`
     + `Current draft of the teacher's reply:\n${d.body}\n\n---\n`
     + (dictated
@@ -329,15 +329,16 @@ async function compose(aiRouter, ai, d, ask, fallback, lead) {
   }
   const fresh = setBody(body);   // a new draftId: Send buttons of the older text stop working
   if (!fresh) return { text: 'The draft expired. Say "reply to it" again.' };
-  const c = card(fresh, lead + (note ? `\n_${note.trim()}_` : ''));
+  const c = card(fresh, lead, note);
   return { text: c.text, data: { action: 'email:reply-draft', draftId: fresh.draftId, buttons: c.buttons } };
 }
 
 /** The draft as a chat message with its three buttons. */
-function card(d, lead = 'Reply draft.') {
+function card(d, lead = 'Reply draft.', note = '') {
   if (!d) return { text: '', buttons: [] };
   return {
-    text: `✉️ ${lead}\n**To:** ${d.to}\n**Subject:** ${d.subject}\n\n${d.body}\n\n`
+    // first line names who it goes to: DASH's overlay speaks only this line before a spoken "send it"
+    text: `✉️ ${lead} Reply to ${String(d.toName).replace(/[*_`]/g, '')}, "${d.subject}". Not sent yet.${note ? `\n_${note.trim()}_` : ''}\n**To:** ${d.to}\n**Subject:** ${d.subject}\n\n${d.body}\n\n`
       + '_Nothing is sent until you press **Send** or say "send it". Say "make it shorter", "add that …" or "write: …" to change it._',
     buttons: [
       { label: '📤 Send', action: `email:send:${d.draftId}` },

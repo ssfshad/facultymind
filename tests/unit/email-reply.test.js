@@ -197,6 +197,25 @@ describe('EMAIL-REPLY: draft, approval, revisions', () => {
     assert.equal(sent.length, 0);
   });
 
+  test('the spoken first line names the recipient and subject (informed approval)', async () => {
+    const { summaryLine } = h.src('main/dash2-app-router');
+    const deps = setup();
+    draft.noteEmail(EMAIL.id);
+    const r1 = await draft.handleReply(ask('reply to it'), deps);
+    assert.match(summaryLine({ ok: true, text: r1.text }), /Rahim Uddin.*Re: Exam schedule for ICE301.*Not sent yet/);
+    const r2 = await draft.handleFollowUp(follow('make it shorter'), deps);
+    assert.match(summaryLine({ ok: true, text: r2.text }), /Updated draft\. Reply to Rahim Uddin/);
+  });
+
+  test('ordinary talk while a draft is pending is not dictation', async () => {
+    const deps = setup();
+    draft.noteEmail(EMAIL.id);
+    await draft.handleReply(ask('reply to it'), deps);
+    for (const s of ['hello, what classes do I have today', 'hi there how are you doing today', 'say that again', 'add a reminder for tomorrow at 9']) {
+      assert.equal(follow(s), null, s);
+    }
+  });
+
   test('discard drops the draft; a later "send" does nothing', async () => {
     const deps = setup();
     draft.noteEmail(EMAIL.id);
