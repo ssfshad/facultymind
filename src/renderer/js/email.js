@@ -9,6 +9,7 @@
 const EmailModule = (() => {
   let isFetching = false;
   let cachedEmails = [];
+  let filterText = '';   // EMAIL-FILTER: "Showing only student emails until tonight." ('' = no filter)
   let wired = false;          // BUG-EM3: wire listeners once, however often the screen is opened
   let openId = null;          // message shown in the reader, if any
   const fullCache = new Map(); // id -> full message (re-opening is instant)
@@ -31,8 +32,9 @@ const EmailModule = (() => {
 
   function setupPushListeners() {
     if (window.api?.email?.onInboxUpdate) {
-      window.api.email.onInboxUpdate(({ emails }) => {
+      window.api.email.onInboxUpdate(({ emails, filter }) => {
         cachedEmails = emails;
+        filterText = filter || '';
         if (!openId) renderEmails();
         updateRefreshTimestamp();
       });
@@ -178,6 +180,7 @@ const EmailModule = (() => {
         }
       } else {
         cachedEmails = res.data;
+        filterText = res.filter || '';
         $('gmail-connect-area').classList.add('hidden');
         updateRefreshTimestamp();
         if (!openId) renderEmails();
@@ -212,18 +215,33 @@ const EmailModule = (() => {
     return Math.floor(diffMins / 1440) + 'd ago';
   }
 
+  function filterBanner() {
+    if (!filterText) return '';
+    return `<div class="email-filter-bar" style="display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:8px;background:var(--bg-tertiary);color:var(--text-secondary);font-size:13px;">
+      <span style="flex:1">🔎 ${esc(filterText)}</span>
+      <button type="button" class="btn-email-filter-clear" style="cursor:pointer;border:0;border-radius:6px;padding:4px 10px;background:var(--accent-primary);color:#fff;">Show all</button>
+    </div>`;
+  }
+  function wireFilterBanner(listArea) {
+    listArea.querySelector('.btn-email-filter-clear')?.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      try { await window.api.email.clearFilter(); } catch (_) { /* the list refreshes on the next sync */ }
+    });
+  }
+
   function renderEmails() {
     const listArea = $('email-inbox-list');
     if (cachedEmails.length === 0) {
-      listArea.innerHTML = `
+      listArea.innerHTML = filterBanner() + `
         <div class="empty-state">
-          <div class="empty-title">Inbox is empty</div>
-          <p class="empty-desc">No emails in your Gmail inbox right now.</p>
+          <div class="empty-title">${filterText ? 'No emails match the filter' : 'Inbox is empty'}</div>
+          <p class="empty-desc">${filterText ? 'Click Show all to see every email again.' : 'No emails in your Gmail inbox right now.'}</p>
         </div>`;
+      wireFilterBanner(listArea);
       return;
     }
 
-    listArea.innerHTML = cachedEmails.map(email => {
+    listArea.innerHTML = filterBanner() + cachedEmails.map(email => {
       const config = getCategoryConfig(email.ai_category);
       const badge = email.ai_category
         ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category)}</span>`
@@ -242,6 +260,7 @@ const EmailModule = (() => {
           <div class="email-meta"><span class="email-time">${timeAgo(email.received_at)}</span></div>
         </div>`;
     }).join('');
+    wireFilterBanner(listArea);
   }
 
   // ── Reader ────────────────────────────────────────────────────────────────

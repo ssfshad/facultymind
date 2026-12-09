@@ -50,6 +50,56 @@ async function parseAndAddRule(aiRouter, instruction, apiKey, activeModel) {
   }
 }
 
+// ── Visibility filters ("only student mails today", "no advertisements today") ──
+// Stored in email_rules as { kind:'visibility', mode, categories }. Parsed and applied by
+// email-filter.js (pure). A new 'only' replaces the old 'only'; 'hide' filters add up.
+const EF = require('./email-filter');
+
+function activeFilters(now = Date.now(), database = db) {
+  let rows = [];
+  try { rows = database.prepare(`SELECT id, rule_json, expires_at FROM email_rules WHERE active = 1`).all(); } catch (_) { return []; }
+  const out = [];
+  for (const r of rows) {
+    let j; try { j = JSON.parse(r.rule_json); } catch (_) { continue; }
+    if (!j || j.kind !== 'visibility') continue;
+    const f = { mode: j.mode, categories: j.categories || [], until: r.expires_at || null };
+    if (EF.isLive(f, now)) out.push(f);
+    else { try { database.prepare(`UPDATE email_rules SET active = 0 WHERE id = ?`).run(r.id); } catch (_) {} }
+  }
+  return out;
+}
+
+function saveFilter(f, database = db) {
+  if (f.mode === 'only') {
+    for (const r of database.prepare(`SELECT id, rule_json FROM email_rules WHERE active = 1`).all()) {
+      try { const j = JSON.parse(r.rule_json); if (j.kind === 'visibility' && j.mode === 'only') database.prepare(`UPDATE email_rules SET active = 0 WHERE id = ?`).run(r.id); } catch (_) {}
+    }
+  }
+  database.prepare(`INSERT INTO email_rules (rule_json, active, expires_at) VALUES (?, 1, ?)`)
+    .run(JSON.stringify({ kind: 'visibility', mode: f.mode, categories: f.categories }), f.until || null);
+}
+
+function clearFilters(database = db) {
+  let n = 0;
+  for (const r of database.prepare(`SELECT id, rule_json FROM email_rules WHERE active = 1`).all()) {
+    try { if (JSON.parse(r.rule_json).kind === 'visibility') { database.prepare(`UPDATE email_rules SET active = 0 WHERE id = ?`).run(r.id); n++; } } catch (_) {}
+  }
+  return n;
+}
+
+// The sentence-level entry point used by the chat: returns the reply text, or null when the
+// sentence is not a rule this file understands (the caller then tries the AI parser).
+function applyFilterCommand(text, now = Date.now(), database = db) {
+  const cmd = EF.parseFilterCommand(text, now);
+  if (!cmd) return null;
+  if (cmd.clear) {
+    const n = clearFilters(database);
+    return n ? 'Email filters cleared. Showing all your emails again.' : 'There was no email filter on. You see all your emails.';
+  }
+  saveFilter(cmd, database);
+  return EF.describeFilter(cmd, now) + ' Say "show all emails" to clear it.';
+}
+
 function getActiveRules() {
   const stmt = db.prepare(`SELECT * FROM email_rules WHERE active = 1 AND (expires_at IS NULL OR expires_at > datetime('now'))`);
   return stmt.all().map(r => JSON.parse(r.rule_json));
@@ -62,6 +112,7 @@ function isVip(email) {
 
 module.exports = {
   parseAndAddRule,
+  applyFilterCommand, activeFilters, saveFilter, clearFilters,
   getActiveRules,
   isVip
 };

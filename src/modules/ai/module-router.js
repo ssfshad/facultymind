@@ -476,6 +476,15 @@ async function handleEmailFetch(intent, { db }) {
 }
 
 async function handleEmailRule(intent, { aiRouter, apiKey, activeModel }) {
+  // EMAIL-FILTER: "only student mails today" / "no advertisements today" / "show all emails" are
+  // read by rules, saved, and applied to the inbox list and alerts at once. No model, works offline.
+  try {
+    const said = require('../email/rule-engine').applyFilterCommand(intent.raw_query || '');
+    if (said) {
+      try { require('../email/notifications').republish(); } catch (_) { /* no window yet */ }
+      return { text: said, data: { action: 'email:refresh' } };
+    }
+  } catch (e) { console.error('[EmailFilter]', e.name); }
   if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
     return { text: 'AI is not available. Please set your API key in Settings to save rules.' };
   }

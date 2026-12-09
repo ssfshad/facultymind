@@ -111,6 +111,8 @@ const RULES = [
   },
 
   // ── EMAIL_RULE: which emails to show / hide ──────────────────────────────
+  // "only student mails today", "no advertisements today", "show all emails": read by rules (email-filter.js).
+  (m) => (require('../email/email-filter').parseFilterCommand(m) ? { intent: 'EMAIL_RULE' } : null),
   (m, t) => {
     if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;
     if (/\b(draft|write|compose|reply|respond)\b/.test(t)) return null;

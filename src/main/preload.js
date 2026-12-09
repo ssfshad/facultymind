@@ -120,6 +120,7 @@ contextBridge.exposeInMainWorld('api', {
   email: {
     authenticate:    () => ipcRenderer.invoke('email:authenticate'),
     fetch:           () => ipcRenderer.invoke('email:fetch'),
+    clearFilter:     () => ipcRenderer.invoke('email:clear-filter'),
     profile:         () => ipcRenderer.invoke('email:profile'),
     refresh:         () => ipcRenderer.invoke('email:refresh'),
     signout:         () => ipcRenderer.invoke('email:signout'),

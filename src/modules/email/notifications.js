@@ -27,6 +27,22 @@ function pushToRenderer(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
+// EMAIL-FILTER: what the person asked to see ("only student mails today", "no advertisements
+// today"). The cached inbox stays complete; only what is listed or announced is filtered.
+function visible(emails) {
+  try {
+    const R = require('./rule-engine'); const EF = require('./email-filter');
+    const fs = R.activeFilters();
+    return { emails: EF.applyFilters(emails, fs), filter: EF.describeFilters(fs) };
+  } catch (_) { return { emails, filter: '' }; }
+}
+function pushInbox(emails) {
+  const v = visible(emails);
+  pushToRenderer('email:inbox-update', { emails: v.emails, filter: v.filter });
+}
+// A filter was just set or cleared: re-list the cached inbox at once.
+function republish() { pushInbox(_cachedEmails); }
+
 // ── Categories: instant rules first, AI in the background, cached per message ──
 // BUG-EM2: the inbox is shown at once; AI categories arrive later and are never
 // computed twice for the same message.
@@ -69,7 +85,7 @@ function classifyInBackground(emails) {
         if (e.ai_category) _classified.set(e.id, { ai_category: e.ai_category, ai_priority: e.ai_priority, ai_summary: e.ai_summary });
       }
       _cachedEmails = applyCategories(_cachedEmails.length ? _cachedEmails : emails);
-      pushToRenderer('email:inbox-update', { emails: _cachedEmails });
+      pushInbox(_cachedEmails);
     } catch (err) {
       console.error('[Email] background categorising failed:', err.message);
     } finally { _classifying = null; }
@@ -171,7 +187,7 @@ async function syncEmails() {
 
     // Push full inbox to renderer (handles both initial load and refresh)
     _cachedEmails = emails;
-    pushToRenderer('email:inbox-update', { emails });
+    pushInbox(emails);
     classifyInBackground(emails);
 
     // DASH-5 / BUG-E3: new = not seen before. The first fetch only fills the set (the
@@ -183,7 +199,7 @@ async function syncEmails() {
     _seeded = true;
     if (_seen.size > 500) _seen = new Set(emails.map(e => e.id));
 
-    const announce = newEmails.filter(e => !isAdvert(e));
+    const announce = visible(newEmails.filter(e => !isAdvert(e))).emails;
     if (announce.length > 0) {
       pushToRenderer('email:new-count', { count: announce.filter(e => e.ai_category !== 'OTP').length });
       await announceNewEmails(announce);
@@ -254,5 +270,5 @@ function setContext(keychain, aiRouter) {
 }
 function rememberInbox(emails) { _cachedEmails = emails; }
 
-module.exports = { startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
+module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
   setFullLoader, emailButtons, buildAlert };

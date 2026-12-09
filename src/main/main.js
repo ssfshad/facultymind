@@ -1037,7 +1037,19 @@ function setupIpcHandlers() {
       const emails = notif.applyCategories(await emailBackend.fetchEmails(activeKeystore));
       notif.rememberInbox(emails);
       notif.classifyInBackground(emails);
-      return { ok: true, data: emails };
+      const shown = notif.visible(emails);   // EMAIL-FILTER: honour "only student mails today"
+      return { ok: true, data: shown.emails, filter: shown.filter };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
+  // EMAIL-FILTER: the "Show all" button on the filter banner.
+  ipcMain.handle('email:clear-filter', async () => {
+    try {
+      require('../modules/email/rule-engine').clearFilters();
+      require('../modules/email/notifications').republish();
+      return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };
     }
