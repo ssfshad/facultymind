@@ -13,7 +13,8 @@ Shad's live feedback (voice works well) = 5 fixes started, each in its own git w
 - [ ] **DASH-IDENTITY** (ac70d2261b4e0efbe, 8 files edited): one short identity block in every prompt; user = **Shihan Fardin**, spoken "Sheehaan Fardeen" (TTS-only respelling, screen text unchanged); STT variants normalise to the name.
 - [ ] **DASH-FRONT** (a0db9a8bda462b2b0, reflex/hands files edited): apps DASH opens must come to the front (poll for window, foreground recipe); "bring up / switch to X" focus existing window.
 - [ ] **GUIDE-OFF** (af0aa62d0b01f2822, guide/tour/proactive edited): tutorial/Guide/pointing OFF for FacultyMind, gated by one master switch, code kept (not deleted).
-- [ ] Shad's message ended with "and ..." (cut off): ask what he wanted to add.
+- [x] 2026-12-09 resume: the 5 agents were resumed (SendMessage). Shad's decisions: email memory addresses stay READABLE; email memory stays OFF for now; replies may use Claude for non-student mail ("replies can be anything, the user will see") -> TODO after EMAIL-FOCUS merges: in src/modules/email/email-draft.js drop the academic-words trigger (marks/result/final) from the local-only check, keep local-only for real student addresses/IDs (@s.diu.edu.bd, ID pattern); redaction via sendCloud stays.
+- [ ] Shad's earlier message ended with "and ..." (cut off): ask again what he wanted to add.
 - [ ] Worktree cleanup: before deleting a worktree run `cmd /c rmdir <worktree>
 ode_modules` (it is a junction to the real node_modules; a recursive delete could wipe it).
 - [ ] Still open from before: Shad's 3 decisions (email memory addresses plaintext vs encrypted; loosen student-word check for replies; turn email memory on), Gmail reconnect + live tests of the Dec 9 email/vault/file work (list in this file above), mic test, then fine-tune/OpenCode plans.
