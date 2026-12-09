@@ -568,6 +568,8 @@ function shutdown() {
  * route it as before. Pass null to remove. Callable before or after start().
  */
 function setAppRouter(fn) { appRouter = typeof fn === 'function' ? fn : null; }
+/** CHAT-ROUTE: a typed chat line DASH should act on (browser, files): same entry as the overlay line. */
+function handToDash(text) { try { return !!(companion && typeof companion.askTyped === 'function' && companion.askTyped(String(text || ''))); } catch (_) { return false; } }
 /** A short line on DASH's overlay (for replies from FacultyMind's router). */
 function say(text, ms) { try { if (companion && companion.flash) companion.flash(String(text || ''), ms || 6000); } catch (_) { /* overlay gone */ } }
 /**
@@ -589,7 +591,7 @@ function speak(text) {
   } catch (_) { return false; }
 }
 
-module.exports = { start, shutdown, setAppRouter, say, speak, DASH_DIR, isStarted: () => started && !stopped,
+module.exports = { start, shutdown, setAppRouter, say, speak, handToDash, DASH_DIR, isStarted: () => started && !stopped,
   // tests only: the electron that src/dash2 files see; the router main.js installed
   _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter,
     // DASH-W6: the AI sources with fakes for DASH's store, Claude and Ollama; FacultyMind's model getter
