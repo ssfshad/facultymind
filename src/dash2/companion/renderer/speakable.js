@@ -132,6 +132,8 @@
          .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
          .replace(/[#*_~>`\\]/g, ' ')
          .replace(/[{}]/g, ' ');
+    // DASH-IDENTITY: the teacher's name as it should sound (same table as src/identity.js forSpeech); speech only.
+    s = s.replace(/\bShihan\b/g, 'Sheehaan').replace(/\bFardin\b/g, 'Fardeen');
     return s.replace(/\s+([.,!?;:])/g, '$1').replace(/\s+/g, ' ').replace(/([.!?])\s*\.(?=\s|$)/g, '$1').trim();
   }
 

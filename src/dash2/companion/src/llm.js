@@ -368,7 +368,17 @@ function resolveSource(settings) {
   const a = tracker.active();
   return a;
 }
-function createLLM(settings) {
+// DASH-IDENTITY: every model prompt DASH sends starts with who DASH is (src/identity.js), added here
+// once for all providers. A call that wants strict JSON (json: true) is a classifier, not DASH talking.
+function withDashIdentity(llm) {
+  if (!llm || typeof llm.complete !== 'function') return llm;
+  const { withIdentity } = require('./identity');
+  const wrap = (fn) => (p) => fn(p && p.json !== true && !p.noIdentity ? { ...p, system: withIdentity(p.system) } : p);
+  return { ...llm, stream: wrap(llm.stream.bind(llm)), complete: wrap(llm.complete.bind(llm)) };
+}
+function createLLM(settings) { return withDashIdentity(createLLMBase(settings)); }
+function createLocalLLMWithIdentity(settings) { return withDashIdentity(createLocalLLM(settings)); }
+function createLLMBase(settings) {
   const resolved = (!(process.env.DASH_COMPANION_CLAUDE_API === '1') && !(hosted && hosted.active())) ? resolveSource(settings) : null;
   if (resolved) {
     if (resolved.source === 'local') return createLocalLLM(settings);
@@ -428,4 +438,4 @@ function createLLMInner(settings) {
   };
 }
 
-module.exports = { setSourceTracker, setLocalModels, createLLM, createLocalLLM, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };
+module.exports = { withDashIdentity, setSourceTracker, setLocalModels, createLLM, createLocalLLM: createLocalLLMWithIdentity, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };

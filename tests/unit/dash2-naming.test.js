@@ -114,7 +114,7 @@ describe('one app: DASH is FacultyMind\'s assistant', () => {
     const src = fs.readFileSync(path.join(DASH, 'companion', 'index.js'), 'utf8');
     const guide = /function appGuide\(\) \{[\s\S]*?\n\}/.exec(src);
     assert.ok(guide, 'appGuide() found');
-    assert.match(guide[0], /I am DASH, the assistant inside FacultyMind/);
+    assert.match(guide[0], /Identity\.identityBlock\(firstName\(\)\)/); // the shared block (src/identity.js) says: I am DASH, the assistant inside FacultyMind
     assert.match(guide[0], /ShadSync OBE/);
     assert.match(guide[0], /Closing the FacultyMind window quits FacultyMind/);
     assert.doesNotMatch(guide[0], /APP_GUIDE|standalone/i);

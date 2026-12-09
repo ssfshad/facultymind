@@ -44,6 +44,7 @@ const { createCaptureClient } = require('./src/guide/capture-client');
 const { dataUrlBytes } = require('./src/guide/capture-model');
 const { grayThumb, ScreenWatcher, FP_W, FP_H, GLANCE_W, GLANCE_H } = require('./src/guide/settle');
 const { createMemory, saidToForget } = require('./src/memory');
+const Identity = require('./src/identity'); // DASH-IDENTITY
 const { createChats } = require('./src/recall/chats');
 const { createVault } = require('./src/recall/vault');
 const { createRecall } = require('./src/recall/recall');
@@ -232,7 +233,7 @@ function keysGuide() {
 function appGuide() {
   const chord = ptt.accelerator || DEFAULT_PTT_SHORTCUT;
   return 'APP GUIDE (answer questions about DASH and FacultyMind from this, not from the screenshot): ' +
-    'I am DASH, the assistant inside FacultyMind, a desktop app for university teachers. FacultyMind and DASH are one app, not two. ' +
+    Identity.identityBlock(firstName()) + ' FacultyMind and DASH are one app, not two. ' +
     'FacultyMind\'s left rail: DASH AI (chat with me, plus the tabs Dashboard, My DASH, Saved, Map, Folders and DASH Settings), Schedule, ShadSync OBE (marks sheet import, CLO/CO/PO attainment, Export BAETE Report), Bloom\'s Engine (Bloom\'s level and CLO map for a question paper), Email Intel, Local Vault, Quick Portal, DIU Teachers Portal, Theme and Settings. ' +
     'Hold ' + chord + ' to talk, or press it to toggle when open mic is on. ' + HOTKEY_MOD + '+Shift+T selects what is under the cursor to ask about. ' +
     HOTKEY_MOD + '+Shift+Space shows or hides me, and ' + HOTKEY_MOD + '+Shift+X hides me at once. ' +
@@ -2223,9 +2224,10 @@ const folderRefs = new Map();     // ask -> reference text, for the session
 // What DASH knows about the person (src/memory.js): a short block of their own
 // saved facts rides in the system prompt. It changes only when they tell the
 // DASH to remember or forget something, so the prompt stays cacheable.
-let memory = null;
+let memory = null, memorySeeded = false;
 function getMemory() {
   if (!memory) memory = createMemory({ file: path.join(app.getPath('userData'), 'companion', 'memory.json'), log: (m) => console.log('[memory]', m) });
+  if (!memorySeeded) { memorySeeded = true; Identity.seedName(memory); Identity.setNameProvider(firstName); } // DASH-IDENTITY: default name Shihan Fardin
   return memory;
 }
 // With it, one line from the DASH desktop app: this week's deadlines
