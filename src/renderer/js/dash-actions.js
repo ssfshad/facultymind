@@ -14,6 +14,8 @@
  *   email:full:<id>            show the whole email text in the chat
  *   email:open:<id>            open the email in the Email screen
  *   email:att:<id>:<i>:open|vault   open attachment i, or keep it in the Vault
+ *   email:att:<id>:<i>:pick         choose a folder for attachment i (folder dialog)
+ *   email:att:<id>:<i>:save:<spec>  save attachment i to the folder the card showed
  */
 
 'use strict';
@@ -153,7 +155,7 @@
     if (el && el.tagName === 'BUTTON' && kind !== 'nav') {
       // one press per button, in both chats (each reply is drawn in the main and the floating chat)
       const twins = [...document.querySelectorAll('button[data-action="dash"]')].filter(b => b.dataset.arg === el.dataset.arg);
-      const once = kind === 'schedule' || kind === 'reminder' || verb === 'delete' || (kind === 'email' && verb === 'att' && /:vault$/.test(arg));
+      const once = kind === 'schedule' || kind === 'reminder' || verb === 'delete' || (kind === 'email' && verb === 'att' && /:(vault|save:.*)$/.test(arg));
       twins.forEach(b => { b.disabled = true; });
       if (!once) setTimeout(() => twins.forEach(b => { b.disabled = false; }), 1500);
     }
@@ -235,9 +237,18 @@
         for (const { a, i } of atts.slice(0, 3)) {
           buttons.push({ label: `📎 Open ${trim(a.filename)}`, action: `email:att:${id}:${i}:open` });
           buttons.push({ label: `🔐 ${trim(a.filename)} → Vault`, action: `email:att:${id}:${i}:vault` });
+          buttons.push({ label: `📁 Save ${trim(a.filename)} to folder…`, action: `email:att:${id}:${i}:pick` });
         }
         return say(`**${d.subject || '(no subject)'}**\nFrom: ${d.from_name || ''} ${d.from_email ? `<${d.from_email}>` : ''}\n\n${cut ? body.slice(0, 6000) + '\n\n… (the rest is in the Email screen)' : body}`
           + (atts.length ? `\n\nAttachments: ${atts.map(x => x.a.filename).join(', ')}` : ''), buttons);
+      }
+      if (verb === 'att' && (how === 'save' || how === 'pick')) {   // FILE-OPS: save to a named folder / a folder the person picks
+        const r = await withThinking('Saving the attachment…',
+          () => window.api.email.attachmentSaveTo({ messageId: id, index: Number(index), folder: arg.split(':')[3], pick: how === 'pick' }));
+        if (r.canceled) return;
+        if (!r.ok) return say(`⚠️ Could not save it: ${r.error}`);
+        if (r.viaDialog) return say(`**${r.name}** is a program or script type, so I never save it silently. Saved it to ${r.path} where you chose.`);
+        return say(`📁 Saved **${r.name}** to ${r.dir}${r.renamed ? ' (a file with that name was already there, so I added a number)' : ''}.`);
       }
       if (verb === 'att') {
         const r = await withThinking(how === 'vault' ? 'Saving to the Vault…' : 'Opening the attachment…',

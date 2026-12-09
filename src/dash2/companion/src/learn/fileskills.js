@@ -10,6 +10,7 @@ const nodePath = require('path');
 const LEAD = /^(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|will you|just|now|go ahead and)[\s,]+)*/i;
 const TAIL = /(?:[\s,]+(?:please|for me|thanks|now|real quick))*[\s.!?]*$/i;
 const NAMED = { desktop: 'Desktop', documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', videos: 'Videos', music: 'Music' };
+const WRITE_EXTS = new Set(['.txt', '.md', '.csv', '.json', '.html']);
 const NOT_A_FILE = /^(?:all|everything|this|that|it|these|those|text|the text|here|word|line|paragraph|page|tab|window)$/i;
 
 const clean = (s) => String(s || '').replace(/^(?:the|my|a|an)\s+/i, '').replace(/^(?:file|folder|document)\s+/i, '').replace(/\s+(?:file|folder|document)$/i, '').replace(/^["'“]+|["'”]+$/g, '').trim();
@@ -20,6 +21,13 @@ function parse(text) {
   let m;
   if ((m = /^(?:open|go to|show)\s+(?:the\s+)?(.+?)\s+folder$/i.exec(t)) || (m = /^open\s+(?:the\s+)?folder\s+(?:called\s+|named\s+)?(.+)$/i.exec(t))) return { kind: 'open_folder', name: clean(m[1]) };
   if ((m = /^(?:create|make|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?folder\s+(?:called\s+|named\s+)?(.+?)(?:\s+(?:in|inside|on)\s+(?:the\s+|my\s+)?(.+))?$/i.exec(t))) return { kind: 'mkdir', name: clean(m[1]), where: m[2] ? clean(m[2]) : null };
+  if ((m = /^(?:create|make|new|add|write)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:(?:text|txt|empty|blank|plain)\s+)*(?:file|document)?\s*(?:called\s+|named\s+)?([^\s\\/:*?"<>|,]+\.[a-z0-9]{1,5})\b(.*)$/i.exec(t))) {
+    let rest = m[2].trim(), text = null, mm;
+    if ((mm = /^(.*?)\s*\b(?:with|containing|saying|that says)\s+(?:the\s+)?(?:(?:text|content|contents|words)\s+)?(.+)$/i.exec(rest))) { rest = mm[1].trim(); text = mm[2].trim().replace(/^["'“]+|["'”]+$/g, ''); }
+    let where = null;
+    if (rest && (mm = /^(?:in|inside|into|on|to|under)\s+(?:the\s+|my\s+)?(.+)$/i.exec(rest))) where = clean(mm[1]); else if (rest) return null;
+    return { kind: 'mkfile', name: m[1], where, text };
+  }
   if ((m = /^rename\s+(?:the\s+|my\s+)?(?:file\s+|folder\s+)?(.+?)\s+(?:to|as)\s+(.+)$/i.exec(t))) return { kind: 'rename', name: clean(m[1]), to: clean(m[2]) };
   if ((m = /^(copy|move)\s+(?:the\s+|my\s+)?(?:file\s+|folder\s+)?(.+?)\s+(?:to|into|in)\s+(?:the\s+|my\s+)?(.+?)(?:\s+folder)?$/i.exec(t))) return { kind: m[1].toLowerCase(), name: clean(m[2]), to: clean(m[3]) };
   if ((m = /^(?:select|highlight|reveal|locate)\s+(?:the\s+|my\s+)?(?:file\s+)?(.+?)(?:\s+(?:in|in the)\s+(?:file\s+)?(?:explorer|folder))?$/i.exec(t))) return NOT_A_FILE.test(clean(m[1])) ? null : { kind: 'reveal', name: clean(m[1]) };
@@ -41,7 +49,7 @@ function plan(text, deps) {
   switch (p.kind) {
     case 'open_folder': {
       const dir = dirNamed(aka(p.name)); if (!dir) return null;
-      return { steps: [{ name: 'open_path', args: { path: dir } }], say: 'Opening ' + base(dir) + '.' };
+      return { steps: [{ name: 'open_path', args: { path: dir } }], say: 'Opening ' + base(dir) + '.', folder: dir };
     }
     case 'open_file': {
       if (deps.isApp && deps.isApp(p.name)) return null;            // "open chrome" is an app, not a file
@@ -55,7 +63,20 @@ function plan(text, deps) {
     case 'mkdir': {
       const where = p.where ? dirNamed(aka(p.where)) : nodePath.join(home, 'Documents');
       if (!where || /[\\/:*?"<>|]/.test(p.name) || p.name.length > 80) return null;
-      return { steps: [{ name: 'file_mkdir', args: { path: nodePath.join(where, p.name) } }], say: 'Making a folder called ' + p.name + ' in ' + base(where) + '.' };
+      return { steps: [{ name: 'file_mkdir', args: { path: nodePath.join(where, p.name) } }], say: 'Making a folder called ' + p.name + ' in ' + base(where) + '.', folder: nodePath.join(where, p.name) };
+    }
+    case 'mkfile': {
+      if (!WRITE_EXTS.has(nodePath.extname(p.name).toLowerCase()) || p.name.length > 120) return null;
+      let where;
+      if (!p.where) where = deps.lastFolder || nodePath.join(home, 'Documents');
+      else if (/^(?:that|this|the same|it|there)(?:\s+one)?$/i.test(p.where)) where = deps.lastFolder;
+      else {
+        const parts = aka(p.where).split(/[\\/]+/).filter(Boolean);
+        const first = parts.length ? dirNamed(parts[0]) : null;
+        where = first && parts.slice(1).every((x) => x !== '..' && x !== '.') ? nodePath.join(first, ...parts.slice(1)) : null;
+      }
+      if (!where) return null;
+      return { steps: [{ name: 'file_write', args: { path: nodePath.join(where, p.name), text: p.text || '' } }], say: 'Creating ' + p.name + ' in ' + base(where) + '.', folder: where };
     }
     case 'rename': {
       const f = fileNamed(aka(p.name)) || (names.find(aka(p.name), { kind: 'dir' })); if (!f) return null;

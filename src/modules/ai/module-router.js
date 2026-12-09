@@ -33,6 +33,7 @@ const handlers = {
   VAULT_SEARCH:     handleVaultSearch,
   VAULT_DELETE:     (intent, { db }) => (db ? dash.vaultDeleteAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),
   REMINDER_CANCEL:  (intent, { db }) => (db ? dash.reminderCancelAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),
+  EMAIL_ATTACHMENT_SAVE: (intent, deps) => require('../email/attachment-save').ask(intent.raw_query || '', deps),
   REMINDER_LIST:    (intent, { db }) => (db ? dash.reminderList(db) : { text: 'The database is not ready yet.' }),
   LESSON_LOG:       (intent, { db }) => (db ? dash.lessonLog(db, intent.raw_query || '', intent.entities?.course_code) : { text: 'The database is not ready yet.' }),
   PORTAL_OPEN:      handlePortalOpen,

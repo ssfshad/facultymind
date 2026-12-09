@@ -101,6 +101,11 @@ let _seen   = new Set();   // message ids already known (announced or present at
 let _seeded = false;
 let _fullLoader = null;    // main.js getEmailCached (shared cache → same attachment order)
 
+// FILE-OPS: the email DASH last announced or the person last opened ("that attachment" means its attachment)
+let _lastEmailId = null;
+function setLastEmail(id) { if (typeof id === 'string' && id) _lastEmailId = id; }
+function getLastEmail() { return _lastEmailId; }
+
 function setFullLoader(fn) { _fullLoader = typeof fn === 'function' ? fn : null; }
 
 function isAdvert(e) {
@@ -132,6 +137,7 @@ function emailButtons(id, attachments = []) {
   attachments.slice(0, 2).forEach((a, i) => {
     b.push({ label: `Open ${shortName(a.filename)}`, action: `email:att:${id}:${i}:open` });
     b.push({ label: `${shortName(a.filename)} → Vault`, action: `email:att:${id}:${i}:vault` });
+    b.push({ label: 'Save to folder…', action: `email:att:${id}:${i}:pick` });
   });
   return b;
 }
@@ -166,6 +172,7 @@ async function announceNewEmails(mails) {
     attachments: i < MAX_LISTED && mail.ai_category !== 'OTP' ? await loadAttachments(mail.id) : [],
   })));
   const alert = buildAlert(items);
+  { const lead = items.find(x => x.mail.ai_category !== 'OTP'); if (lead) setLastEmail(lead.mail.id); }
   pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons, source: 'email' });
   try {
     const first = items[0].mail;
@@ -272,4 +279,4 @@ function rememberInbox(emails) { _cachedEmails = emails; }
 function getKeychain() { return _keychain; }   // EMAIL-SEARCH: the DASH search handler reuses the connected keychain
 
 module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert, getKeychain };
+  setFullLoader, emailButtons, buildAlert, getKeychain, setLastEmail, getLastEmail, loadAttachments };

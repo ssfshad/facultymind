@@ -51,6 +51,7 @@ function stepLine(action, ctx, agent) {
     case 'wait': return 'Waiting';
     case 'list_files': return 'Looking in a folder';
     case 'file_mkdir': return 'Making a folder';
+    case 'file_write': return 'Creating a file';
     case 'file_copy': return 'Copying a file';
     case 'file_move': return 'Moving a file';
     case 'file_rename': return 'Renaming a file';
