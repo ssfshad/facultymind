@@ -38,3 +38,6 @@ eval/.cache/
 /resources/whisper/
 /resources/whisper-models/
 /resources/embed-models/
+
+# EMAIL-MEMORY: Markdown exports of the email memory (private mail)
+email-memory*.md

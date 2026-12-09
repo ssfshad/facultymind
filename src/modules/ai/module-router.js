@@ -32,6 +32,7 @@ const handlers = {
   // EMAIL-REPLY: reply to a real email (draft shown, sent only on approval) and its follow-ups
   EMAIL_REPLY:          (intent, deps) => require('../email/email-draft').handleReply(intent, deps),
   EMAIL_REPLY_FOLLOWUP: (intent, deps) => require('../email/email-draft').handleFollowUp(intent, deps),
+  EMAIL_MEMORY:     (intent, { db }) => require('../email/email-memory').answerAsk(db, intent.raw_query || ''),   // EMAIL-MEMORY
   VAULT_SAVE:       handleVaultSave,
   VAULT_SEARCH:     handleVaultSearch,
   VAULT_DELETE:     (intent, { db }) => (db ? dash.vaultDeleteAsk(db, intent.raw_query || '') : { text: 'The database is not ready yet.' }),

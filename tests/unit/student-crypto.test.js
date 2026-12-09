@@ -369,10 +369,12 @@ describe('student-crypto: HKDF subkeys', () => {
   const sub = (info) => Buffer.from(crypto.hkdfSync('sha256', MASTER, Buffer.alloc(0), info, 32));
 
   test('subkeys are HKDF-SHA256(master, info) with the agreed labels, and all differ', () => {
-    assert.deepEqual(sc.SUBKEY_INFO, { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1' });
-    const s = sub('facultymind/student-data/v1'), v = sub('facultymind/vault/v1');
+    assert.deepEqual(sc.SUBKEY_INFO, { students: 'facultymind/student-data/v1', vault: 'facultymind/vault/v1', email: 'facultymind/email-memory/v1' });
+    const s = sub('facultymind/student-data/v1'), v = sub('facultymind/vault/v1'), e = sub('facultymind/email-memory/v1');
     assert.deepEqual(sc.deriveSubkey(MASTER, sc.SUBKEY_INFO.students), s);
     assert.notDeepEqual(s, v);
+    assert.notDeepEqual(e, s);   // EMAIL-MEMORY: email text has its own subkey
+    assert.notDeepEqual(e, v);
     assert.notDeepEqual(s, MASTER);
     assert.notDeepEqual(v, MASTER);
   });

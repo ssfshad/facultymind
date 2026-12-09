@@ -32,6 +32,7 @@ const INTENT_LABELS = {
   EMAIL_REPLY:     'Reading the email and drafting a reply…',   // EMAIL-REPLY
   EMAIL_REPLY_FOLLOWUP: 'Working on the reply…',
   EMAIL_RULE:      'Setting up the email rule…',
+  EMAIL_MEMORY:    'Looking through your remembered emails…',
   SHADSYNC_UPDATE: 'Updating ShadSync…',
 };
 

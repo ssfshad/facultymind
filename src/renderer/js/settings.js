@@ -575,6 +575,9 @@ const SettingsModule = (() => {
 // Init when settings view is shown
 document.querySelectorAll('.nav-item').forEach(item => {
   item.addEventListener('click', () => {
-    if (item.dataset.view === 'settings') SettingsModule.init();
+    if (item.dataset.view === 'settings') {
+      SettingsModule.init();
+      if (typeof refreshEmailMemory === 'function') refreshEmailMemory();   // EMAIL-MEMORY counts
+    }
   });
 });

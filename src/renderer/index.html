@@ -919,6 +919,20 @@
           <p class="settings-hint" id="labs-status">Off: no background assistant. Email, Vault and the portals work either way.</p>
         </div>
 
+        <div class="settings-group" id="email-memory-group">
+          <h3>Email memory</h3>
+          <label style="display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="email-memory-toggle" />
+            Remember my emails on this laptop
+          </label>
+          <p class="settings-hint">Received and sent mail is saved encrypted on this laptop so DASH can find past emails and learn who matters to you. Nothing is sent anywhere.</p>
+          <p class="settings-hint" id="email-memory-status"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-secondary" id="email-memory-export">Export to Markdown…</button>
+            <button class="btn-secondary" id="email-memory-delete">Delete email memory</button>
+          </div>
+        </div>
+
         <div class="settings-group">
           <h3>AI Model</h3>
           <div class="model-switcher model-pills">
