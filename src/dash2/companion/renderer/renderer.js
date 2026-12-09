@@ -272,7 +272,6 @@
     }[state];
 
     toolbar.dataset.knotState = state;
-    .classList.toggle('on', !!(listening || pttHeld));
     toolbar.classList.toggle('panel-open', !!panelOpen);
     $('#orb').setAttribute('aria-expanded', String(!!panelOpen));
     $('#knot-status-title').textContent = copy[0];
@@ -2957,6 +2956,7 @@
   function syncIsland(state) {
     if (!pillReady) return;
     lastIslandState = state;
+    document.getElementById('live-dot').classList.toggle('on', !!(pttHeld || guideState === 'listening' || state === 'listening'));
     let word = '', tone = 'idle';
     if (pttHeld || guideState === 'listening' || state === 'listening') { word = ISLAND_WORDS.listening; tone = 'listening'; }
     else if (handsState.active) { word = handsState.waiting ? 'Hands is waiting for you' : 'Hands is working'; tone = 'hands'; }
