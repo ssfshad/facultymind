@@ -10,7 +10,7 @@ const { GuideSession } = require('../companion/src/guide/session');
 const Tour = require('../companion/src/tour');
 const { createProactive } = require('../companion/src/proactive');
 
-const INDEX = fs.readFileSync(path.join(__dirname, '../companion/index.js'), 'utf8');
+const INDEX = fs.readFileSync(path.join(__dirname, '../companion/index.js'), 'utf8').replace(/\r\n/g, '\n');   // checkouts differ in line endings
 
 test('the master switch is a plain constant, off, not read from settings or env', () => {
   assert.equal(F.GUIDE_ENABLED, false);
