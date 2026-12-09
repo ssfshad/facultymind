@@ -76,10 +76,10 @@ test('notice says a switch once, and the return once', () => {
   assert.equal(src.notice(), null);
   src.markDown('claude-code', 'quota');
   const n = src.notice();
-  assert.match(n, /Claude Code is out for now, so the local model is answering/);
+  assert.match(n, /Claude \(my login\) is out for now, so Local AI is answering/);
   assert.equal(src.notice(), null);
   clock.t += 2 * 3600 * 1000;
-  assert.match(src.notice(), /Claude Code is back/);
+  assert.match(src.notice(), /Claude \(my login\) is back/);
   assert.equal(src.notice(), null);
 });
 
