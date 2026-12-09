@@ -767,6 +767,7 @@ function setupIpcHandlers() {
 
   const _emailCache = new Map();   // id -> full message, last 30 opened
   async function getEmailCached(keystore, id) {
+    require('../modules/email/email-draft').noteEmail(id);   // EMAIL-REPLY: "reply to it" = the email last opened/announced
     if (_emailCache.has(id)) return _emailCache.get(id);
     if (!keystore) throw new Error('No keystore available.');
     const data = await require('../modules/email/email-backend').getEmail(keystore, id);
@@ -777,6 +778,12 @@ function setupIpcHandlers() {
   // DASH-5: new-email alerts read attachments from the same cache, so button index i
   // is the same attachment 'email:attachment-at' opens.
   require('../modules/email/notifications').setFullLoader(id => getEmailCached(keychain || portableConfig, id));
+  // EMAIL-REPLY: reply drafts read the email through the same cache; Gmail sends only after approval
+  require('../modules/email/email-draft').configure({
+    loadEmail: (id) => getEmailCached(keychain || portableConfig, id),
+    sendReply: (p) => require('../modules/email/email-backend').sendReply(keychain || portableConfig, p),
+    recentEmails: () => require('../modules/email/notifications').getRecentEmails(),
+  });
 
   // ── Reminders (DASH-4) ─────────────────────────────────────────────────────
   ipcMain.handle('reminder:done', async (_, id) => {
@@ -818,6 +825,19 @@ function setupIpcHandlers() {
       if (options?.imageBase64) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
+      }
+
+      // EMAIL-REPLY: "reply to it" (mid-chat too), and while a reply draft waits for approval
+      // "send it" / "make it shorter" / "discard" act on that draft. Nothing else sends email.
+      {
+        const emailDraft = require('../modules/email/email-draft');
+        const typedReply = require('../modules/ai/intent-rules').classifyByRules(message);
+        const replyIntent = (presetIntent && /^EMAIL_REPLY/.test(presetIntent.intent)) ? presetIntent
+          : emailDraft.followUpIntent(message) || (typedReply && typedReply.intent === 'EMAIL_REPLY' ? typedReply : null);
+        if (replyIntent && moduleRouter) {
+          const result = await moduleRouter.route(replyIntent, { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() });
+          return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email' };
+        }
       }
 
       // If history is present, this is a multi-turn chat: general AI chat keeps the context.
@@ -1193,6 +1213,18 @@ function setupIpcHandlers() {
         throw e;
       }
     } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // EMAIL-REPLY: the [Send] / [Discard] buttons of a reply draft. The renderer sends only the
+  // draft id; recipient, subject and text come from the pending draft in this process, and a
+  // stale or forged id is refused (email-draft.js sendPending).
+  ipcMain.handle('email:send-reply', async (_, draftId) => {
+    try { return await require('../modules/email/email-draft').sendPending(String(draftId || '')); }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('email:discard-reply', async (_, draftId) => {
+    try { return require('../modules/email/email-draft').discardPending(String(draftId || '')); }
+    catch (e) { return { ok: false, error: e.message }; }
   });
 
   ipcMain.handle('email:signout', async () => {

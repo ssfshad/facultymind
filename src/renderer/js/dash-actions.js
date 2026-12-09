@@ -16,6 +16,7 @@
  *   email:att:<id>:<i>:open|vault   open attachment i, or keep it in the Vault
  *   email:att:<id>:<i>:pick         choose a folder for attachment i (folder dialog)
  *   email:att:<id>:<i>:save:<spec>  save attachment i to the folder the card showed
+ *   email:send|discard|redraft:<draftId>   a reply draft: send it (the approval), drop it, or change it by voice
  */
 
 'use strict';
@@ -155,7 +156,8 @@
     if (el && el.tagName === 'BUTTON' && kind !== 'nav') {
       // one press per button, in both chats (each reply is drawn in the main and the floating chat)
       const twins = [...document.querySelectorAll('button[data-action="dash"]')].filter(b => b.dataset.arg === el.dataset.arg);
-      const once = kind === 'schedule' || kind === 'reminder' || verb === 'delete' || (kind === 'email' && verb === 'att' && /:(vault|save:.*)$/.test(arg));
+      const once = kind === 'schedule' || kind === 'reminder' || verb === 'delete' || (kind === 'email' && verb === 'att' && /:(vault|save:.*)$/.test(arg))
+        || (kind === 'email' && (verb === 'send' || verb === 'discard'));   // EMAIL-REPLY: one press
       twins.forEach(b => { b.disabled = true; });
       if (!once) setTimeout(() => twins.forEach(b => { b.disabled = false; }), 1500);
     }
@@ -221,6 +223,20 @@
     if (kind === 'email') {
       const [id, index, how] = [arg.split(':')[0], arg.split(':')[1], arg.split(':')[2]];
       if (verb === 'open') { nav('email'); return mod('EmailModule')?.open?.(id); }
+      // EMAIL-REPLY: a reply draft's buttons (id = the draft id; main checks it is the pending one)
+      if (verb === 'send') {
+        const r = await withThinking('Sending the reply…', () => window.api.email.sendReply(id));
+        return say(r.ok ? (r.text || `✅ Sent your reply to **${r.to}**: "${r.subject}".`) : `⚠️ Not sent: ${r.error}`);
+      }
+      if (verb === 'discard') {
+        const r = await window.api.email.discardReply(id);
+        return say(r.ok ? r.text : r.error);
+      }
+      if (verb === 'redraft') {
+        document.getElementById('chat-input')?.focus();
+        return say('Tell me what to change, by voice or typing: "make it shorter", "add that the exam is on Sunday", '
+          + '"change the tone to formal", or dictate it: "write: Dear Rahim, …". I\'ll show the new draft before anything is sent.');
+      }
       if (verb === 'summary') {
         const r = await withThinking('Summarising the email…', () => window.api.email.summarize(id));
         return say(r.ok ? r.text : `⚠️ Could not summarise it: ${r.error}`, r.ok ? r.buttons : []);

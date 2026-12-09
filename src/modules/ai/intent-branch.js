@@ -29,6 +29,8 @@ const INTENT_LABELS = {
   REMINDER_CANCEL: 'Checking your reminders…',
   LESSON_LOG:      'Logging the lesson…',
   EMAIL_DRAFT:     'Drafting the email…',
+  EMAIL_REPLY:     'Reading the email and drafting a reply…',   // EMAIL-REPLY
+  EMAIL_REPLY_FOLLOWUP: 'Working on the reply…',
   EMAIL_RULE:      'Setting up the email rule…',
   SHADSYNC_UPDATE: 'Updating ShadSync…',
 };
