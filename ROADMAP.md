@@ -6,6 +6,18 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-09 (later): PAUSED by Shad (Claude 5-hour limit). Resume here.** Main branch a8d0d64 (npm test 934 / 0 fail / 10 todo). App closed, no agents running.
+Shad's live feedback (voice works well) = 5 fixes started, each in its own git worktree under .claude/worktrees/ (branch worktree-agent-<id>), **partly written, UNCOMMITTED, unreviewed**. Either resume each with its brief or redo from the list; never merge unreviewed:
+- [ ] **EMAIL-FOCUS** (agent a4d42d80433f5c24f, no edits yet): "open the email from X" then "reply to it" picks a random email. Plan: one shared current-email focus (set by search result, open-from-X, alert, Email screen, draft), used first for "it/that/this one/its attachment", ordinals ("the second one"), ask "Which email?" if stale (>30 min) instead of guessing; voice + typed share it.
+- [ ] **DICTATION-DUP** (a7a3e5915bb0a9366, hands.ps1 edited): Ctrl+Win dictation types every line twice. Find root cause (double delivery / chord fires twice / two listeners after the merge); regression test.
+- [ ] **DASH-IDENTITY** (ac70d2261b4e0efbe, 8 files edited): one short identity block in every prompt; user = **Shihan Fardin**, spoken "Sheehaan Fardeen" (TTS-only respelling, screen text unchanged); STT variants normalise to the name.
+- [ ] **DASH-FRONT** (a0db9a8bda462b2b0, reflex/hands files edited): apps DASH opens must come to the front (poll for window, foreground recipe); "bring up / switch to X" focus existing window.
+- [ ] **GUIDE-OFF** (af0aa62d0b01f2822, guide/tour/proactive edited): tutorial/Guide/pointing OFF for FacultyMind, gated by one master switch, code kept (not deleted).
+- [ ] Shad's message ended with "and ..." (cut off): ask what he wanted to add.
+- [ ] Worktree cleanup: before deleting a worktree run `cmd /c rmdir <worktree>
+ode_modules` (it is a junction to the real node_modules; a recursive delete could wipe it).
+- [ ] Still open from before: Shad's 3 decisions (email memory addresses plaintext vs encrypted; loosen student-word check for replies; turn email memory on), Gmail reconnect + live tests of the Dec 9 email/vault/file work (list in this file above), mic test, then fine-tune/OpenCode plans.
+
 **2026-12-09: W7 done + Email/Vault/file commands built (Shad: "competition wants a full working product").** npm test 934 / 0 fail / 10 todo; src/dash2/test 179 / 0 fail.
 - [x] W7 DASH describes itself as FacultyMind's assistant (5a304bf, 3b36833).
 - [x] EMAIL-FILTER (ca6ec01): "only student mails today" / "no advertisements today" / "show all emails" really filter list + alerts (rules, no model); banner + Show all on the Email screen. Before, the saved rule was never read.
