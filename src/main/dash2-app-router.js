@@ -24,6 +24,7 @@
 const rules = require('../modules/ai/intent-rules');
 const fixups = require('../modules/ai/entity-fixups');
 const emailDraft = require('../modules/email/email-draft');   // EMAIL-REPLY
+const emailFocus = require('../modules/email/email-focus');   // EMAIL-FOCUS
 
 // ── words ───────────────────────────────────────────────────────────────────
 
@@ -175,6 +176,14 @@ function decide(text, { db = null } = {}) {
   // email was just opened/announced in FacultyMind; otherwise it is the one on screen (Gmail in Chrome): DASH.
   const replyHit = rules.classifyByRules(words);
   if (replyHit && replyHit.intent === 'EMAIL_REPLY' && (!DEICTIC.test(t) || emailDraft.hasRecentEmail())) return { ...base, kind: 'intent', why: 'email reply', intent: 'EMAIL_REPLY', presetIntent: replyHit };
+  // EMAIL-FOCUS: 'open the email from X', 'summarise it', 'open number 2' share the chat's focus (same process). By voice a bare
+  // 'open it' / 'this one' is FacultyMind's only when an email was in view in the last 5 minutes; otherwise it is the screen's.
+  if (replyHit && replyHit.intent === 'EMAIL_FOCUS') {
+    const c = emailFocus.parseCommand(words);
+    const recent = c && c.kind === 'search' ? true : emailFocus.active(c && c.kind === 'pronoun' ? 5 * 60 * 1000 : undefined);
+    if (recent && (c && c.kind === 'search' || !DEICTIC.test(t.replace(TIME_THIS, ' ')) || emailFocus.active())) return { ...base, kind: 'intent', why: 'email focus', intent: 'EMAIL_FOCUS', presetIntent: replyHit };
+    return no('email words, no email in view');
+  }
 
   const deictic = DEICTIC.test(t.replace(TIME_THIS, ' '));
   const named = FM_TERM.test(t) || !!course;

@@ -132,6 +132,7 @@ contextBridge.exposeInMainWorld('api', {
     refresh:         () => ipcRenderer.invoke('email:refresh'),
     signout:         () => ipcRenderer.invoke('email:signout'),
     get:             (id) => ipcRenderer.invoke('email:get', id),
+    focus:           (id) => ipcRenderer.invoke('email:focus', id),   // EMAIL-FOCUS: a cached email re-opened is 'it' again
     attachment:      (opts) => ipcRenderer.invoke('email:attachment', opts),
     attachmentAt:    (opts) => ipcRenderer.invoke('email:attachment-at', opts),
     attachmentSaveTo: (opts) => ipcRenderer.invoke('email:attachment-save-to', opts),

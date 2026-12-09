@@ -716,7 +716,7 @@ function setupIpcHandlers() {
     const t = String(message).toLowerCase();
     const quick = () => !!require('../modules/ai/entity-fixups').quickEntities(hit.intent, message);
     switch (hit.intent) {
-      case 'EMAIL_ATTACHMENT_SAVE': case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
+      case 'EMAIL_ATTACHMENT_SAVE': case 'EMAIL_SEARCH': case 'EMAIL_FOCUS': case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
         return true;
       case 'REMINDER_SET': return /^(please\s+)?(remind me|set (a |an )?reminder)\b/.test(t) && quick();
       case 'VAULT_SAVE':   return /\b(save|store|keep|vault)\b/.test(t) && quick();
@@ -767,7 +767,7 @@ function setupIpcHandlers() {
 
   const _emailCache = new Map();   // id -> full message, last 30 opened
   async function getEmailCached(keystore, id) {
-    require('../modules/email/email-draft').noteEmail(id);   // EMAIL-REPLY: "reply to it" = the email last opened/announced
+    // EMAIL-FOCUS: no focus here. Background loads (alert attachments, up to 5 at once) set "it" to a random email.
     if (_emailCache.has(id)) return _emailCache.get(id);
     if (!keystore) throw new Error('No keystore available.');
     const data = await require('../modules/email/email-backend').getEmail(keystore, id);
@@ -782,6 +782,12 @@ function setupIpcHandlers() {
   require('../modules/email/email-draft').configure({
     loadEmail: (id) => getEmailCached(keychain || portableConfig, id),
     sendReply: (p) => require('../modules/email/email-backend').sendReply(keychain || portableConfig, p),
+    recentEmails: () => require('../modules/email/notifications').getRecentEmails(),
+  });
+  // EMAIL-FOCUS: "open the email from X" / "open it" / "summarise it" (the same cache and the same summary path)
+  require('../modules/email/email-open').configure({
+    loadEmail: (id) => getEmailCached(keychain || portableConfig, id),
+    summarize: (id) => summarizeEmail(id),
     recentEmails: () => require('../modules/email/notifications').getRecentEmails(),
   });
 
@@ -847,8 +853,8 @@ function setupIpcHandlers() {
       {
         const emailDraft = require('../modules/email/email-draft');
         const typedReply = require('../modules/ai/intent-rules').classifyByRules(message);
-        const replyIntent = (presetIntent && /^EMAIL_REPLY/.test(presetIntent.intent)) ? presetIntent
-          : emailDraft.followUpIntent(message) || (typedReply && typedReply.intent === 'EMAIL_REPLY' ? typedReply : null);
+        const replyIntent = (presetIntent && /^EMAIL_(REPLY|FOCUS)/.test(presetIntent.intent)) ? presetIntent
+          : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS)$/.test(typedReply.intent) ? typedReply : null);
         if (replyIntent && moduleRouter) {
           const result = await moduleRouter.route(replyIntent, { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() });
           return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email' };
@@ -1109,9 +1115,16 @@ function setupIpcHandlers() {
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error('No keystore available.');
       const data = await getEmailCached(activeKeystore, id);
-      try { require('../modules/email/notifications').setLastEmail(id); } catch (_) { /* tracking only */ }
+      try { require('../modules/email/notifications').setLastEmail(data && data.id ? data : id); } catch (_) { /* tracking only */ }
       return { ok: true, data };
     } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // EMAIL-FOCUS: the Email screen re-opened an email it had cached (no email:get): it is "it" again
+  ipcMain.handle('email:focus', async (_, id) => {
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(id)) return { ok: false };
+    try { require('../modules/email/notifications').setLastEmail(id); } catch (_) { /* tracking only */ }
+    return { ok: true };
   });
 
   // Attachments: 'open' writes to a private temp folder and opens with the default app;
@@ -1136,6 +1149,7 @@ function setupIpcHandlers() {
       const full = await getEmailCached(activeKeystore, messageId);
       const att = (full.attachments || [])[Number(index)];
       if (!att) throw new Error('That attachment is no longer in the email.');
+      try { require('../modules/email/notifications').setLastEmail(full); } catch (_) { /* tracking only */ }   // EMAIL-FOCUS
       const buf = await backend.getAttachment(activeKeystore, messageId, att.attachmentId, att.partId);
       if (action === 'vault') return { ...vaultKeep(buf, att.filename, att.mimeType), name: att.filename };
       return { ...(await deliverFile(buf, att.filename, action, 'facultymind-attachments', messageId)), name: att.filename };
@@ -1178,13 +1192,15 @@ function setupIpcHandlers() {
   // addresses/headers), through model-router so the PII guard redacts student
   // identifiers. A student's email runs on the local model only; if that is not
   // running, a code-written summary is returned (never the cloud). No content is logged.
-  ipcMain.handle('email:summarize', async (_, id) => {
+  // EMAIL-FOCUS: also DASH's "summarise it" (email-open.js), so both share the local-only rule
+  async function summarizeEmail(id) {
     try {
       if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{6,64}$/.test(id)) throw new Error('Bad message id');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error('No keystore available.');
       const d = await getEmailCached(activeKeystore, id);
       const notif = require('../modules/email/notifications');
+      try { notif.setLastEmail(d && d.id ? d : id, 'summary'); } catch (_) { /* tracking only */ }   // EMAIL-FOCUS
       const piiGuard = require('../modules/security/pii-guard');
       const htmlText = (h) => String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
         .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -1228,7 +1244,8 @@ function setupIpcHandlers() {
         throw e;
       }
     } catch (e) { return { ok: false, error: e.message }; }
-  });
+  }
+  ipcMain.handle('email:summarize', (_, id) => summarizeEmail(id));
 
   // EMAIL-REPLY: the [Send] / [Discard] buttons of a reply draft. The renderer sends only the
   // draft id; recipient, subject and text come from the pending draft in this process, and a

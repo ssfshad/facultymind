@@ -290,6 +290,7 @@ const EmailModule = (() => {
     wireReader(summary);
 
     let full = fullCache.get(id);
+    if (full) { try { window.api.email.focus?.(id); } catch (_) { /* tracking only */ } }   // EMAIL-FOCUS
     if (!full) {
       const res = await window.api.email.get(id);
       if (openId !== id) return; // closed or another email opened meanwhile

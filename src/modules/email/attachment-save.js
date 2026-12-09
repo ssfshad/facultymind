@@ -137,7 +137,12 @@ async function ask(text, deps = {}) {
   if (!spec) return { text: 'Tell me where to save it, for example: "save the attachment to Documents/Lab".' };
   const notif = deps.notif || require('./notifications');
   const id = notif.getLastEmail();
-  if (!id) return { text: 'Open an email or wait for a new one first, then I know which attachment you mean.' };
+  if (!id) {   // EMAIL-FOCUS: no fresh email in view -> ask which (the 3 newest), never guess
+    let w = null;
+    try { w = require('./email-focus').askWhich((notif.getRecentEmails && notif.getRecentEmails()) || [], 'open', "Which email's attachment do you mean?"); } catch (_) { w = null; }
+    return w && w.buttons.length ? { text: `${w.ask}\nThen say again where to save the attachment.`, data: { buttons: w.buttons } }
+      : { text: 'Open an email or wait for a new one first, then I know which attachment you mean.' };
+  }
   const atts = await notif.loadAttachments(id);
   if (!atts.length) return { text: 'The last email I showed you has no attachment.' };
   const i = pickAttachment(text, atts);
