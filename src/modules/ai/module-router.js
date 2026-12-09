@@ -176,16 +176,39 @@ async function handleBloomRedirect() {
 
 // ─── Vault Save ───────────────────────────────────────────────────────────────
 
+// "this link", "the link you just copied", "what I copied", "from the clipboard"
+function refersToClipboard(q) {
+  return /\b(copied|clipboard|this (link|url|page|address)|that (link|url)|the (link|url) (i|you) (just )?(copied|have))\b/i.test(q);
+}
+function readClipboardText() {
+  try { return String(require('electron').clipboard.readText() || '').trim(); } catch (_) { return ''; }
+}
+
 async function handleVaultSave(intent, { db, vaultDir }) {
   if (!db) return { text: 'The database is not ready yet.' };
   if (intent.entities?.type === 'file') {
     try { return dash.vaultSave(db, intent.entities, vaultDir); }
     catch (e) { return { text: `⚠️ Couldn't create the file: ${e.message}` }; }
   }
-  const raw      = intent.entities?.content || intent.entities?.text || '';
-  const url      = intent.entities?.url  || '';
+  let raw        = intent.entities?.content || intent.entities?.text || '';
+  let url        = intent.entities?.url  || '';
   const password = intent.entities?.password || '';
   const username = intent.entities?.username || '';
+
+  // "save this link / the link you just copied": nothing named, so take it from the clipboard.
+  if (!raw && !url && !password && refersToClipboard(intent.raw_query || '')) {
+    const clip = readClipboardText();
+    const m = clip.match(/^\s*(https?:\/\/\S+)\s*$/i);
+    const vc = require('./vault-clip');
+    if (m && vc.wantsFile(intent.raw_query)) return vc.saveLinkFile(dash, db, vaultDir, m[1], intent.raw_query, intent.entities);
+    if (m) url = m[1];
+    else if (/\b(link|url|address)\b/i.test(intent.raw_query || '')) {
+      return { text: clip
+        ? `What I copied isn't a web link, so I haven't saved it. Say "copy the link" with the page open, then ask again.`
+        : `Nothing is copied yet. Say "copy the link" with the page open, then ask again.` };
+    } else if (clip && clip.length <= 20000 && !/password|passwd|pwd/i.test(clip)) raw = clip;
+    else return { text: `I couldn't use what's copied, so nothing was saved.` };
+  }
 
   if (!raw && !url && !password) {
     return { text: `What would you like to save to the vault? Tell me the content, link, note, or credential.` };

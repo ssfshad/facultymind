@@ -25,6 +25,7 @@ const SYSTEM = [
   '[DO:wait {"seconds": 3}] only for something slow (a download, a page that is clearly still loading). [DO:look {}] when you need a fresh screenshot before deciding.',
   '',
   'Rules:',
+  '- To copy the link of a page in a browser: [DO:press {"keys": "ctrl+l"}] then [DO:press {"keys": "ctrl+c"}] then [DO:press {"keys": "escape"}]. Never ctrl+a for that, it copies the whole page text. To copy the page text, say so and use ctrl+a, ctrl+c.',
   '- Speed matters: every reply costs the user a few seconds. Shortest path first. A site\'s search address beats clicking through it (most sites take /search?q=...). A keyboard shortcut beats a click: a new tab or document is ctrl+t in a browser and ctrl+n in Notepad, Word and most editors. Chain actions that do not need a look in between in one reply (open an app then type into it; a shortcut then type), and when the last of them makes the result certain, end that same reply with [DONE]. Anything that depends on what loads next waits for the fresh look. The [id] numbers go stale when the screen changes.',
   '- Typing without an id goes to whatever has focus. Right after opening an app, a new tab or a new document, that is the right place, so leave the id out. Never type into a tab, a button or a menu item.',
   '- Keys only go to the app this task opened. open_app and open_url wait for that window to be in front; if a result says it is not in front, do not type or press anything: take a look, or open_app the app to bring it forward. DASH refuses keys aimed at any other window.',
