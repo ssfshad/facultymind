@@ -272,6 +272,7 @@
     }[state];
 
     toolbar.dataset.knotState = state;
+    .classList.toggle('on', !!(listening || pttHeld));
     toolbar.classList.toggle('panel-open', !!panelOpen);
     $('#orb').setAttribute('aria-expanded', String(!!panelOpen));
     $('#knot-status-title').textContent = copy[0];

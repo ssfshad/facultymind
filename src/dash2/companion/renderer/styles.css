@@ -582,8 +582,7 @@ button:focus { outline: none; }
 body.island #knot-shell:hover #knot-bloom,
 #knot-shell:has(:focus-visible) #knot-bloom,
 #toolbar.panel-open #knot-bloom,
-#toolbar[data-knot-state='listening'] #knot-bloom,
-#toolbar[data-knot-state='thinking'] #knot-bloom {
+#knot-bloom-never-auto {
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -1154,3 +1153,8 @@ body.island #knot-hint { display: none !important; }
 #knot-panel .tp-follow, #island .tp-follow { box-sizing: border-box; width: 100%; margin-top: 12px; padding: 7px 11px; border: 1px solid rgba(255,255,255,.26); border-radius: 10px; background: transparent; font: 13px/18px var(--font); color: #fff; outline: none; }
 #knot-panel .tp-follow:focus, #island .tp-follow:focus { border-color: rgba(255,255,255,.6); }
 #knot-panel .tp-follow::placeholder, #island .tp-follow::placeholder { color: #9aa0b4; }
+
+/* DASH status light (Shad, 2026-12-09): the big "DASH listening" bar no longer pops open by itself.
+   A small glowing dot beside DASH says it all: green = hearing you, red = not listening. */
+#live-dot, #live-dot.off { opacity: 1; top: 6px; right: 5px; width: 9px; height: 9px; background: #ff4d44; box-shadow: 0 0 0 2px rgba(255,77,68,.22), 0 0 8px rgba(255,77,68,.85); animation: none; }
+#live-dot.on { background: #2ee66b; box-shadow: 0 0 0 3px rgba(46,230,107,.25), 0 0 10px rgba(46,230,107,.95); animation: pulse 1.6s infinite; }
