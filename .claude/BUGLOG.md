@@ -27,6 +27,18 @@ Priority levels:
 
 ## Active Bugs
 
+### Known-bug (`todo`) tests closed, 2026-12-11 (Fable, office PC, branch fable/todo-bugs; home PC merges)
+[FIXED] BUG-A2 | Security | LOW | Numeric PIN over IPC crashed pbkdf2 with a raw TypeError | Fix: PIN coerced to string, length check gives "at least 4 digits"; verifyPin treats a non-string as a wrong PIN | Fixed: 2026-12-11
+[FIXED] BUG-A1 | Security | MEDIUM | 30 s lockout after 3 wrong PINs was in memory only: restart cleared it | Fix: attempts + lock expiry mirrored to the settings table (auth_failed_attempts / auth_locked_until), re-read on every verify | Fixed: 2026-12-11
+[FIXED] BUG-MR1 | Router | MEDIUM | Model JSON wrapped in prose ("Sure! Here is the JSON: {…}") was rejected by JSON.parse | Fix: src/utils/json-loose.js parseJsonLoose (fence strip + balanced-brace scan) at the three parse sites in module-router; 7 unit tests | Fixed: 2026-12-11
+[FIXED] BUG-MR2 | Router/Portal | LOW | "open BLC" answered "Quick Portal module is coming in Sprint 3"; the data.action it sent ('open_portal') had no renderer handler | Fix: returns the 'navigate' action with view 'portal' + portal name; DashActions calls PortalsModule.show('diu'|'blc') | Fixed: 2026-12-11
+[FIXED] BUG-B9 | Router | LOW | "switch to local AI" by chat | Already handled ('ollama' in the list); todo flag removed | Fixed: 2026-12-11
+[FIXED] BUG-SY1 | Syllabus Doctor | MEDIUM | COs under 25 characters ("Analyze DC circuits.") silently dropped | Fix: a CO needs two words and 12 characters; table-cell rejections unchanged; legacy mapper regression green | Fixed: 2026-12-11
+[FIXED] HARDEN-1 | Syllabus Doctor | LOW | analyzeManualInput(null) threw | Fix: extractCourseOutcomes coerces null to '' → EXTRACTION_FAILED | Fixed: 2026-12-11
+[FIXED] BUG-C1 | Cortex | MEDIUM | A SILENT answer skipped markFired, so the ambient check-in asked the model every 5-minute tick | Fix: SILENT counts as this interval's check-in | Fixed: 2026-12-11
+[FIXED] BUG-B12 | Email | MEDIUM | Abandoned Gmail sign-in kept port 3000 bound until restart ("Port 3000 is in use") | Fix: one pending sign-in in module state; a new Connect cancels it and re-listens after the socket closes; 5-minute timeout frees the port; test rewritten (old one could only pass with the bug) | Fixed: 2026-12-11
+[FIXED] HARDEN-2 | Portal | LOW | diu:saveMarks with a partial row zeroed the other marks | Fix: rows merged with the stored diu_marks row; non-numeric/negative values and rows without studentId rejected; UI unchanged (sends every field) | Fixed: 2026-12-11
+
 ### MVP button sweep, 2026-12-07 (scratch demo profile, provider Claude (my login))
 [FIXED] BUG-LAB2 | Shell | HIGH | Email, Local Vault, Quick Portal and DIU Teachers Portal were hidden behind the Labs switch (LAB1) → Shad: they are core features. Fix: always shown; the switch now only controls the background assistant; the email monitor runs whenever Gmail is connected | Found + fixed: 2026-12-07
 [FIXED] BUG-EM1 | Email | HIGH | Clicking an email does nothing: no full view, no attachments (list keeps 2,000 chars of text/plain only) | Fix: email:get + reader (sandboxed HTML, cid: images inline, Open/Save attachments; programs and macro files are save-only) | Fixed: 2026-12-07

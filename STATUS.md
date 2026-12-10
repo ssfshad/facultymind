@@ -9,6 +9,8 @@
 
 ---
 
+> **Known-bug tests closed (2026-12-11, Fable on the office PC, branch `fable/todo-bugs`, pending merge by the home PC):** A1, A2, B9, MR1, MR2, SY1, C1, B12, HARDEN-1, HARDEN-2 fixed, each `todo` flag removed; new `src/utils/json-loose.js` + 7 tests. `npm test` on the office PC (no Ollama): 0 todo; the only failures are the 4 `S2` cloud-path cases that need Ollama. Details: .claude/BUGLOG.md.
+
 > **Email / Vault / file commands (2026-12-09):** email filters by sentence, email search, reply with approval and voice "send", attachment to a named folder, create a text file, typed-chat routing to DASH, and an encrypted email memory (off until switched on). Unit-tested with fake Gmail and temp folders (934 tests, 0 fail); **not yet verified live against real Gmail**. Details in ROADMAP NEXT UP.
 
 > **DASH by chat (2026-12-07, later):** Vault (notes, links, any file encrypted, find/open/delete), Schedule (add/delete class, lesson log), reminders that go off, and new-email alerts with Summarise / Show whole email / attachment Open or → Vault. Verified live on the scratch profile (email part live-tested with Shad after the Gmail reconnect). Commits b0a7dae..9df8993.
