@@ -6,8 +6,9 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
-**2026-12-11 (Fable, office PC; tasks go through GitHub Issues labelled `fable-task`).** Branches for the home PC to merge: `fable/docs-drift` (#4, docs only) and `fable/todo-bugs` (all 10 `todo` bugs fixed: A1, A2, B9, MR1, MR2, SY1, C1, B12, HARDEN-1, HARDEN-2; 0 todo tests left). Open for Dec 12: #2 demo rehearsal, #3 live test. Decision pending with Shad: privacy-claim wording (narrow) vs DASH local-only on student data (code).
-- [ ] After the demo, towards production: make the 4 Ollama-dependent `S2` tests skip cleanly when Ollama is down (green suite on any machine); background model load at app start; shorter explanation output; Bloom's 67.7% → 90% needs Shad's ~50 hand-labelled real questions first.
+**2026-12-11 (Fable, office PC; tasks go through GitHub Issues labelled `fable-task`).** Branches for the home PC to merge: `fable/docs-drift` (#4, docs only) and `fable/todo-bugs` (all 10 `todo` bugs fixed: A1, A2, B9, MR1, MR2, SY1, C1, B12, HARDEN-1, HARDEN-2, plus BL12 text-file uploads and B10 model IDs; `npm test` 984 / 983 pass / 0 fail / 0 todo on a PC without Ollama or converter.exe). Open for Dec 12: #2 demo rehearsal, #3 live test. Decision pending with Shad: privacy-claim wording (narrow) vs DASH local-only on student data (code).
+- [x] Green suite on any machine: the 4 `S2` failures were the syllabus step's text/plain upload needing MarkItDown (BL12), not Ollama.
+- [ ] After the demo, towards production: background model load at app start; shorter explanation output; Bloom's 67.7% → 90% needs Shad's ~50 hand-labelled real questions first; live-test findings from #2/#3.
 
 **2026-12-09 (evening): the 5 live-feedback fixes are DONE and merged.** main fa8c1bb, npm test 970 / 0 fail / 10 todo, src/dash2/test 215 / 0 fail. Nothing running; worktrees removed.
 - [x] EMAIL-FOCUS (1ebb199, 207af66): one shared current-email focus for voice + typed ("open the email from X" -> "reply to it" uses THAT email; "reply to the second one"; asks "Which email?" instead of guessing; alerts no longer steal "it").
