@@ -1616,8 +1616,27 @@ function setupIpcHandlers() {
       const updMark = dbHandle.prepare('UPDATE marks SET q1=?,q2=?,midterm=?,final=?,assignment=?,lab=? WHERE id=?');
       const insMark = dbHandle.prepare('INSERT INTO marks (student_id,course_id,q1,q2,midterm,final,assignment,lab) VALUES (?,?,?,?,?,?,?,?)');
 
+      // HARDEN-2: a partial row (one field edited) used to overwrite the other marks with NULL/0.
+      // Merge each row with the stored one; reject rows without a student id or with non-numeric marks.
+      if (!Array.isArray(marks)) return { ok: false, error: 'marks must be a list' };
+      const getDiu = dbHandle.prepare('SELECT * FROM diu_marks WHERE student_id = ? AND course_id = ?');
+      const FIELDS = [['attendance', 'attendance'], ['ct1', 'ct1'], ['ct2', 'ct2'], ['ct3', 'ct3'],
+        ['presentation', 'presentation'], ['assignment', 'assignment'], ['midterm', 'midterm'], ['finalExam', 'final_exam']];
+      const merged = [];
+      for (const m of marks) {
+        if (!m || m.studentId == null) return { ok: false, error: 'Each marks row needs a studentId' };
+        const cur = getDiu.get(m.studentId, courseId) || {};
+        const row = { studentId: m.studentId };
+        for (const [k, col] of FIELDS) {
+          const given = m[k] !== undefined && m[k] !== null && m[k] !== '';
+          const v = given ? Number(m[k]) : (cur[col] ?? 0);
+          if (!Number.isFinite(v) || v < 0) return { ok: false, error: `Invalid value for ${k}` };
+          row[k] = v;
+        }
+        merged.push(row);
+      }
       const run = dbHandle.transaction(() => {
-        for (const m of marks) {
+        for (const m of merged) {
           upsertDiu.run(m.studentId, courseId, m.attendance, m.ct1, m.ct2, m.ct3, m.presentation, m.assignment, m.midterm, m.finalExam);
           // Scale back to ShadSync marks format
           const q1   = Math.min(10, Math.round((m.ct1 / 1.5) * 10) / 10);

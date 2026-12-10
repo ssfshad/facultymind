@@ -238,7 +238,7 @@ describe('IPC: bugs', () => {
 
   // Not reachable from today's UI (diu-portal.js always sends every field, blanks → 0),
   // so this is hardening, not a user-facing bug.
-  test('HARDEN-2: diu:saveMarks accepts an incomplete payload and zeroes the other marks', { todo: 'HARDEN-2 no IPC validation' }, async () => {
+  test('HARDEN-2: diu:saveMarks accepts an incomplete payload and zeroes the other marks', async () => {
     const s = (await h.invoke('diu:students', ice301Id)).students[0];
     await h.invoke('diu:saveMarks', { courseId: ice301Id, marks: [{ studentId: s.id, attendance: 7, ct1: 14, ct2: 13, ct3: 12, presentation: 8, assignment: 5, midterm: 22, finalExam: 30 }] });
     const r = await h.invoke('diu:saveMarks', { courseId: ice301Id, marks: [{ studentId: s.id, finalExam: 31 }] }); // only one field edited
