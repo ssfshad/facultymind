@@ -505,12 +505,15 @@ const _MATRIX_PATTERNS = Object.keys(DOMAIN_TOPIC_MATRIX)
  * Strips preamble phrases. Rejects table cells (PO mappings, weights).
  */
 function extractCourseOutcomes(text) {
+  text = typeof text === 'string' ? text : String(text ?? '');   // HARDEN-1: null/undefined → no COs, not a crash
   const cos = [];
 
   const PREAMBLE_RE = /^(be\s+able\s+to|students?\s+will\s+be\s+able\s+to|students?\s+will|at\s+the\s+end\s+of\s+the\s+course[^,]*,\s*students?\s+will\s+be\s+able\s+to|upon\s+completion[^,]*,\s*students?\s+will|after\s+completing[^,]*,\s*students?\s+will)\s*/i;
 
   function isValidCoText(t) {
-    if (!t || t.length < 25) return false;
+    // BUG-SY1: "Analyze DC circuits." is a valid CO at 20 characters. A CO needs a verb and an
+    // object, so require at least two words and 12 characters; the checks below reject table cells.
+    if (!t || t.trim().length < 12 || !/\s/.test(t.trim())) return false;
     // Reject lines that are clearly not CO statements
     if (/^(quiz|midterm|final|assignment|q\/a|presentation|brainstorm|demonstration|lecture|discussion|group\s+work|problem.solving|tutorial|seminar|workshop|po\s*\d|c\.?o\.?\s*\d\s*$)/i.test(t.trim())) return false;
     if (/^\d+\s*$/.test(t.trim())) return false; // pure number (PO weight)
