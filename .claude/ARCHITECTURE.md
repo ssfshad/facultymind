@@ -5,7 +5,8 @@
 Electron.js desktop application.
 Main process (Node.js) + Renderer process (UI).
 They communicate exclusively via Electron IPC (ipcMain / ipcRenderer).
-No localhost HTTP server. No open ports. Pure desktop architecture.
+No server of its own. Localhost traffic that does exist: Ollama (`localhost:11434`) and DASH's local
+speech engines, and the Gmail sign-in binds local port 3000 only while the OAuth flow is running.
 
 ## The Golden Rule of Data Flow
 User Input
@@ -41,10 +42,11 @@ const response = await aiRouter.send(promptTemplate, contextObject, options);
 ```
 
 ## Database Architecture
-Engine: SQLite with SQLCipher
+Engine: SQLite via better-sqlite3 (WAL mode). SQLCipher is BLOCKED on Windows (BUG-002).
 Location: Electron app.getPath('userData') + '/facultymind.db'
-Key derivation: User PIN → PBKDF2 → SQLCipher encryption key
-The database file is encrypted at rest. Plain SQLite open will fail.
+Encryption in force: field-level AES-256-GCM on student identifiers, vault items and email memory,
+with HKDF subkeys of a per-install master key kept in Windows Credential Manager (S1/S3).
+The file itself opens in any SQLite viewer; those columns show ciphertext, marks are plaintext.
 
 ### Core Tables:
 ```sql
@@ -74,8 +76,12 @@ Location: /src/modules/shadsync/
 ### Files:
 - shadsync-engine.js    — core calculation engine
 - shadsync-queries.js   — all database queries for OBE data
-- shadsync-reports.js   — BAETE report generation
 - shadsync-router.js    — handles NL queries routed from model-router
+- marks-importer.js     — .xls/.xlsx CIA marks sheet → assessment_columns / assessment_marks
+- paper-join.js         — joins the sheet to the analysed paper (max marks, Bloom's level, CLO suggestion)
+- explain.js, explain-check.js — weak-CLO facts, local-model explanation, number fact-check
+  (there is no shadsync-reports.js: the BAETE PDF is built in renderer/js/shadsync.js and
+  rendered by the `shadsync:export-pdf` IPC handler in main.js)
 
 ### Calculation Chain:
 Student Marks → CLO Attainment (per student, per CLO)

@@ -11,10 +11,14 @@ Judges value "AI-native, secure, responsible, enterprise-ready", plus validation
 - **Hero flow:** question paper + marks sheet → Bloom's level per question →
   question→CLO map → CLO/CO/PO attainment → gaps → AI explains WHY each CLO is
   weak and WHAT to change → BAETE-ready PDF.
-  Target: **< 60 s end-to-end, fully offline, gemma4:e2b via Ollama (default since 2026-11-11; ~4.6 GB RAM loaded, so an 8 GB laptop is tight — qwen2.5:3b-instruct, ~2.1 GB, is the lighter fallback).**
-- **Local-first AI.** Cloud providers stay optional via config and never receive student identifiers.
-- **Secondary (Labs):** Email, Vault, WhisperFlow, Cortex, DIU Portal. Behind a "Labs"
-  feature flag, hidden in the competition build. No new features there.
+  Target: **< 60 s end-to-end, fully offline, qwen2.5:3b-instruct via Ollama (the 8 GB default since 2026-11-25, confirmed by the laptop runs of 2026-11-28 and 2026-12-06; gemma4:e2b, ~4.6 GB loaded, stays selectable in Settings for 16 GB machines).**
+- **Local-first for student data.** Student-data tasks and the weak-CLO explanation run on the
+  local model only (or are refused). The active provider for everything else is "Claude (my login)"
+  (Shad, 2026-11-25 and 2026-12-07); cloud providers never receive student identifiers.
+- **Email, Vault, Quick Portal and DIU Teachers Portal are core and always shown** (Shad, 2026-12-07).
+  The Settings "Labs" switch gates only Cortex and the background assistant. DASH (voice, dictation,
+  Hands) is FacultyMind's built-in assistant, never presented as a separate product.
+  No new features outside the hero flow and the current DASH set before Dec 26.
 - `emailbridge-main/` — do not touch this sprint.
 - DevTools: disabled in packaged builds, enabled in dev.
 
@@ -100,8 +104,10 @@ is powered by ShadSync. This name appears in the UI and all reports.
 ## Tech Stack (updated 2026-10-29 — local-first)
 Framework:          Electron.js
 Database:           SQLite (better-sqlite3); SQLCipher still blocked (BUG-002)
-AI Default:         LOCAL — Ollama, gemma4:e2b (Shad, 2026-11-11; see eval/MODEL-COMPARISON.md).
-                    qwen2.5:3b-instruct stays installed as the light fallback for 8 GB machines.
+AI Default:         Provider "Claude (my login)" via the signed-in claude CLI (Shad, 2026-11-25);
+                    local Ollama qwen2.5:3b-instruct for student-data tasks and the explanation
+                    (8 GB default, Shad 2026-11-25 / 2026-12-06). gemma4:e2b selectable for
+                    16 GB machines (eval/MODEL-COMPARISON.md).
 AI Providers:       Switchable via config, all optional, plugged in through
                     src/modules/ai/model-router.js only:
                       Claude API · OpenAI GPT-4o · Google Gemini · OpenRouter

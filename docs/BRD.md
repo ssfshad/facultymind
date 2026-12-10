@@ -113,7 +113,7 @@ Done by hand in spreadsheets this takes days per course, is error-prone, and is 
 - **Current status:** **Built & verified live** for storage encryption (real database migrated and verified, counts unchanged) and the redactor. **Open items:** WhisperFlow audio cannot be redacted; DASH's own Claude calls skip the PII guard (noted by Shad as a later item); SQLCipher whole-file encryption is still blocked (BUG-002), so encryption is per-field instead.
 
 ### BR-03 Works offline on an ordinary 8 GB Windows laptop
-- **Description:** The core flow runs without internet using a local model via Ollama. Default model gemma4:e2b (about 4.6 GB RAM loaded); qwen2.5:3b-instruct (about 2.1 GB) is the light fallback.
+- **Description:** The core flow runs without internet using a local model via Ollama. Default model qwen2.5:3b-instruct (about 2.1 GB RAM loaded), chosen for 8 GB laptops; gemma4:e2b (about 4.6 GB) is selectable in Settings for 16 GB machines.
 - **Rationale:** Faculty laptops are modest and connectivity is unreliable.
 - **Priority:** Must
 - **Success measure:** Full flow < 60 s with no swapping on an 8 GB laptop with Chrome and Word open.
