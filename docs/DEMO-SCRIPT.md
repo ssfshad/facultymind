@@ -3,6 +3,11 @@
 International AI Builders Congress, DIU, Dec 26 2026. Target: **5 minutes on stage + 3 minutes Q&A.**
 Pitch line: *"Accreditation work that takes days, done in minutes. Student data never leaves the laptop."*
 
+Scope of that claim (keep it exact on stage and in Q&A): student records (names, IDs, marks) are processed by
+FacultyMind's own AI path only, which is local-only or redacted before any cloud call. DASH's optional cloud
+features (Claude (my login), screen help, the chat-screen mic via Whisper) are off when Wi-Fi is off, and are
+described as optional. See FRD section 3.3 and 10.2.
+
 Everything below runs **offline** on the competition laptop (Wi-Fi off), local model qwen2.5:3b-instruct via Ollama.
 Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine time** for the whole flow.
 
@@ -34,7 +39,7 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
   exact (was 57.2% before 28 Nov). Measured on the questions the 28 Nov fixes were tuned on, so expect lower on
   new papers; quote it only with that caveat. Synthetic test set: 85.4% rules. **Not at the 90% target — do not claim 90%.**
 - Teacher pilot: **none yet.** Replace with real figures (teachers, time saved per task) once the trial runs.
-- 401 automated tests; marks import 100% cell-exact on 858 cells; attainment maths 100% (63 checks).
+- 974 automated tests (`npm test`) plus 234 DASH tests (`src/dash2/test`) at commit 6b59566 (re-count before the event); marks import 100% cell-exact on 858 cells; attainment maths 100% (63 checks).
 
 ## Likely questions
 
@@ -45,6 +50,9 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
   scored on 257 real DIU questions (their extracted text); the upload pipeline itself was tested on the demo paper
   and synthetic papers, and photo OCR on real phone photos is weaker (best 64% end to end).
 - *Business model?* — Per-department licence; accreditation season is the buying moment.
+- *Does anything go to the cloud?* — Not student records: those tasks run on the local model or are refused, and
+  every cloud call passes a redactor that fails closed. The teacher can optionally use Claude for ordinary
+  drafting and for DASH's screen help; those are off in this demo and never carry student identifiers.
 
 ## Fallbacks during the demo
 

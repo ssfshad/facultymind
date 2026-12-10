@@ -20,7 +20,10 @@ Reason: Student marks, personal schedules, and credentials are institutional dat
 Encryption at rest is non-negotiable for any academic platform.
 The professor's PIN on first launch derives the SQLCipher key via PBKDF2.
 Package: Use 'better-sqlite3-sqlcipher' npm package.
-Status: FINAL.
+Status: BLOCKED on Windows (BUG-002). In force instead: plain SQLite via better-sqlite3 with
+field-level AES-256-GCM for student identifiers, vault items and email memory (per-install
+master key in Windows Credential Manager, HKDF subkeys, passphrase recovery file; S1/S3,
+2026-10-29). Marks and schedule rows are not encrypted. Revisit SQLCipher after Dec 26.
 
 ---
 
@@ -53,7 +56,8 @@ Reason: Real-time streaming introduces 300-500ms latency artifacts, requires
 a persistent WebSocket connection, and is far more likely to fail during a
 live competition demo. Press-to-record gives 95%+ accuracy with zero demo risk.
 Post-competition: Real-time streaming can be explored in v1.5.
-Status: FINAL for MVP.
+Status: FINAL for MVP. Note (2026-12): DASH's push-to-talk and dictation use local speech
+engines (Parakeet); only the chat-screen mic still sends audio to cloud Whisper and needs a key.
 
 ---
 
@@ -101,7 +105,8 @@ should never need to leave the FacultyMind window during a working session.
 BrowserView renders the portal as an embedded panel inside the app.
 Fallback: If BrowserView fails for a specific portal (session/JS issues),
 fall back to deep-link URL opened in the system browser.
-Status: FINAL for MVP.
+Status: FINAL for MVP. Implementation note: the code uses `<webview>` elements (webviewTag on,
+with will-attach-webview and navigation guards, S7), not BrowserView. Same intent, different API.
 
 ---
 

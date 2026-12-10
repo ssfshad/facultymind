@@ -8,8 +8,10 @@
 ## SPRINT SECURITY AUDIT — Run Before Marking Sprint Complete
 
 ### 1. Database Security
-[ ] SQLite database file opens ONLY with correct SQLCipher key
-    Test: try to open .db file with DB Browser for SQLite → should show encrypted blob
+[ ] BLOCKED (BUG-002): SQLCipher whole-file encryption does not build on Windows. In its place,
+    student identifiers (name, student ID, enrollment no.), vault items and email memory are
+    AES-256-GCM encrypted per field, with HKDF subkeys of a per-install key in Credential Manager.
+    Test: open the .db in DB Browser for SQLite → those columns show ciphertext. Marks are plaintext.
 [ ] Incorrect PIN at launch prevents database from opening
 [ ] Session timeout fires correctly after 15 minutes of inactivity
 [ ] Database file is in app.getPath('userData') — NOT in the app installation folder
@@ -36,17 +38,17 @@
 [ ] PIN lock screen appears on every app launch (no bypass possible)
 [ ] Session timeout: app locks after 15 minutes of inactivity
 [ ] Wrong PIN: 30-second lockout after 3 failed attempts
-[ ] PIN hash stored using bcrypt (never plain text, never reversible)
+[ ] PIN hash stored using PBKDF2-SHA256, 310,000 iterations, random salt (auth.js; never plain text)
 [ ] PIN change flow requires current PIN verification before allowing change
 
 ### 5. Email OAuth Security
 [ ] Gmail OAuth token stored in keytar — NOT in SQLite or any file
-[ ] OAuth scope is minimum required: read-only (gmail.readonly) for MVP
-    Do NOT request gmail.send or full gmail access
+[ ] OAuth scopes are gmail.readonly + gmail.send (send is needed for the approved-reply flow; an
+    email is sent only after the teacher confirms a pending draft). No gmail.modify or full access
 [ ] OAuth token refresh handled silently without re-prompting user
 [ ] Token revocation: professor can disconnect Gmail from settings at any time
-[ ] No email body content stored permanently in SQLite
-    (Only: sender, subject, category, priority, timestamp — no full body)
+[ ] Email bodies are stored only by the optional email memory (migration 009), AES-256-GCM
+    encrypted, and only after the teacher turns it on in Settings (OFF by default)
 
 ### 6. Network Security
 [ ] All external API calls use HTTPS — verify no HTTP calls exist
