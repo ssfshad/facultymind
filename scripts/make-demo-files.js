@@ -60,8 +60,7 @@ function writePaper(file) {
       doc.fontSize(11).font('Helvetica').text(`${i + 1}. ${q.text}   [${q.marks}]`, { indent: 0, lineGap: 2 });
       doc.moveDown(0.9);
     });
-    doc.moveDown(1);
-    doc.fontSize(9).font('Helvetica-Oblique').text('--- End of paper ---', { align: 'center' });
+    // (no "End of paper" footer: the question splitter would glue it onto Q5's text)
     doc.end();
     out.on('finish', resolve);
     out.on('error', reject);
