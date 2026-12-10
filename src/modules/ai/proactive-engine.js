@@ -222,8 +222,12 @@ async function triggerPeriodic(db, aiRouter, keystore) {
 
   const result = await callAI(db, aiRouter, keystore, instruction);
 
-  // If AI decided to stay silent
-  if (!result || result.text === 'SILENT' || result.text.trim() === '') return null;
+  // If the AI decided to stay silent, that still counts as this interval's check-in (BUG-C1):
+  // without markFired here the model was re-asked on every 5-minute tick.
+  if (!result || result.text === 'SILENT' || result.text.trim() === '') {
+    if (result) markFired('periodic');
+    return null;
+  }
 
   markFired('periodic');
   return result;

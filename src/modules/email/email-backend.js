@@ -67,6 +67,17 @@ async function authenticate(keychain) {
     });
 
     let settled = false;
+    let timer = null;
+    // BUG-B12: an abandoned sign-in (browser tab closed) left this server bound to port 3000 for the
+    // life of the process, so the next "Connect Gmail" failed with EADDRINUSE until restart. Now a new
+    // sign-in cancels the previous one, and a sign-in nobody completes times out.
+    const finish = () => {
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (_pendingAuth && _pendingAuth.server === server) _pendingAuth = null;
+      try { if (server.closeAllConnections) server.closeAllConnections(); } catch (_) { /* ignore */ }
+      try { server.close(); } catch (_) { /* ignore */ }
+    };
 
     const server = http.createServer(async (req, res) => {
       if (settled) { res.end(); return; }
@@ -80,8 +91,7 @@ async function authenticate(keychain) {
         if (error) {
           res.writeHead(200, { 'Content-Type': 'text/html' });
           res.end('<h2 style="font-family:sans-serif;color:#e74c3c">Access denied. You can close this tab.</h2>');
-          settled = true;
-          server.close();
+          finish();
           reject(new Error(`OAuth error: ${error}`));
           return;
         }
@@ -96,8 +106,7 @@ async function authenticate(keychain) {
             <p style="color:#aaa">You can close this tab and return to FacultyMind.</p>
           </div></body></html>`);
 
-        settled = true;
-        server.close();
+        finish();
 
         const { tokens } = await oauth2Client.getToken(code);
         if (tokens.refresh_token) await keychain.setKey('gmail_refresh', tokens.refresh_token);
@@ -106,13 +115,13 @@ async function authenticate(keychain) {
 
       } catch (err) {
         res.end('<h2>Error. Close this tab.</h2>');
-        settled = true;
-        server.close();
+        finish();
         reject(err);
       }
     });
 
     server.on('error', (err) => {
+      finish();
       if (err.code === 'EADDRINUSE') {
         reject(new Error('Port 3000 is in use. Close any other apps using it and try again.'));
       } else {
@@ -120,11 +129,38 @@ async function authenticate(keychain) {
       }
     });
 
-    server.listen(3000, () => {
-      shell.openExternal(authUrl);
-    });
+    let started = false;
+    const start = () => {
+      if (started || settled) return;
+      started = true;
+      _pendingAuth = { server, cancel: (err) => { if (settled) return; finish(); reject(err); } };
+      timer = setTimeout(() => {
+        if (settled) return;
+        finish();
+        reject(new Error('Gmail sign-in timed out. Click "Connect Gmail" to try again.'));
+      }, AUTH_TIMEOUT_MS);
+      if (timer.unref) timer.unref();
+      server.listen(3000, () => {
+        shell.openExternal(authUrl);
+      });
+    };
+
+    const prev = _pendingAuth;
+    if (prev && prev.server) {
+      // A previous sign-in is still waiting on port 3000: cancel it and start once its socket is closed.
+      const prevServer = prev.server;
+      prevServer.once('close', start);
+      prev.cancel(new Error('Gmail sign-in restarted.'));
+      setTimeout(start, 250);   // in case 'close' had already fired
+    } else {
+      start();
+    }
   });
 }
+
+// BUG-B12: the one sign-in that may be waiting on port 3000 ({ server, cancel(err) }), and how long it waits.
+let _pendingAuth = null;
+const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
  * Helper to get an authenticated OAuth2 driver.
