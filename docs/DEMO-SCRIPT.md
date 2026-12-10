@@ -5,8 +5,8 @@ Pitch line: *"Accreditation work that takes days, done in minutes. Student data 
 
 Scope of that claim (keep it exact on stage and in Q&A): student records (names, IDs, marks) are processed by
 FacultyMind's own AI path only, which is local-only or redacted before any cloud call. DASH's optional cloud
-features (Claude (my login), screen help, the chat-screen mic via Whisper) are off when Wi-Fi is off, and are
-described as optional. See FRD section 3.3 and 10.2.
+features (Claude (my login), screen help, the chat-screen mic via Whisper) do NOT pass the redactor yet
+(FRD 3.3, 10.2): never say "every cloud call is redacted". In the demo Wi-Fi is off, so none of them run.
 
 Everything below runs **offline** on the competition laptop (Wi-Fi off), local model qwen2.5:3b-instruct via Ollama.
 Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine time** for the whole flow.
@@ -51,8 +51,9 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
   and synthetic papers, and photo OCR on real phone photos is weaker (best 64% end to end).
 - *Business model?* — Per-department licence; accreditation season is the buying moment.
 - *Does anything go to the cloud?* — Not student records: those tasks run on the local model or are refused, and
-  every cloud call passes a redactor that fails closed. The teacher can optionally use Claude for ordinary
-  drafting and for DASH's screen help; those are off in this demo and never carry student identifiers.
+  FacultyMind's own cloud calls pass a redactor that fails closed. The teacher can optionally turn on Claude
+  for ordinary drafting and for the DASH assistant's screen help; those are off in this demo. Redacting the
+  assistant's cloud calls too is the next privacy item on our roadmap.
 
 ## Fallbacks during the demo
 
