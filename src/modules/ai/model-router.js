@@ -21,6 +21,27 @@ let _openrouterModel = 'openai/gpt-4o-mini'; // default OpenRouter sub-model
 let _ollamaModel = 'qwen2.5:3b-instruct';    // default local model (Shad, 2026-11-25) — the competition laptop is 8 GB: qwen leaves 3.1 GB free after a run vs 0.9 GB for gemma4:e2b, same speed (laptop-check). gemma4:e2b stays the choice on 16 GB dev machines (Settings → Local Model).
 let _ollamaAvailable = null;                  // null=unchecked, true/false after check
 
+// B10: the model ID each cloud provider is called with. Defaults are current as of 2026-12-11
+// (claude-sonnet-4-20250514 and gemini-1.5-pro were retired; gpt-4o is announced to retire
+// 2027-01-14). Overridable without a release through settings keys cloud_model_<provider>.
+const CLOUD_MODEL_DEFAULTS = Object.freeze({
+  claude: 'claude-opus-5-5',
+  gpt4o:  'gpt-4o',
+  gemini: 'gemini-2.5-pro',
+});
+const _cloudModels = { ...CLOUD_MODEL_DEFAULTS };
+
+function setCloudModel(provider, modelId) {
+  if (!(provider in CLOUD_MODEL_DEFAULTS)) throw new Error(`Unknown cloud provider: ${provider}`);
+  const id = String(modelId || '').trim();
+  _cloudModels[provider] = id || CLOUD_MODEL_DEFAULTS[provider];
+  console.log(`[ai-router] ${provider} model: ${_cloudModels[provider]}`);
+}
+
+function getCloudModel(provider) {
+  return _cloudModels[provider] || CLOUD_MODEL_DEFAULTS[provider];
+}
+
 // ─── Model Selection ──────────────────────────────────────────────────────────
 
 function setActiveModel(model) {
@@ -307,7 +328,7 @@ async function sendClaude(userMessage, context, options) {
   const messages = buildClaudeMessages(options.history, userMessage, options.imageBase64);
 
   const msg = await client.messages.create({
-    model: 'claude-sonnet-4-20250514',
+    model: getCloudModel('claude'),
     max_tokens: options.maxTokens || 2048,
     system: systemPrompt,
     messages,
@@ -356,7 +377,7 @@ async function sendGPT4o(userMessage, context, options) {
   const messages = buildOpenAIMessages(systemPrompt, options.history, userMessage, options.imageBase64);
 
   const resp = await client.chat.completions.create({
-    model: 'gpt-4o',
+    model: getCloudModel('gpt4o'),
     max_tokens: options.maxTokens || 2048,
     messages,
   });
@@ -372,7 +393,7 @@ async function sendGPT4o(userMessage, context, options) {
 async function sendGemini(userMessage, context, options) {
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const genAI = new GoogleGenerativeAI(options.apiKey);
-  const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+  const model = genAI.getGenerativeModel({ model: getCloudModel('gemini') });
 
   const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
 
@@ -921,4 +942,5 @@ ${snippet}
 }
 
 module.exports = {
-  keepsAutoRouting, send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument };
+  keepsAutoRouting, send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument,
+  setCloudModel, getCloudModel, CLOUD_MODEL_DEFAULTS };

@@ -56,6 +56,12 @@ function loadModules() {
       const orRow = dbHandle.prepare(`SELECT value FROM settings WHERE key = 'openrouter_model'`).get();
       if (orRow) aiRouter.setOpenRouterModel(orRow.value);
 
+      // B10: per-provider cloud model IDs can be overridden in settings (cloud_model_claude / _gpt4o / _gemini)
+      for (const provider of Object.keys(aiRouter.CLOUD_MODEL_DEFAULTS || {})) {
+        const row = dbHandle.prepare(`SELECT value FROM settings WHERE key = ?`).get(`cloud_model_${provider}`);
+        if (row && row.value) aiRouter.setCloudModel(provider, row.value);
+      }
+
       // Restore saved Ollama model preference
       const ollamaRow = dbHandle.prepare(`SELECT value FROM settings WHERE key = 'ollama_model'`).get();
       const defaultModel = 'qwen2.5:3b-instruct';
