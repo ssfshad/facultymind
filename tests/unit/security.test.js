@@ -182,7 +182,7 @@ describe('auth: PIN', () => {
     assert.throws(() => a.verifyPin(db, '4321'), /Too many/, 'lockout should survive restart');
   });
 
-  test('BUG-A2: numeric PIN bypasses the length check and crashes', { todo: 'BUG-A2 no type validation' }, () => {
+  test('BUG-A2: numeric PIN bypasses the length check and crashes', () => {
     const a = freshAuth();
     const { db } = h.freshDb();
     // IPC payloads are untyped; a number has no .length so the guard passes,

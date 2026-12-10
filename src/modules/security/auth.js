@@ -38,8 +38,15 @@ function isFirstLaunch(db) {
 
 // ─── PIN Setup ────────────────────────────────────────────────────────────────
 
+/** IPC payloads are untyped: accept a string or a number, reject anything shorter than 4 digits. */
+function normalisePin(pin) {
+  if (typeof pin === 'number' && Number.isFinite(pin)) pin = String(pin);
+  if (typeof pin !== 'string' || pin.length < 4) throw new Error('PIN must be at least 4 digits');
+  return pin;
+}
+
 function setupPin(db, pin) {
-  if (!pin || pin.length < 4) throw new Error('PIN must be at least 4 digits');
+  pin = normalisePin(pin);
   const salt    = generateSalt();
   const pinHash = hashPin(pin, salt);
   // Use INSERT OR REPLACE so this works both for first-time setup AND PIN change
@@ -57,6 +64,8 @@ function verifyPin(db, pin) {
 
   const row = db.prepare('SELECT pin_hash FROM users LIMIT 1').get();
   if (!row) return false;
+  if (typeof pin === 'number' && Number.isFinite(pin)) pin = String(pin);
+  if (typeof pin !== 'string') return false; // never hand pbkdf2 a non-string; a bad type is a wrong PIN
   const [salt, storedHash] = row.pin_hash.split(':');
   const inputHash = hashPin(pin, salt);
   const valid = crypto.timingSafeEqual(Buffer.from(inputHash, 'hex'), Buffer.from(storedHash, 'hex'));
