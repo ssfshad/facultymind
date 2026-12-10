@@ -75,7 +75,7 @@ const PortalsModule = (() => {
   // Webview methods throw until the guest page is attached
   function safe(fn) { try { return fn(); } catch (_) { return undefined; } }
 
-  return { init };
+  return { init, show };   // show('diu' | 'blc') is also used by chat "open BLC" (BUG-MR2)
 })();
 
 document.querySelectorAll('.nav-item').forEach(item => {

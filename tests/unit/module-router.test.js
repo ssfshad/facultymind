@@ -84,14 +84,14 @@ describe('module-router: bugs', () => {
     assert.notEqual(row.name_enc, 'Karim Hossain');
   });
 
-  test('BUG-MR1: AI JSON wrapped in prose (typical for small local models) is rejected', { todo: 'BUG-MR1 brittle JSON.parse' }, async () => {
+  test('BUG-MR1: AI JSON wrapped in prose (typical for small local models) is rejected', async () => {
     const { db } = h.freshDb();
     const ai = h.fakeAiRouter({ reply: 'Sure! Here is the JSON:\n{"target":"course","summary":"add","fields":{"course_code":"CSE401","course_name":"Compilers"}}' });
     const r = await router.route({ intent: 'DATA_ADD', raw_query: 'add course CSE401 Compilers' }, deps(db, ai));
     assert.match(r.text, /added/, r.text);
   });
 
-  test('BUG-B9: "switch to local AI" via chat is refused', { todo: 'BUG-B9 model switch list' }, async () => {
+  test('BUG-B9: "switch to local AI" via chat is refused', async () => {
     const ai = h.fakeAiRouter();
     const r = await router.route({ intent: 'MODEL_SWITCH', entities: { model: 'ollama' } }, { aiRouter: ai });
     assert.equal(ai.getActiveModel(), 'ollama', r.text);
@@ -122,7 +122,7 @@ describe('module-router: bugs', () => {
     assert.match(r.text, /Reminder set/, r.text);
   });
 
-  test('BUG-MR2: "open BLC" still answers that the portal module is coming in Sprint 3', { todo: 'BUG-MR2 stale text' }, async () => {
+  test('BUG-MR2: "open BLC" still answers that the portal module is coming in Sprint 3', async () => {
     const r = await router.route({ intent: 'PORTAL_OPEN', entities: { portal: 'blc' } }, {});
     assert.ok(!/coming in Sprint 3/.test(r.text), r.text);
   });
