@@ -172,6 +172,31 @@ window.fmTime = (hhmm) => {
   });
 })();
 
+// SET-UI (2026-12-11): the Settings screen is five sections with a sticky nav on the left.
+(function initSettingsNav() {
+  const nav = document.getElementById('settings-nav');
+  const screen = document.getElementById('view-settings');
+  if (!nav || !screen) return;
+  const links = [...nav.querySelectorAll('a[data-target]')];
+  const mark = (cur) => links.forEach(l => l.classList.toggle('active', l === cur));
+  links.forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const t = document.getElementById(a.dataset.target);
+    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    mark(a);
+  }));
+  screen.addEventListener('scroll', () => {
+    const top = screen.getBoundingClientRect().top;
+    let cur = links[0];
+    for (const a of links) {
+      const t = document.getElementById(a.dataset.target);
+      if (t && t.getBoundingClientRect().top - top <= 140) cur = a;
+    }
+    if (screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 4) cur = links[links.length - 1];
+    mark(cur);
+  }, { passive: true });
+})();
+
 // ─── Activity — reset session timer on any interaction ───────────────────────
 
 document.addEventListener('mousemove', () => window.api.auth.resetSessionTimer());

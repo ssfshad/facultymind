@@ -942,231 +942,251 @@
 
       <!-- ── Settings ──────────────────────────────────────── -->
       <section id="view-settings" class="view hidden settings-screen">
-        <div class="page-header" style="padding-bottom:20px;">
-          <div><h2>Settings</h2></div>
+        <div class="page-header">
+          <div><h2>Settings</h2><p class="settings-sub">Everything here is stored on this laptop.</p></div>
         </div>
 
-        <div class="settings-group">
-          <h3>Time format</h3>
-          <label class="toggle-row">
-            <input type="radio" name="time-format" id="time-format-12" value="12" />
-            <span class="toggle-label">12-hour (1:10 PM), as on the DIU routine</span>
-          </label>
-          <label class="toggle-row">
-            <input type="radio" name="time-format" id="time-format-24" value="24" />
-            <span class="toggle-label">24-hour (13:10)</span>
-          </label>
-          <p class="settings-hint">Class times in the Schedule tab and in the routine import follow this.</p>
-        </div>
-
-        <div class="settings-group">
-          <h3>Background assistant</h3>
-          <label style="display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;">
-            <input type="checkbox" id="labs-toggle" />
-            Let DASH send check-ins and daily summaries in the background
-          </label>
-          <p class="settings-hint" id="labs-status">Off: no background assistant. Email, Vault and the portals work either way.</p>
-        </div>
-
-        <div class="settings-group" id="email-memory-group">
-          <h3>Email memory</h3>
-          <label style="display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;">
-            <input type="checkbox" id="email-memory-toggle" />
-            Remember my emails on this laptop
-          </label>
-          <p class="settings-hint">Received and sent mail is saved encrypted on this laptop so DASH can find past emails and learn who matters to you. Nothing is sent anywhere.</p>
-          <p class="settings-hint" id="email-memory-status"></p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-secondary" id="email-memory-export">Export to Markdown…</button>
-            <button class="btn-secondary" id="email-memory-delete">Delete email memory</button>
+        <!-- SET-UI (2026-12-11): five sections, a sticky section nav on the left; every control keeps its id -->
+        <div class="settings-layout">
+          <nav class="settings-nav" id="settings-nav" aria-label="Settings sections">
+            <a href="#set-general" data-target="set-general" class="active">General</a>
+            <a href="#set-ai" data-target="set-ai">AI &amp; keys</a>
+            <a href="#set-data" data-target="set-data">Data &amp; security</a>
+            <a href="#set-intel" data-target="set-intel">Memory &amp; rules</a>
+            <a href="#set-about" data-target="set-about">About</a>
+          </nav>
+          <div class="settings-body" id="settings-body">
+            <div class="settings-section" id="set-general">
+              <h2 class="settings-section-title">General</h2>
+              <p class="settings-section-sub">How FacultyMind looks and what runs in the background.</p>
+          <div class="settings-group">
+            <h3>Time format</h3>
+            <label class="toggle-row">
+              <input type="radio" name="time-format" id="time-format-12" value="12" />
+              <span class="toggle-label">12-hour (1:10 PM), as on the DIU routine</span>
+            </label>
+            <label class="toggle-row">
+              <input type="radio" name="time-format" id="time-format-24" value="24" />
+              <span class="toggle-label">24-hour (13:10)</span>
+            </label>
+            <p class="settings-hint">Class times in the Schedule tab and in the routine import follow this.</p>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <h3>AI Model</h3>
-          <div class="model-switcher model-pills">
-            <button class="model-btn model-pill active" data-model="claude-login" title="Uses your Claude Pro/Max login via the claude command-line tool. No API key.">Claude (my login)</button>
-            <button class="model-btn model-pill"        data-model="claude">Claude API</button>
-            <button class="model-btn model-pill"        data-model="gpt4o">GPT-4o</button>
-            <button class="model-btn model-pill"        data-model="gemini">Gemini</button>
-            <button class="model-btn model-pill"        data-model="openrouter">OpenRouter</button>
-            <button class="model-btn model-pill"        data-model="ollama">Local AI</button>
+          <div class="settings-group">
+            <h3>Background assistant</h3>
+            <label style="display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="labs-toggle" />
+              Let DASH send check-ins and daily summaries in the background
+            </label>
+            <p class="settings-hint" id="labs-status">Off: no background assistant. Email, Vault and the portals work either way.</p>
           </div>
-          <p class="settings-hint" id="model-switch-status"></p>
-
-          <!-- Ollama config — visible only when Local AI is active or available -->
-          <div id="ollama-config" class="openrouter-config hidden">
-            <div id="ollama-status" style="margin-bottom:10px; font-size:13px;"></div>
-            <label class="or-label">Local Model</label>
-            <div class="or-model-row">
-              <input type="text" id="ollama-model-input" class="or-select"
-                placeholder="e.g. qwen2.5:3b-instruct" autocomplete="off" style="flex:1"
-                title="Model name as shown in: ollama list" />
-              <button class="btn-ghost small" id="btn-ollama-model-save">Apply</button>
+          <div class="settings-group" id="email-memory-group">
+            <h3>Email memory</h3>
+            <label style="display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="email-memory-toggle" />
+              Remember my emails on this laptop
+            </label>
+            <p class="settings-hint">Received and sent mail is saved encrypted on this laptop so DASH can find past emails and learn who matters to you. Nothing is sent anywhere.</p>
+            <p class="settings-hint" id="email-memory-status"></p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-secondary" id="email-memory-export">Export to Markdown…</button>
+              <button class="btn-secondary" id="email-memory-delete">Delete email memory</button>
             </div>
-            <p class="settings-hint">
-              Default: <strong>qwen2.5:3b-instruct</strong> (~2.1 GB RAM, fits 8 GB machines) &nbsp;|&nbsp;
-              Stronger, for 16 GB machines: <strong>gemma4:e2b</strong> (~4.6 GB)<br/>
-              Install: <a href="https://ollama.com" style="color:var(--accent)">ollama.com</a>
-              → then run: <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull qwen2.5:3b-instruct</code>
-            </p>
           </div>
-
-          <!-- OpenRouter sub-model selector — visible only when OpenRouter is active -->
-          <div id="openrouter-config" class="openrouter-config hidden">
-            <label class="or-label">OpenRouter Model</label>
-            <div class="or-model-row">
-              <select id="or-model-select" class="or-select">
-                <option value="">— loading models… —</option>
-              </select>
             </div>
-            <p class="settings-hint" style="margin:4px 0">Or type any model ID from openrouter.ai/models:</p>
-            <div class="or-model-row">
-              <input type="text" id="or-model-custom" class="or-select" placeholder="e.g. qwen/qwen-plus or qwen/qwq-32b" autocomplete="off" style="flex:1" />
-              <button class="btn-ghost small" id="btn-or-model-save">Apply</button>
+
+            <div class="settings-section" id="set-ai">
+              <h2 class="settings-section-title">AI &amp; keys</h2>
+              <p class="settings-section-sub">Which model answers, and the keys and sign-ins it needs. Student data only ever goes to the local model.</p>
+          <div class="settings-group">
+            <h3>AI Model</h3>
+            <div class="model-switcher model-pills">
+              <button class="model-btn model-pill active" data-model="claude-login" title="Uses your Claude Pro/Max login via the claude command-line tool. No API key.">Claude (my login)</button>
+              <button class="model-btn model-pill"        data-model="claude">Claude API</button>
+              <button class="model-btn model-pill"        data-model="gpt4o">GPT-4o</button>
+              <button class="model-btn model-pill"        data-model="gemini">Gemini</button>
+              <button class="model-btn model-pill"        data-model="openrouter">OpenRouter</button>
+              <button class="model-btn model-pill"        data-model="ollama">Local AI</button>
             </div>
-            <p class="settings-hint">Get a free API key at <strong>openrouter.ai</strong> — free models cost $0.</p>
-          </div>
-        </div>
+            <p class="settings-hint" id="model-switch-status"></p>
 
-        <div class="settings-group">
-          <h3>API Keys</h3>
-          <div id="key-status-list"></div>
-          <button class="btn-ghost small" id="btn-update-keys">Update API Keys</button>
-        </div>
-
-        <div class="settings-group">
-          <h3>Google OAuth (Gmail)</h3>
-          <p class="settings-hint">Required for Email Intelligence. Get credentials from <strong>console.cloud.google.com</strong> → APIs &amp; Services → Credentials → Create OAuth 2.0 Client ID (Desktop app). Add <code>http://localhost:3000/oauth2callback</code> as an authorized redirect URI.</p>
-          <div class="form-row" style="margin-bottom:8px;">
-            <label style="font-size:12px;font-weight:600;color:var(--text-dim);text-transform:uppercase;">Client ID</label>
-            <input type="password" id="google-client-id" placeholder="162140…apps.googleusercontent.com" autocomplete="off"
-              style="width:100%;margin-top:4px;padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);font-size:13px;box-sizing:border-box;" />
-          </div>
-          <div class="form-row" style="margin-bottom:12px;">
-            <label style="font-size:12px;font-weight:600;color:var(--text-dim);text-transform:uppercase;">Client Secret</label>
-            <input type="password" id="google-client-secret" placeholder="GOCSPX-…" autocomplete="off"
-              style="width:100%;margin-top:4px;padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);font-size:13px;box-sizing:border-box;" />
-          </div>
-          <button class="btn-primary small" id="btn-save-google-creds">Save Google Credentials</button>
-          <p class="settings-hint" id="google-creds-status" style="margin-top:6px;"></p>
-        </div>
-
-        <div class="settings-group">
-          <h3>OpenRouter API Key</h3>
-          <p class="settings-hint">Paste your OpenRouter key to use free open-source models (Gemma, Qwen, LLaMA, Mistral, DeepSeek…). Get one free at <strong>openrouter.ai</strong>.</p>
-          <div class="rule-input-row">
-            <input type="password" id="or-key-input" placeholder="sk-or-v1-…" autocomplete="off" />
-            <button class="btn-primary small" id="btn-save-or-key">Save</button>
-          </div>
-          <p class="settings-hint" id="or-key-status"></p>
-        </div>
-
-        <div class="settings-group">
-          <h3>Database</h3>
-          <div class="settings-row">
-            <div>
-              <strong>Export Database</strong>
-              <p>Save a backup of all your data for transfer to another machine.</p>
+            <!-- Ollama config — visible only when Local AI is active or available -->
+            <div id="ollama-config" class="openrouter-config hidden">
+              <div id="ollama-status" style="margin-bottom:10px; font-size:13px;"></div>
+              <label class="or-label">Local Model</label>
+              <div class="or-model-row">
+                <input type="text" id="ollama-model-input" class="or-select"
+                  placeholder="e.g. qwen2.5:3b-instruct" autocomplete="off" style="flex:1"
+                  title="Model name as shown in: ollama list" />
+                <button class="btn-ghost small" id="btn-ollama-model-save">Apply</button>
+              </div>
+              <p class="settings-hint">
+                Default: <strong>qwen2.5:3b-instruct</strong> (~2.1 GB RAM, fits 8 GB machines) &nbsp;|&nbsp;
+                Stronger, for 16 GB machines: <strong>gemma4:e2b</strong> (~4.6 GB)<br/>
+                Install: <a href="https://ollama.com" style="color:var(--accent)">ollama.com</a>
+                → then run: <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull qwen2.5:3b-instruct</code>
+              </p>
             </div>
-            <button class="btn-ghost small" id="btn-db-export">Export</button>
-          </div>
-          <div class="settings-row">
-            <div>
-              <strong>Import Database</strong>
-              <p>Restore data from a backup file.</p>
-            </div>
-            <button class="btn-ghost small" id="btn-db-import">Import</button>
-          </div>
-        </div>
 
-        <div class="settings-group">
-          <h3>Student Data Key</h3>
-          <p class="settings-hint">Student names and IDs are encrypted with a key stored in Windows Credential Manager. Save a recovery file somewhere safe (USB drive, cloud folder) — without it, a reinstall or new Windows profile cannot read your student data.</p>
-          <p class="settings-hint" id="student-key-status"></p>
-          <div class="settings-row">
-            <div>
-              <strong>Save Recovery File</strong>
-              <p>Protected by a passphrase you choose. Keep the passphrase separate from the file.</p>
+            <!-- OpenRouter sub-model selector — visible only when OpenRouter is active -->
+            <div id="openrouter-config" class="openrouter-config hidden">
+              <label class="or-label">OpenRouter Model</label>
+              <div class="or-model-row">
+                <select id="or-model-select" class="or-select">
+                  <option value="">— loading models… —</option>
+                </select>
+              </div>
+              <p class="settings-hint" style="margin:4px 0">Or type any model ID from openrouter.ai/models:</p>
+              <div class="or-model-row">
+                <input type="text" id="or-model-custom" class="or-select" placeholder="e.g. qwen/qwen-plus or qwen/qwq-32b" autocomplete="off" style="flex:1" />
+                <button class="btn-ghost small" id="btn-or-model-save">Apply</button>
+              </div>
+              <p class="settings-hint">Get a free API key at <strong>openrouter.ai</strong> — free models cost $0.</p>
             </div>
-            <button class="btn-ghost small" id="btn-key-save-recovery">Save</button>
           </div>
-          <div class="settings-row">
-            <div>
-              <strong>Restore From Recovery File</strong>
-              <p>Use when this computer has lost the key.</p>
-            </div>
-            <button class="btn-ghost small" id="btn-key-restore">Restore</button>
+          <div class="settings-group">
+            <h3>API Keys</h3>
+            <div id="key-status-list"></div>
+            <button class="btn-ghost small" id="btn-update-keys">Update API Keys</button>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <h3>Portable Mode</h3>
-          <p>Enable this before moving FacultyMind to a USB drive or another PC without Windows Credential Manager.</p>
-          <label class="toggle-row">
-            <input type="checkbox" id="toggle-portable" />
-            <span class="toggle-label">Enable portable mode (API keys in encrypted file)</span>
-          </label>
-        </div>
-
-        <div class="settings-group">
-          <h3>Security</h3>
-          <div class="settings-row">
-            <div>
-              <strong>Change PIN</strong>
-              <p>Requires entering your current PIN before setting a new one.</p>
+          <div class="settings-group">
+            <h3>Google OAuth (Gmail)</h3>
+            <p class="settings-hint">Required for Email Intelligence. Get credentials from <strong>console.cloud.google.com</strong> → APIs &amp; Services → Credentials → Create OAuth 2.0 Client ID (Desktop app). Add <code>http://localhost:3000/oauth2callback</code> as an authorized redirect URI.</p>
+            <div class="form-row" style="margin-bottom:8px;">
+              <label style="font-size:12px;font-weight:600;color:var(--text-dim);text-transform:uppercase;">Client ID</label>
+              <input type="password" id="google-client-id" placeholder="162140…apps.googleusercontent.com" autocomplete="off"
+                style="width:100%;margin-top:4px;padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);font-size:13px;box-sizing:border-box;" />
             </div>
-            <button class="btn-ghost small" id="btn-change-pin" data-action="change-pin">Change PIN</button>
+            <div class="form-row" style="margin-bottom:12px;">
+              <label style="font-size:12px;font-weight:600;color:var(--text-dim);text-transform:uppercase;">Client Secret</label>
+              <input type="password" id="google-client-secret" placeholder="GOCSPX-…" autocomplete="off"
+                style="width:100%;margin-top:4px;padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);font-size:13px;box-sizing:border-box;" />
+            </div>
+            <button class="btn-primary small" id="btn-save-google-creds">Save Google Credentials</button>
+            <p class="settings-hint" id="google-creds-status" style="margin-top:6px;"></p>
           </div>
-        </div>
-
-        <!-- ── Memory & Intelligence ──────────────────────────────── -->
-        <div class="settings-group">
-          <h3>Memory &amp; Intelligence</h3>
-          <p class="settings-hint">FacultyMind learns from your daily activity and follows the rules you set. The AI uses these to act proactively — like J.A.R.V.I.S.</p>
-
-          <div class="settings-row">
-            <div>
-              <strong>Proactive AI</strong>
-              <p>AI surfaces suggestions without being asked — based on schedule, emails, and activity.</p>
+          <div class="settings-group">
+            <h3>OpenRouter API Key</h3>
+            <p class="settings-hint">Paste your OpenRouter key to use free open-source models (Gemma, Qwen, LLaMA, Mistral, DeepSeek…). Get one free at <strong>openrouter.ai</strong>.</p>
+            <div class="rule-input-row">
+              <input type="password" id="or-key-input" placeholder="sk-or-v1-…" autocomplete="off" />
+              <button class="btn-primary small" id="btn-save-or-key">Save</button>
             </div>
-            <label class="toggle-switch">
-              <input type="checkbox" id="toggle-proactive" checked />
-              <span class="toggle-knob"></span>
+            <p class="settings-hint" id="or-key-status"></p>
+          </div>
+            </div>
+
+            <div class="settings-section" id="set-data">
+              <h2 class="settings-section-title">Data &amp; security</h2>
+              <p class="settings-section-sub">Backups, the student-data key, portable mode and your PIN.</p>
+          <div class="settings-group">
+            <h3>Database</h3>
+            <div class="settings-row">
+              <div>
+                <strong>Export Database</strong>
+                <p>Save a backup of all your data for transfer to another machine.</p>
+              </div>
+              <button class="btn-ghost small" id="btn-db-export">Export</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <strong>Import Database</strong>
+                <p>Restore data from a backup file.</p>
+              </div>
+              <button class="btn-ghost small" id="btn-db-import">Import</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            <h3>Student Data Key</h3>
+            <p class="settings-hint">Student names and IDs are encrypted with a key stored in Windows Credential Manager. Save a recovery file somewhere safe (USB drive, cloud folder) — without it, a reinstall or new Windows profile cannot read your student data.</p>
+            <p class="settings-hint" id="student-key-status"></p>
+            <div class="settings-row">
+              <div>
+                <strong>Save Recovery File</strong>
+                <p>Protected by a passphrase you choose. Keep the passphrase separate from the file.</p>
+              </div>
+              <button class="btn-ghost small" id="btn-key-save-recovery">Save</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <strong>Restore From Recovery File</strong>
+                <p>Use when this computer has lost the key.</p>
+              </div>
+              <button class="btn-ghost small" id="btn-key-restore">Restore</button>
+            </div>
+          </div>
+          <div class="settings-group">
+            <h3>Portable Mode</h3>
+            <p>Enable this before moving FacultyMind to a USB drive or another PC without Windows Credential Manager.</p>
+            <label class="toggle-row">
+              <input type="checkbox" id="toggle-portable" />
+              <span class="toggle-label">Enable portable mode (API keys in encrypted file)</span>
             </label>
           </div>
-        </div>
-
-        <div class="settings-group">
-          <h3>Rules</h3>
-          <p class="settings-hint">Tell the AI what to do or not do. It will follow these in every proactive suggestion and response.</p>
-
-          <!-- Add rule input -->
-          <div class="rule-input-row">
-            <input type="text" id="rule-input" placeholder='e.g. "Never interrupt me during class hours"' autocomplete="off" />
-            <button class="btn-primary small" id="btn-add-rule">Add Rule</button>
+          <div class="settings-group">
+            <h3>Security</h3>
+            <div class="settings-row">
+              <div>
+                <strong>Change PIN</strong>
+                <p>Requires entering your current PIN before setting a new one.</p>
+              </div>
+              <button class="btn-ghost small" id="btn-change-pin" data-action="change-pin">Change PIN</button>
+            </div>
           </div>
+            </div>
 
-          <!-- Active rules list -->
-          <div id="rules-list" class="rules-list">
-            <p class="text-dim" id="rules-empty">No rules set yet. Add one above.</p>
+            <div class="settings-section" id="set-intel">
+              <h2 class="settings-section-title">Memory &amp; rules</h2>
+              <p class="settings-section-sub">What DASH learns from your day and the rules it follows.</p>
+          <div class="settings-group">
+            <h3>Memory &amp; Intelligence</h3>
+            <p class="settings-hint">FacultyMind learns from your daily activity and follows the rules you set. The AI uses these to act proactively — like J.A.R.V.I.S.</p>
+
+            <div class="settings-row">
+              <div>
+                <strong>Proactive AI</strong>
+                <p>AI surfaces suggestions without being asked — based on schedule, emails, and activity.</p>
+              </div>
+              <label class="toggle-switch">
+                <input type="checkbox" id="toggle-proactive" checked />
+                <span class="toggle-knob"></span>
+              </label>
+            </div>
           </div>
-        </div>
+          <div class="settings-group">
+            <h3>Rules</h3>
+            <p class="settings-hint">Tell the AI what to do or not do. It will follow these in every proactive suggestion and response.</p>
 
-        <div class="settings-group">
-          <h3>AI Thought Journal</h3>
-          <p class="settings-hint">Observations the AI has written about your patterns. Read-only — the AI updates this daily.</p>
-          <div id="thoughts-list" class="thoughts-list">
-            <p class="text-dim">No observations yet. The AI learns after your first full day of use.</p>
+            <!-- Add rule input -->
+            <div class="rule-input-row">
+              <input type="text" id="rule-input" placeholder='e.g. "Never interrupt me during class hours"' autocomplete="off" />
+              <button class="btn-primary small" id="btn-add-rule">Add Rule</button>
+            </div>
+
+            <!-- Active rules list -->
+            <div id="rules-list" class="rules-list">
+              <p class="text-dim" id="rules-empty">No rules set yet. Add one above.</p>
+            </div>
           </div>
-          <button class="btn-ghost small" id="btn-refresh-thoughts" style="margin-top:8px">Refresh</button>
+          <div class="settings-group">
+            <h3>AI Thought Journal</h3>
+            <p class="settings-hint">Observations the AI has written about your patterns. Read-only — the AI updates this daily.</p>
+            <div id="thoughts-list" class="thoughts-list">
+              <p class="text-dim">No observations yet. The AI learns after your first full day of use.</p>
+            </div>
+            <button class="btn-ghost small" id="btn-refresh-thoughts" style="margin-top:8px">Refresh</button>
 
-        </div>
+          </div>
+            </div>
 
-        <div class="settings-group">
-          <h3>About</h3>
-          <p>FacultyMind v1.0.0 — OBE engine by ShadSync<br/>
-          Built by Shad, Daffodil International University</p>
+            <div class="settings-section" id="set-about">
+              <h2 class="settings-section-title">About</h2>
+          <div class="settings-group">
+            <h3>About</h3>
+            <p>FacultyMind v1.0.0 — OBE engine by ShadSync<br/>
+            Built by Shad, Daffodil International University</p>
+          </div>
+            </div>
+          </div>
         </div>
       </section>
 
