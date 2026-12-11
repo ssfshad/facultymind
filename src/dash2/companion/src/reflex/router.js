@@ -27,7 +27,7 @@ const INTENTS = {
   volume_up: 'Turn the volume up',
   volume_down: 'Turn the volume down',
   mute: 'Mute or unmute the sound',
-  play_pause: 'Play, pause, or resume media',
+  play_pause: 'Press the media play/pause key: only a bare "play", "pause", "resume", "pause the music". "Play the first video" or "play some jazz" is a task to do on the screen, not this.',
   screenshot: 'Take a screenshot of the screen',
   copy_link: 'Copy the link or URL of the current page, video or tab to the clipboard',
   brief: 'Ask what is on my plate, my day, my priorities, or my agenda',
@@ -391,6 +391,11 @@ function decide(clause, answers, { final, apps, keyed }) {
   // scored 0.40 live and must not get through).
   if (name === 'guide' || name === 'ask') { out.brain = addressed >= POLICY.brainAddressedMin; return out; }
   if (name === 'none') return out;
+  // "Play the first video", "play some jazz on Spotify": a thing to find and click, not the media key
+  // (live 2026-12-11: the key was pressed on a YouTube page and nothing happened). Hands takes it.
+  if (name === 'play_pause' && !require('./rules').MEDIA_KEY.test(clause)) {
+    return Object.assign(out, { intent: 'none', fire: false, brain: addressed >= POLICY.brainAddressedMin });
+  }
   return Object.assign(out, { fire: true, label: name.replace(/_/g, ' ') });
 }
 

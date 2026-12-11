@@ -48,13 +48,17 @@ const RULES = [
   ['volume_up', lead('(?:a (?:bit|little|tad) )?(?:(?:turn (?:the )?)?volume up|louder|(?:make|turn) it louder|(?:turn|crank|bump|nudge) (?:it|the (?:volume|music|sound|audio)) up|(?:turn|crank|bump|nudge) up(?: the (?:volume|music|sound|audio))?|(?:raise|increase) the (?:volume|sound))')],
   ['volume_down', lead('(?:a (?:bit|little|tad) )?(?:(?:turn (?:the )?)?volume down|quieter|softer|(?:make|turn) it (?:quieter|softer)|(?:turn|bring|nudge) (?:it|the (?:volume|music|sound|audio)) down|(?:turn|bring|nudge) down(?: the (?:volume|music|sound|audio))?|(?:lower|decrease) the (?:volume|sound|music))')],
   ['mute', lead('(?:un)?mute')],
-  ['play_pause', lead('play|pause|resume')],
+  // Whole-sentence only: "play", "pause it", "resume the music". "Play the first video" is a task for Hands
+  // (live 2026-12-11 it pressed the media key and nothing happened).
+  ['play_pause', { test: (t) => MEDIA_KEY.test(t) }],
   ['screenshot', lead('(?:take )?(?:a )?screenshot|screen shot')],
   ['brief', lead('what(?:\'s| is) on my plate|what(?:\'s| is) my day|my (?:day|agenda|priorities)|brief me|what do i have (?:today|on today|going on|on my plate)|what(?:\'s| is) (?:on )?(?:today|my schedule)')],
   ['open_site', lead('(?:open|go to|pull up|bring up|launch) (?:the )?(?:website|site)|(?:open|go to|pull up|bring up) [a-z0-9.-]+ ?(?:dot|\\.) ?(?:com|org|net|ai|io|dev|app|co|edu|gov)')],
   ['open_app', lead('(?:open(?: up)?|launch|start|switch to|bring up|pull up|go to)')],
 ];
 const QUESTION = /^\s*(?:what|who|when|why|which|where|how|is|are|can|could|do|does|did|should|would|will|explain|tell me|define|translate|convert|calculate)\b/i;
+// The media key, said as a whole sentence. Exported for the router (FastRoute may still say play_pause).
+const MEDIA_KEY = new RegExp('^' + POLITE + '(?:play|pause|unpause|resume)(?: (?:it|this|that|the (?:music|video|song|track|audio|playback|movie)|music|playback|again))?(?:[\\s,]+(?:please|now|for me|again))*[\\s.!?]*$', 'i');
 const FILLER = /^\s*(?:(?:alright|okay|ok|great|cool|nice|hmm+|uh+|um+|yeah|yes|no|right|so|well|hold on|one sec|wait|moving on|(?:lets|let's) (?:move on|go|continue|see))[\s.,!?]*)+$/i;
 
 function answer(choice, confidence, extra) { return Object.assign({ choice, confidence }, extra || {}); }
@@ -366,11 +370,15 @@ function greeting(text) {
 // With Hands on, which asks go straight to it instead of through the reflex
 // layer first: several steps, or a task that names where it happens (unless
 // it is only "open <app>", which the reflex layer does faster).
+// "play the first video", "play any video", "watch the lecture": a thing to find on the screen and click.
+// Short enough that the reflex layer would drop it as unsure (live 2026-12-11), so Hands takes it whole.
+const PLAY_THING = new RegExp('^\\s*' + TASK_LEAD + '(?:play|watch|start playing|put on)\\s+\\S', 'i');
 function handsTakes(text, { hands = false, apps = [] } = {}) {
   if (!hands) return false;
   const t = String(text || '').trim();
   if (!t || !isTask(t)) return false;
   if (multistep(t) || MESSAGE_ASK.test(t)) return true;
+  if (PLAY_THING.test(t) && !MEDIA_KEY.test(t)) return true;
   return namesTarget(t, apps) && !bareLaunch(t, apps);
 }
 
@@ -465,4 +473,4 @@ function createRulesClient({ apps = () => [], sites = [], now = () => Date.now()
   };
 }
 
-module.exports = { fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };
+module.exports = { MEDIA_KEY, fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };
