@@ -254,6 +254,11 @@
             <h2>Smart Schedule Manager</h2>
           </div>
           <div class="header-actions">
+            <button class="btn-secondary" id="btn-import-routine" title="Upload the department class routine (PDF, Excel or CSV), pick your initial, get your week">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+              Import routine
+            </button>
+            <input type="file" id="routine-file-input" accept=".pdf,.xlsx,.xls,.xlsm,.csv" style="display:none" />
             <button class="btn-primary" id="btn-add-class">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
               Add Class
@@ -263,6 +268,37 @@
 
         <!-- Timetable grid -->
         <div id="timetable-grid"></div>
+
+        <!-- Import routine modal (ROUTINE-1): routine file -> "what is your initial?" -> your week -->
+        <div id="modal-routine" class="modal hidden">
+          <div class="modal-card rt-card">
+            <h3>Import class routine</h3>
+            <p class="rt-sub"><span id="rt-title"></span> <span id="rt-file-name" class="rt-file"></span></p>
+            <div id="rt-step-reading" class="rt-step"><p class="rt-status">Reading the routine…</p></div>
+            <div id="rt-step-error" class="rt-step hidden"><p class="rt-error" id="rt-error"></p></div>
+            <div id="rt-step-initial" class="rt-step hidden">
+              <p class="rt-found" id="rt-found"></p>
+              <div class="form-row">
+                <label for="rt-initial">What is your teacher initial?</label>
+                <input type="text" id="rt-initial" placeholder="for example DB" maxlength="6" autocomplete="off" spellcheck="false" />
+                <p class="rt-hint" id="rt-initial-hint"></p>
+              </div>
+              <p class="rt-label">Initials in this routine (click yours)</p>
+              <div class="rt-chips" id="rt-initials"></div>
+            </div>
+            <div id="rt-step-preview" class="rt-step hidden">
+              <p class="rt-found" id="rt-preview-title"></p>
+              <div class="rt-list" id="rt-list"></div>
+              <label class="rt-replace hidden" id="rt-replace-row"><input type="checkbox" id="rt-replace" /> <span id="rt-replace-label"></span></label>
+            </div>
+            <div class="modal-actions">
+              <button class="btn-ghost hidden" id="btn-routine-back" style="margin-right:auto">Back</button>
+              <button class="btn-ghost" id="btn-routine-cancel">Cancel</button>
+              <button class="btn-primary hidden" id="btn-routine-next">Show my week</button>
+              <button class="btn-primary hidden" id="btn-routine-apply">Add to my timetable</button>
+            </div>
+          </div>
+        </div>
 
         <!-- Add/Edit modal -->
         <div id="modal-schedule" class="modal hidden">

@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('api', {
     get:    ()      => ipcRenderer.invoke('schedule:get'),
     save:   (entry) => ipcRenderer.invoke('schedule:save', entry),
     delete: (id)    => ipcRenderer.invoke('schedule:delete', id),
+    parseRoutine: (buffer, fileName) => ipcRenderer.invoke('schedule:routine-parse', { buffer, fileName }),
+    applyRoutine: (entries, replace) => ipcRenderer.invoke('schedule:routine-apply', { entries, replace }),
   },
 
   // Lesson log

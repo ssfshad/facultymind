@@ -10,6 +10,7 @@ const ScheduleModule = (() => {
   const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   let _schedule = [];
   let _editId    = null;
+  let _wired     = false;
 
   // ── Init ────────────────────────────────────────────────────────────────────
 
@@ -17,8 +18,14 @@ const ScheduleModule = (() => {
     await loadSchedule();
     renderTimetable();
     renderLessonLog();
-    setupAddClass();
-    setupLessonLog();
+    // SCH-DUP: init runs on every click of the Schedule tab; the button listeners must be added once
+    // (each extra Save listener saved the class again).
+    if (!_wired) {
+      _wired = true;
+      setupAddClass();
+      setupLessonLog();
+      setupRoutineImport();
+    }
   }
 
   // ── Load ────────────────────────────────────────────────────────────────────
@@ -248,6 +255,139 @@ const ScheduleModule = (() => {
     document.getElementById('modal-lesson').addEventListener('click', (e) => {
       if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
     });
+  }
+
+  // ── Import the department routine (ROUTINE-1, Shad 2026-12-11) ─────────────
+  // Upload the semester routine (PDF / Excel / CSV), answer "what is your initial?", get the week.
+
+  let _routine = null;   // last parsed routine from main: { title, total, initials, byInitial, source }
+  const RT_DAY_ORDER = [6, 0, 1, 2, 3, 4, 5];   // the week here starts on Saturday
+  const RT_DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const rtEl = (id) => document.getElementById(id);
+  const rememberInitial = (v) => { try { localStorage.setItem('fm.teacherInitial', v); } catch (_) {} };
+  const recallInitial = () => { try { return localStorage.getItem('fm.teacherInitial') || ''; } catch (_) { return ''; } };
+  const cleanInitial = (v) => String(v || '').replace(/[^a-z]/gi, '').toUpperCase();
+
+  function setupRoutineImport() {
+    const btn = rtEl('btn-import-routine');
+    const input = rtEl('routine-file-input');
+    if (!btn || !input) return;
+    btn.addEventListener('click', () => input.click());
+    input.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';   // choosing the same file again must re-run
+      if (file) await readRoutineFile(file);
+    });
+    rtEl('btn-routine-cancel').addEventListener('click', closeRoutineModal);
+    rtEl('modal-routine').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeRoutineModal(); });
+    rtEl('btn-routine-next').addEventListener('click', () => showRoutinePreview(rtEl('rt-initial').value));
+    rtEl('rt-initial').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); showRoutinePreview(e.target.value); } });
+    rtEl('btn-routine-back').addEventListener('click', () => showRoutineStep('initial'));
+    rtEl('btn-routine-apply').addEventListener('click', applyRoutine);
+  }
+
+  function showRoutineStep(step) {
+    ['reading', 'initial', 'preview', 'error'].forEach(s => rtEl('rt-step-' + s).classList.toggle('hidden', s !== step));
+    rtEl('btn-routine-next').classList.toggle('hidden', step !== 'initial');
+    rtEl('btn-routine-apply').classList.toggle('hidden', step !== 'preview');
+    rtEl('btn-routine-back').classList.toggle('hidden', step !== 'preview');
+    rtEl('btn-routine-cancel').textContent = step === 'error' ? 'Close' : 'Cancel';
+  }
+
+  function closeRoutineModal() { rtEl('modal-routine').classList.add('hidden'); }
+
+  function routineError(msg) { rtEl('rt-error').textContent = msg; showRoutineStep('error'); }
+
+  async function readRoutineFile(file) {
+    if (!/\.(pdf|xlsx|xlsm|xls|csv)$/i.test(file.name || '')) { alert('Please choose the routine as PDF, Excel (.xlsx) or CSV.'); return; }
+    rtEl('modal-routine').classList.remove('hidden');
+    rtEl('rt-title').textContent = '';
+    rtEl('rt-file-name').textContent = file.name;
+    showRoutineStep('reading');
+    let res;
+    try {
+      const buffer = await file.arrayBuffer();
+      res = await window.api.schedule.parseRoutine(buffer, file.name);
+    } catch (e) { res = { ok: false, error: e.message }; }
+    if (!res || !res.ok) return routineError((res && res.error) || 'Could not read the routine.');
+    if (!res.initials || !res.initials.length) return routineError('I found the timetable grid but no teacher initials in it (cells like "ICE 2341 (403) DB").');
+    _routine = res;
+    rtEl('rt-title').textContent = res.title || '';
+    rtEl('rt-found').textContent = `${res.total} classes for ${res.initials.length} teachers found.`;
+    rtEl('rt-initial-hint').textContent = '';
+    const chips = rtEl('rt-initials');
+    chips.innerHTML = res.initials.map(i =>
+      `<button type="button" class="rt-chip" data-initial="${escHtml(i.initial)}">${escHtml(i.initial)}<span>${i.count}</span></button>`).join('');
+    chips.querySelectorAll('.rt-chip').forEach(ch => ch.addEventListener('click', () => {
+      rtEl('rt-initial').value = ch.dataset.initial;
+      showRoutinePreview(ch.dataset.initial);
+    }));
+    const inp = rtEl('rt-initial');
+    inp.value = recallInitial();
+    showRoutineStep('initial');
+    setTimeout(() => { inp.focus(); inp.select(); }, 50);
+  }
+
+  function showRoutinePreview(initialRaw) {
+    if (!_routine) return;
+    const initial = cleanInitial(initialRaw);
+    const hint = rtEl('rt-initial-hint');
+    if (!initial) { hint.textContent = 'Type your initial, for example DB, or click it in the list.'; rtEl('rt-initial').focus(); return; }
+    const mine = _routine.byInitial[initial] || [];
+    if (!mine.length) {
+      const near = _routine.initials.map(i => i.initial).filter(i => i[0] === initial[0]).slice(0, 6);
+      hint.textContent = `No classes for "${initial}" in this routine.` + (near.length ? ` Did you mean ${near.join(', ')}?` : ' Click your initial in the list.');
+      return;
+    }
+    hint.textContent = '';
+    rememberInitial(initial);
+    rtEl('rt-preview-title').textContent = `${initial}: ${mine.length} class${mine.length === 1 ? '' : 'es'} a week`;
+    const list = rtEl('rt-list');
+    list.innerHTML = RT_DAY_ORDER.map(d => {
+      const rows = mine.filter(c => c.day_of_week === d);
+      if (!rows.length) return '';
+      return `<div class="rt-day">${RT_DAY_FULL[d]}</div>` + rows.map(c => {
+        const meta = [c.room ? 'Room ' + c.room : '', c.batch || '', c.kind && c.kind !== 'class' ? c.kind : ''].filter(Boolean).join(' · ');
+        return `<label class="rt-row"><input type="checkbox" data-idx="${mine.indexOf(c)}" checked />
+          <span class="rt-time">${escHtml(c.start_time)}–${escHtml(c.end_time)}</span>
+          <span class="rt-code">${escHtml(c.course_code)}</span>
+          <span class="rt-meta">${escHtml(meta)}</span></label>`;
+      }).join('');
+    }).join('');
+    const existing = _schedule.length;
+    rtEl('rt-replace-row').classList.toggle('hidden', !existing);
+    rtEl('rt-replace').checked = existing > 0;
+    rtEl('rt-replace-label').textContent = `Remove the ${existing} class${existing === 1 ? '' : 'es'} already in my timetable first`;
+    const applyBtn = rtEl('btn-routine-apply');
+    const refresh = () => {
+      const n = list.querySelectorAll('input[type=checkbox]:checked').length;
+      applyBtn.textContent = `Add ${n} class${n === 1 ? '' : 'es'} to my timetable`;
+      applyBtn.disabled = n === 0;
+    };
+    list.querySelectorAll('input[type=checkbox]').forEach(cb => cb.addEventListener('change', refresh));
+    refresh();
+    showRoutineStep('preview');
+  }
+
+  async function applyRoutine() {
+    if (!_routine) return;
+    const initial = cleanInitial(rtEl('rt-initial').value) || recallInitial();
+    const mine = _routine.byInitial[initial] || [];
+    const picked = [...document.querySelectorAll('#rt-list input[type=checkbox]:checked')].map(cb => mine[Number(cb.dataset.idx)]).filter(Boolean);
+    if (!picked.length) return;
+    const replace = !rtEl('rt-replace-row').classList.contains('hidden') && rtEl('rt-replace').checked;
+    const btn = rtEl('btn-routine-apply');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Adding…';
+    let res;
+    try { res = await window.api.schedule.applyRoutine(picked, replace); } catch (e) { res = { ok: false, error: e.message }; }
+    btn.disabled = false; btn.textContent = label;
+    if (!res || !res.ok) { alert('Could not add the classes: ' + ((res && res.error) || 'unknown error')); return; }
+    closeRoutineModal();
+    await loadSchedule(); renderTimetable(); renderLessonLog();
+    const msg = `${res.added} class${res.added === 1 ? '' : 'es'} added for ${initial}` + (res.skipped ? ` (${res.skipped} already there)` : '');
+    if (typeof diuToast === 'function') diuToast(msg, 'success', 4000);
+    if (window.api && window.api.notify) window.api.notify.send('📅 Routine imported', msg, true);
   }
 
   function escHtml(str) {

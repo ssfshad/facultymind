@@ -2218,24 +2218,67 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message, data: [] }; }
   });
 
+  // Course row for a timetable entry: reuse by code (case/space-insensitive: "ICE 301" = "ice301"),
+  // else create it. Shared by Add Class and the routine import.
+  function scheduleCourseId(code, name) {
+    const { saveCourse, getAllCourses } = require('../database/queries');
+    const norm = (v) => String(v ?? '').replace(/\s+/g, '').toLowerCase();
+    const found = getAllCourses(dbHandle).find(c => norm(c.code) === norm(code));
+    if (found) return found.id;
+    return saveCourse(dbHandle, {
+      code: String(code).trim(),
+      name: name || String(code).trim(),
+      section: '', semester: '', year: new Date().getFullYear(),
+    });
+  }
+
   ipcMain.handle('schedule:save', (_, entry) => {
     if (!dbHandle || !scheduleManager) return { ok: false, error: 'Not available' };
     try {
-      const { saveCourse, getAllCourses } = require('../database/queries');
-      // Upsert course by code — reuse if already exists (case/space-insensitive: "ICE301" = "ice301")
-      const norm = (v) => String(v ?? '').trim().toLowerCase();
-      let course = getAllCourses(dbHandle).find(c => norm(c.code) === norm(entry.course_code));
-      if (!course) {
-        const cid = saveCourse(dbHandle, {
-          code: entry.course_code,
-          name: entry.course_name || entry.course_code,
-          section: '', semester: '', year: new Date().getFullYear(),
-        });
-        course = { id: cid };
-      }
-      const schedEntry = { ...entry, course_id: course.id };
+      const schedEntry = { ...entry, course_id: scheduleCourseId(entry.course_code, entry.course_name) };
       const id = scheduleManager.saveEntry(dbHandle, schedEntry);
       return { ok: true, id };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // ROUTINE-1 (Shad, 2026-12-11): upload the department class routine (PDF / Excel / CSV), answer
+  // "what is your initial?", get the whole week in the timetable.
+  ipcMain.handle('schedule:routine-parse', async (_, { buffer, fileName } = {}) => {
+    try {
+      if (!buffer) return { ok: false, error: 'No file received.' };
+      const routine = require('../modules/schedule/routine-import');
+      const parsed = await routine.parseRoutine(buffer, fileName || '');
+      return { ok: true, ...parsed };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('schedule:routine-apply', (_, { entries, replace } = {}) => {
+    if (!dbHandle || !scheduleManager) return { ok: false, error: 'Not available' };
+    try {
+      const routine = require('../modules/schedule/routine-import');
+      const list = Array.isArray(entries) ? entries : [];
+      if (!list.length) return { ok: false, error: 'No classes selected.' };
+      const bad = list.find(e => !routine.validEntry(e));
+      if (bad) return { ok: false, error: 'A class is missing its course code, day or time.' };
+      const run = dbHandle.transaction(() => {
+        if (replace) dbHandle.prepare('DELETE FROM schedule').run();
+        const existing = scheduleManager.getFullSchedule(dbHandle);
+        let added = 0, skipped = 0;
+        for (const e of list) {
+          const courseId = scheduleCourseId(e.course_code, e.course_name);
+          const dup = existing.find(x => x.course_id === courseId && x.day_of_week === e.day_of_week && x.start_time === e.start_time);
+          if (dup) { skipped++; continue; }
+          scheduleManager.saveEntry(dbHandle, {
+            course_id: courseId, day_of_week: e.day_of_week, start_time: e.start_time, end_time: e.end_time,
+            room: e.room || '', zoom_link: '',
+          });
+          existing.push({ course_id: courseId, day_of_week: e.day_of_week, start_time: e.start_time });
+          added++;
+        }
+        return { added, skipped };
+      });
+      const r = run();
+      return { ok: true, ...r, total: scheduleManager.getFullSchedule(dbHandle).length };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
