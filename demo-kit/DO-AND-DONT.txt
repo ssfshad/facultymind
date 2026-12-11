@@ -1,0 +1,142 @@
+FACULTYMIND - WHAT TO DO AND WHAT NOT TO DO
+Written 11 December 2026, night. For the demo on 12 December.
+Simple version. Read this first.
+
+
+=====================================================
+1. FIRST THING ON THE LAPTOP
+=====================================================
+
+Open a terminal in the facultymind folder. Type:
+
+    git pull origin fable/dec11-bugs
+    git log -1 --oneline
+    npm run dev
+
+The app opens. That is all. No build. No install.
+
+
+=====================================================
+2. DO
+=====================================================
+
+DO run the app with:  npm run dev
+
+DO one full test run in the morning, before you leave:
+   - The hero flow, start to end (question paper + marks sheet -> PDF).
+   - The voice lines, in order (see part 4).
+
+DO turn on the phone hotspot before the voice part. Voice needs internet.
+
+DO check Ollama is running and the model is there:
+       ollama list
+   You must see:  qwen2.5:3b-instruct
+
+DO send yourself one test email before the demo.
+   "Reply to the last email" needs a real email to answer.
+
+DO open Brave on a YouTube video before you start.
+   If "click on the first video" is slow, click it by hand.
+
+DO finish or close the "learn your voice" bubble before you go on stage.
+   It appears about 30 seconds after DASH starts.
+
+DO plug in the charger. Set sleep to Never.
+
+DO use clicks for the hero flow. It is the safe way.
+
+DO say "three P M" slowly and clearly for the reminder.
+   Safer line:  "remind me in 30 minutes to submit the marks"
+
+DO wait for DASH to start answering before you press Ctrl+Win.
+
+DO write down, right after the demo, what worked and what failed.
+
+
+=====================================================
+3. DO NOT
+=====================================================
+
+DO NOT build the app.            (no "npm run build")
+DO NOT merge anything into main. Not before the demo.
+DO NOT run "npm install".        Nothing new is needed.
+DO NOT press F12.                It opens developer tools on screen.
+DO NOT type into the chat for the hero flow. Use clicks.
+DO NOT show real student data. Use the demo course only.
+DO NOT commit the "bugs" folder, real marks sheets, keys or .env files.
+DO NOT change code on the demo morning. If something small breaks, skip it.
+DO NOT panic if voice fails. Do that step by hand and keep talking.
+
+
+=====================================================
+4. THE VOICE LINES, IN ORDER
+=====================================================
+
+Hold Ctrl+Alt to talk to DASH. Let go when you finish.
+Hold Ctrl+Win to dictate (it types what you say).
+
+ 1. what's my schedule today
+ 2. remind me at 3 pm to submit the marks
+ 3. did any new email come
+ 4. reply to the last email
+ 5. open the browser
+ 6. go to youtube
+ 7. click on the first video        (slow one - click by hand if needed)
+ 8. copy the video link
+ 9. save the video link in the vault
+10. what link have I saved in the vault
+11. open file explorer
+12. close file explorer
+13. open google and search pizzaburg near daffodil university
+
+Dictation: click into Notepad, hold Ctrl+Win, speak, let go.
+
+
+=====================================================
+5. IF SOMETHING GOES WRONG
+=====================================================
+
+The app looks broken after the pull:
+    git checkout audit/tests-and-benchmarks
+    npm run dev
+  This is the old safe version. The new features will be missing.
+
+Voice does not understand:
+    Say it again, slower. Or do it by hand.
+
+No internet:
+    Skip the voice part. The hero flow works with no internet.
+
+The hero flow is slow:
+    Keep talking. Explain what it is doing. Do not click again.
+
+"Dictation did not start" appears:
+    Let go of the keys. Press Ctrl+Win again.
+
+
+=====================================================
+6. WHERE THE FILES ARE
+=====================================================
+
+demo-kit\poster-ipad.png        poster for the iPad (send it, open in Photos)
+demo-kit\features-slide.png     one slide with all features
+demo-kit\showreel.html          animation loop. Open it, press F for full screen
+demo-kit\pitch-and-demo.docx    what to say, step by step, and likely questions
+docs\ROADMAP-DEC26.md           the plan from 13 to 26 December
+docs\HANDOVER-2026-12-11.md     everything that was done on the office PC
+
+
+=====================================================
+7. AFTER THE DEMO (13 - 14 DECEMBER)
+=====================================================
+
+1. Write pass or fail for each check in GitHub issue #7 (21 checks).
+2. Merge into the branch "audit/tests-and-benchmarks", one at a time:
+       first   fable/todo-bugs
+       second  fable/demo-files
+       third   fable/dec11-bugs
+   Run the tests after each one:  npm test
+3. Only then update main.
+4. Build the installer on 15 December. Test it on a second PC first.
+
+Details are in docs\ROADMAP-DEC26.md.
