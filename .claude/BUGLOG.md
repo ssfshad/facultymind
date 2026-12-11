@@ -209,6 +209,17 @@ These are deliberate MVP decisions. Do not attempt to fix them for competition.
 - ~~LIMIT-007 | Local OSS Models | Ollama / LLaMA not integrated.~~
   OUTDATED (2026-10-29): Ollama (qwen2.5:3b-instruct) is integrated and is now the default.
 
+## 2026-12-11: Shad's afternoon live test (bugs/ folder: 4 photos + more bug.txt), fixed on `fable/dec11-bugs` (not yet verified live)
+- ER1 | HIGH | "Filter out all the advertisement emails" → "Sorry, I couldn't understand that email rule" although the rules parsed it. Root cause: `rule-engine.js` called `db.prepare` on the database MODULE (exports only `getDb()`); every filter save threw, the catch fell to the AI parser. The 2026-12-09 tests passed because they injected a test database and never exercised the real wiring. FIXED (lazy `getDb()` everywhere in rule-engine; a test now opens the real database module and runs the filter with no database handed in).
+- EF2 | MEDIUM | "Show me all the advertisement emails" CLEARED the filters ("show me all" read as "show all emails"). FIXED (a named category + show/list = "only those").
+- EC1 | MEDIUM | "How many emails came to me today" answered with the latest email. FIXED (count by category of today's cached inbox; routed to EMAIL_FETCH, not the email memory).
+- RM2 | HIGH | "Remind me thirty minutes before the class on Saturday" (ICE420 11:00) set the reminder for Sat 09:00. FIXED (class looked up in the timetable → 10:30; numbers as words; asks which class when two are on that day; "in thirty minutes" works).
+- UI-SEL | LOW | Add Class "Day" dropdown opened as a white native list in dark mode. FIXED (`color-scheme: dark` on :root, `light` under the light theme). Shad reports more dark-mode spots: need screenshots of each.
+- DH-LINK | MEDIUM | Voice "copy the video link" in Brave did nothing (left to the Hands model). FIXED (built-in DASH command copy_link: Ctrl+L, Ctrl+C, Esc; no model).
+- EM7 | HIGH | "Can't send emails": no code path for a NEW email by chat/voice (only replies). FIXED (EMAIL_SEND: "send an email to X saying Y" → the same draft card with Send/Discard; an unknown name → DASH asks for the address TYPED; a spoken "rahim at gmail dot com" is read; student address/ID → local model only; DASH voice routes it to FacultyMind instead of driving Gmail in the browser).
+- OPEN | DASH behaviour asks (Shad, 2026-12-11): when a word is not understood → ask or offer choices; when a task cannot be done → say so and offer "teach me" / add to a to-do list; memories (email, task, answer, teaching, how-to). Design items, tracked in GitHub issue #6; need live voice testing, not a blind fix the night before the demo.
+- OPEN | Voice: paste after a copy said "I couldn't see your screen" then "the link was not copied" (Hands on Google). Re-test after DH-LINK; if it persists, log the exact words.
+
 ## 2026-12-09: found by code audit, fixed the same day (not yet verified live)
 - EF1 | Email rules did nothing | `email_rules` rows were saved but `getActiveRules`/`isVip` were never called, yet the reply said "rule saved". "no advertisements today" was not recognised. FIXED ca6ec01 (rules parser, applied to list + alerts + banner).
 - EM5 | Email draft said "loaded into the Email generator" but nothing listened to `open_email`; no send code existed. FIXED af8eaa7/a1b8f0d (draft + Send button / spoken send; only while a draft is pending).

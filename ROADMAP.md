@@ -6,6 +6,12 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-11 (afternoon, office PC): Shad's live-test bugs fixed on branch `fable/dec11-bugs` (NOT merged; demo build stays f51374b).** 7 fixes, 28 new tests; npm test and src/dash2/test green except 5 pre-existing DASH file-path tests that also fail on the untouched base on this PC. Details: .claude/BUGLOG.md (2026-12-11) and GitHub issue #7.
+- [x] ER1 email filter never saved (rule-engine used the db module as a connection) · EF2 "show me the ad emails" cleared filters · EC1 "how many emails today" · RM2 "30 minutes before the class on Saturday" → 09:00 · UI-SEL white dropdown in dark mode · DH-LINK "copy the video link" by voice · EM7 send a NEW email by chat/voice, address typed when unknown.
+- [ ] **Shad, after the demo:** merge order `fable/todo-bugs` (#5) → `fable/demo-files` → `fable/dec11-bugs`; then live-check: "Filter out all the advertisement emails", "Show me all the advertisement emails", "How many emails came to me today", "Remind me thirty minutes before the class on Saturday", Add Class → Day dropdown, voice "copy the link" in Brave, "send an email to the dean about the lab budget" → type the address → Send.
+- [ ] Dark mode: Shad to send one screenshot per broken spot ("tons" reported; only the dropdown was in the photos).
+- [ ] DASH behaviour (issue #6, post-demo): clarify when unsure (offer choices), "I can't do that yet — teach me / add to my to-do", memory kinds. Needs live voice tests.
+
 **2026-12-09 (evening): the 5 live-feedback fixes are DONE and merged.** main fa8c1bb, npm test 970 / 0 fail / 10 todo, src/dash2/test 215 / 0 fail. Nothing running; worktrees removed.
 - [x] EMAIL-FOCUS (1ebb199, 207af66): one shared current-email focus for voice + typed ("open the email from X" -> "reply to it" uses THAT email; "reply to the second one"; asks "Which email?" instead of guessing; alerts no longer steal "it").
 - [x] DICTATION-DUP (3babfff, e5382fd): Ctrl+Win typed lines twice because hands.ps1 keys.text retyped after an unconfirmed paste (chat boxes/Electron/web fields). Dictation now sends noRetype; also fixed dictation mode lost when a new press came during the previous paste. Likely cause from code reading, NOT seen live. Quit and restart FacultyMind fully (the hands sidecar keeps running); rebuild the installer for resources/win/hands.ps1.

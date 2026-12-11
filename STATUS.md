@@ -9,6 +9,8 @@
 
 ---
 
+> **Live-test bugs (2026-12-11, Shad's photos in bugs/):** email filters had NEVER saved in the real app (rule-engine called `db.prepare` on the database module; the unit tests injected a test DB and missed it), "show me the ad emails" cleared filters, "how many emails today" gave the latest email, "30 minutes before the class on Saturday" landed at 09:00, the Add Class Day dropdown was white in dark mode, voice "copy the link" did nothing, and there was no way to send a NEW email by chat/voice. All fixed on `fable/dec11-bugs` with 28 tests, including one through the real database wiring. Not merged before the Dec 12 demo (code freeze); not yet verified live.
+
 > **Email / Vault / file commands (2026-12-09):** email filters by sentence, email search, reply with approval and voice "send", attachment to a named folder, create a text file, typed-chat routing to DASH, and an encrypted email memory (off until switched on). Unit-tested with fake Gmail and temp folders (934 tests, 0 fail); **not yet verified live against real Gmail**. Details in ROADMAP NEXT UP.
 
 > **DASH by chat (2026-12-07, later):** Vault (notes, links, any file encrypted, find/open/delete), Schedule (add/delete class, lesson log), reminders that go off, and new-email alerts with Summarise / Show whole email / attachment Open or → Vault. Verified live on the scratch profile (email part live-tested with Shad after the Gmail reconnect). Commits b0a7dae..9df8993.
