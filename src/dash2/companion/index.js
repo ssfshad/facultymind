@@ -3629,7 +3629,7 @@ function pttStart() {
   }
   if (state.capturing) { flash('Listening to a meeting right now. Stop that first to talk to me.', 3500); return; }
   const gs = guide ? guide.status().state : 'idle';
-  if (guide && guide.active() && gs !== 'pointing' && gs !== 'explaining') return;   // mid-read: let it finish
+  if (guide && guide.active() && gs !== 'pointing' && gs !== 'explaining' && ptt.mode !== 'dictate') return;   // mid-read: let it finish (DICT-WINS: dictation still starts)
   // The renderer cancels speech on this press. Its estimated echo window must
   // end too, or the first command after an interruption is silently discarded.
   speakMuteUntil = 0;
@@ -3667,12 +3667,21 @@ function pttStart() {
 // meet the paste. Hands-free (latched), each pause types its segment at once: no key is held then.
 function dictateContinues() { return dict.st && Date.now() - dict.lastAt < 30000; }
 function dictateDown() {
-  if (ptt.held && ptt.mode !== 'dictate') return;           // the talk key is in use
+  // DICT-WINS (live 2026-12-11: "how are you" said under Ctrl+Win was answered as a question). The dictation key
+  // used to give up when a talk press was still in flight (Ctrl shared with Ctrl+Alt, or the open mic), so the
+  // words went out as a command. Now it ends that press and takes over: what was said before stays a command,
+  // everything under Ctrl+Win is typed.
+  if (ptt.held && ptt.mode !== 'dictate') { routeLog('dictate key: taking over from the talk press'); pttStop('release'); }
   if (dict.latched) { dict.ignoreUp = true; dictateEnd('tap'); return; }
   if (ptt.held) return;
   ptt.mode = 'dictate';
   pttStart();
-  if (!ptt.held) { ptt.mode = null; return; }              // pttStart declined (overlay hidden, meeting on...)
+  if (!ptt.held) {                                          // pttStart declined (overlay hidden, meeting on...)
+    ptt.mode = null;
+    routeLog('dictate key: declined (' + (!win || win.isDestroyed() || !win.isVisible() ? 'overlay hidden' : state.capturing ? 'meeting capture' : 'busy') + ')');
+    flash('Dictation did not start. Let go and press Ctrl+Win again.', 2500);
+    return;
+  }
   flash('Dictating. Release to type.', 1500);
 }
 function dictateUp() {

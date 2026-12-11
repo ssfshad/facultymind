@@ -64,9 +64,24 @@ function parseBeforeClass(text) {
   };
 }
 
+// REMINDER-SPOKEN (bug 11-2, 2026-12-11): whisper writes "3 a. m.", "three AM", "10 o'clock"; "at four" has no marker.
+const HOUR_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+function normTimeWords(text) {
+  return String(text || '')
+    .replace(/\b([ap])\.?\s?m\.?(?![a-z])/gi, (m, x) => x.toLowerCase() + 'm')                      // "a. m.", "p.m.", "A M" -> am / pm
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2}|am|pm|o'?clock|tay|thirty|fifteen|forty[ -]five|today|tonight|tomorrow|in the (?:morning|afternoon|evening)|\b))/gi,
+      (m, w, off, s) => (/\b(?:at|by|around|before|after|from|till|until)\s*$/i.test(s.slice(0, off)) || /^\s*(?::\d{2}|am|pm|o'?clock|tay)/i.test(s.slice(off + m.length)) ? String(HOUR_WORDS[w.toLowerCase()]) : m))
+    .replace(/\b(\d{1,2})\s*(?:thirty|30)\s*(?=am|pm|o'?clock|\b)/gi, (m, h, off, s) => (/^\s*(?:am|pm|o'?clock)/i.test(s.slice(off + m.length)) || /\b(?:at|by|around)\s*$/i.test(s.slice(0, off)) ? h + ':30 ' : m))
+    .replace(/\b(\d{1,2})(?::(\d{2}))?\s*o'?clock\b/gi, (m, h, mm) => h + ':' + (mm || '00'))
+    .replace(/\bhalf past (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => 'at ' + (HOUR_WORDS[h.toLowerCase()] || h) + ':30')
+    .replace(/\b(?:a )?quarter past (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => 'at ' + (HOUR_WORDS[h.toLowerCase()] || h) + ':15')
+    .replace(/\b(?:a )?quarter to (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => { const n = Number(HOUR_WORDS[h.toLowerCase()] || h); return 'at ' + (n === 1 ? 12 : n - 1) + ':45'; })
+    .replace(/\bat at\b/gi, 'at');
+}
+
 /** "tomorrow", "ajke 3tay", "on Friday at 2pm" -> local ISO date-time, or null when there is no day/time cue. Default time is 09:00. */
 function parseWhen(text, now = new Date()) {
-  const t = String(text || '').toLowerCase();
+  const t = normTimeWords(String(text || '').toLowerCase());
   // "in 30 minutes", "in thirty minutes", "in half an hour", "20 minutes from now"
   const rel = t.match(new RegExp('\\b(?:in|after)\\s+(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?|h)\\b'))
     || t.match(new RegExp('\\b(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?)\\s+(?:later|from now|pore)\\b'));
@@ -95,13 +110,18 @@ function parseWhen(text, now = new Date()) {
   let hour = null, minute = 0;
   const en = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
   const bn = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*tay\b/);                // Banglish "3tay" = at 3 o'clock
+  // "at four", "at 10:30", "at 3 today" with no am/pm: 1-6 is the afternoon, 7-11 the morning (as the Banglish "3tay")
+  const bare = t.match(/\b(?:at|by|around)\s+(\d{1,2})(?::(\d{2}))?\b(?!\s*(?:am|pm|tay|min|hour|hr|%|percent|o'?clock|:))/);
   if (en) {
     hour = Number(en[1]) % 12 + (en[3] === 'pm' ? 12 : 0);
     minute = Number(en[2] || 0);
-  } else if (bn) {
-    const h = Number(bn[1]);
-    hour = h >= 1 && h <= 6 ? h + 12 : h;                                  // 1-6 -> afternoon, 7-11 -> morning
-    minute = Number(bn[2] || 0);
+  } else if (bn || bare) {
+    const h = Number((bn || bare)[1]);
+    if (h >= 0 && h <= 23) {
+      const later = /\b(tonight|evening|afternoon|night|noon|dupur|bikal|rat)\b/.test(t);
+      hour = h >= 1 && h <= 6 ? h + 12 : (later && h < 12 ? h + 12 : h);  // 1-6 -> afternoon, 7-11 -> morning unless "tonight / evening"
+      minute = Number((bn || bare)[2] || 0);
+    }
   }
   if (hour !== null && (hour > 23 || minute > 59)) return null;
   if (dayOffset === null && hour === null) return null;
@@ -182,7 +202,9 @@ function quickEntities(intent, text, now = new Date()) {
   if (intent === 'REMINDER_SET') {
     const datetime = parseWhen(m, now);
     if (!datetime) return null;
-    let what = m
+    let what = normTimeWords(m)
+      .replace(/\b(?:at|by|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|tay)?\b(?!\s*(?:min|hour|hr|%|percent))/gi, ' ')   // REMINDER-SPOKEN: "at four", "at 10:30", "at 3 am"
+      .replace(/\b(?:in the |this |tomorrow |today )?(?:morning|afternoon|evening|night)\b/gi, ' ')
       .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(?:(?:to|about|that|of|for)\b)?\s*/i, '')
       .replace(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/gi, ' ')
       .replace(/\b\d{1,3}\s*(min(?:ute)?s?|hours?|hrs?)\s+(later|from now|pore)\b/gi, ' ')
@@ -243,4 +265,4 @@ function vaultTitleHit(db, text) {
   };
 }
 
-module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit, wordNumber, parseBeforeClass, NUM_WORD };
+module.exports = { normTimeWords, fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit, wordNumber, parseBeforeClass, NUM_WORD };
