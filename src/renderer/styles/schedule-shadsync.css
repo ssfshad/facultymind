@@ -413,6 +413,7 @@
 .rt-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px 10px; }
 .rt-day { font-size: 12px; font-weight: 600; color: var(--accent-primary); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; }
 .rt-row { display: grid; grid-template-columns: 18px 104px 92px 1fr; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; cursor: pointer; }
+.rt-list-12h .rt-row { grid-template-columns: 18px 148px 92px 1fr; }
 .rt-row input { margin: 0; }
 .rt-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .rt-code { font-weight: 600; }

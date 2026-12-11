@@ -149,6 +149,29 @@ if (themeBtn) {
   }
 }
 
+// TIME-FMT (Shad, 2026-12-11): class times as 12-hour (default, as on the DIU routine) or 24-hour.
+// Settings → Time format. Stored on this PC only; the database keeps HH:MM.
+window.fmTimeFormat = () => (localStorage.getItem('fm-time-format') === '24' ? '24' : '12');
+window.fmTime = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  if (!m) return hhmm || '';
+  if (window.fmTimeFormat() === '24') return `${m[1].padStart(2, '0')}:${m[2]}`;
+  const h = Number(m[1]);
+  return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+};
+(function initTimeFormat() {
+  const radios = document.querySelectorAll('input[name="time-format"]');
+  if (!radios.length) return;
+  radios.forEach(r => {
+    r.checked = r.value === window.fmTimeFormat();
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      localStorage.setItem('fm-time-format', r.value);
+      if (typeof ScheduleModule !== 'undefined' && ScheduleModule.reload) ScheduleModule.reload();
+    });
+  });
+})();
+
 // ─── Activity — reset session timer on any interaction ───────────────────────
 
 document.addEventListener('mousemove', () => window.api.auth.resetSessionTimer());

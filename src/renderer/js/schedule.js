@@ -61,11 +61,14 @@ const ScheduleModule = (() => {
     });
   }
 
+  // TIME-FMT: 12-hour by default (Settings → Time format); the database keeps HH:MM
+  const fmtTime = (t) => (typeof window.fmTime === 'function' ? window.fmTime(t) : t);
+
   function classCard(c) {
     return `
       <div class="class-card" data-id="${c.id}">
         <div class="cc-code">${escHtml(c.course_code || '')}</div>
-        <div class="cc-time">${c.start_time} – ${c.end_time}</div>
+        <div class="cc-time">${escHtml(fmtTime(c.start_time))} – ${escHtml(fmtTime(c.end_time))}</div>
         ${c.room ? `<div class="cc-room">${escHtml(c.room)}</div>` : ''}
       </div>
     `;
@@ -342,6 +345,7 @@ const ScheduleModule = (() => {
     hint.textContent = '';
     rememberInitial(initial);
     rtEl('rt-preview-title').textContent = `${initial}: ${mine.length} class${mine.length === 1 ? '' : 'es'} a week`;
+    rtEl('rt-list').classList.toggle('rt-list-12h', (typeof window.fmTimeFormat === 'function' ? window.fmTimeFormat() : '12') === '12');
     const list = rtEl('rt-list');
     list.innerHTML = RT_DAY_ORDER.map(d => {
       const rows = mine.filter(c => c.day_of_week === d);
@@ -349,7 +353,7 @@ const ScheduleModule = (() => {
       return `<div class="rt-day">${RT_DAY_FULL[d]}</div>` + rows.map(c => {
         const meta = [c.room ? 'Room ' + c.room : '', c.batch || '', c.kind && c.kind !== 'class' ? c.kind : ''].filter(Boolean).join(' · ');
         return `<label class="rt-row"><input type="checkbox" data-idx="${mine.indexOf(c)}" checked />
-          <span class="rt-time">${escHtml(c.start_time)}–${escHtml(c.end_time)}</span>
+          <span class="rt-time">${escHtml(fmtTime(c.start_time))}–${escHtml(fmtTime(c.end_time))}</span>
           <span class="rt-code">${escHtml(c.course_code)}</span>
           <span class="rt-meta">${escHtml(meta)}</span></label>`;
       }).join('');
