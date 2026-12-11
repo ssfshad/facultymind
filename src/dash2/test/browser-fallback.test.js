@@ -58,8 +58,7 @@ test('calibration: the demo lines come first and the session is 24 lines', () =>
   const Cal = require('../companion/src/learn/calibration');
   const c = Cal.createCalibration({ extra: ['open physics notes folder'], similarity: () => 0 });
   assert.equal(c.total, 24);
-  assert.equal(c.current().text, 'open physics notes folder');
-  c.skip();
   assert.equal(c.current().text, 'what is my schedule today');
+  assert.ok(!Cal.DEMO.includes('stop'), '"stop" would end the session instead of being heard');
   assert.ok(Cal.DEMO.includes('copy the video link') && Cal.DEMO.includes('save it in the vault'));
 });

@@ -13,6 +13,7 @@ const common = require('./common');
 const POLITE = '(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let\'s|now|just|and|then)[\\s,]+)*';
 const lead = (body) => new RegExp('^' + POLITE + '(?:' + body + ')\\b', 'i');
 
+const COPY_LINK = lead('(?:copy|grab|get)(?: me)? (?:the |this |that )?(?:current |this |page |video |website |site |tab |youtube |video\x27s |page\x27s )*(?:link|url|address|web address)(?: (?:of|to|for) (?:this|the|that) (?:page|video|tab|site|website))?(?!\\s+(?:to|into|in)\\s+(?:my |the )?vault)');
 // Order matters: the first rule that matches names the intent.
 const RULES = [
   ['dismiss', lead('thanks|thank you|that is all|that\'s all|never mind|nevermind|wind (?:it )?up|rewind|unwind|wind (?:it )?back|all done|that will do|go away')],
@@ -26,7 +27,8 @@ const RULES = [
   ['focus_window', { test: (t) => !!common.focusTarget(t) }],
   ['keys', { test: (t) => !!common.keysFor(t) }],
   // "copy the link", "copy this video's link", "copy the page url": the address bar, copied, closed (never Ctrl+A).
-  ['copy_link', lead('(?:copy|grab|get)(?: me)? (?:the |this |that )?(?:current |this |page |video |website |site |tab |youtube |video\x27s |page\x27s )*(?:link|url|address|web address)(?: (?:of|to|for) (?:this|the|that) (?:page|video|tab|site|website))?(?!\\s+(?:to|into|in)\\s+(?:my |the )?vault)')],
+  // QA (2026-12-11): "grab/get ... address" alone is a question about a place, not the page link
+  ['copy_link', { test: (t) => COPY_LINK.test(t) && !(/\b(?:grab|get)\b/i.test(t) && !/\b(?:link|url)\b/i.test(t)) }],
   // Tabs before "next": "next tab" is a tab switch, not the next step.
   ['next_tab', lead('next tab|switch tabs?|(?:go to |switch to )?the next tab')],
   // "then" / "next one" on their own move to the next step (whole sentence only: "then open Chrome" is a command).
@@ -98,8 +100,16 @@ function defaultBrowser(apps) {
 // apps: the catalog ({ key, name, describe }); sites: keys of router.SITES.
 // "youtube open", "notepad kholo" (Bangla word order): read as "open youtube" / "open notepad".
 const VERB_LAST = new RegExp('^(' + POLITE + ')([a-z][a-z0-9. ]{2,30}?)\\s+(?:open|kholo|khulo)(?:\\s+koro)?((?:[\\s,]+(?:please|now|for me))*[\\s.!?]*)$', 'i');
+const NOT_A_LAUNCH = /\b(?:is|are|was|were|isn'?t|not|still|already|left|leave|keep|kept|stay|stays|it|i|why|when)\b/i;
+// "visit / head to / jump to" open a SITE that is named ("visit youtube"); they never launch an app
+// ("visit the camera shop" used to open Camera).
+const SITE_ONLY_VERB = new RegExp('^' + POLITE + '(?:visit|head to|jump to)\\b', 'i');
 function ruleAnswers(clause, { apps = [], sites = [] } = {}) {
-  const text = String(clause || '').trim().replace(VERB_LAST, (m, lead, what, end) => lead + 'open ' + what + end);
+  // QA (2026-12-11): only a bare "<name> open". A question or a statement ("is brave open", "keep notepad open",
+  // "youtube is open") is left as it is, so nothing is launched by a sentence that merely ends in "open".
+  const said = String(clause || '').trim();
+  const text = QUESTION.test(said.replace(new RegExp('^' + POLITE, 'i'), '')) || NOT_A_LAUNCH.test(said) ? said
+    : said.replace(VERB_LAST, (m, lead, what, end) => lead + 'open ' + what + end);
   const ws = text.split(/\s+/).filter(Boolean);
   const answers = {
     intent: answer('none', 0.5),
@@ -119,6 +129,10 @@ function ruleAnswers(clause, { apps = [], sites = [] } = {}) {
   // A question that is really about the screen reads as a guide ask.
   if (intent === 'ask' && /\b(this|that|here|screen|window|button|menu|tab|icon|click|open|setting|settings)\b/i.test(text) && /\b(how|where|which)\b/i.test(text)) intent = 'guide';
   answers.intent = answer(intent, intent === 'none' ? 0.5 : 0.7);
+  if (intent === 'open_app' && SITE_ONLY_VERB.test(text) && !siteNamed(text, sites)) {
+    intent = 'none';
+    answers.intent = answer('none', 0.5);
+  }
   if (intent === 'open_app') {
     // "hey dash, open calculator": the sound check sees only the verb and the name.
     const bare = text.replace(new RegExp('^' + POLITE, 'i'), '');

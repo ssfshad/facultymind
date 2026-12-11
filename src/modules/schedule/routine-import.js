@@ -73,6 +73,8 @@ function parseCell(text) {
   while ((m = re.exec(t))) {
     // "08:30 AM" is not a course; a code needs letters that are not an am/pm marker
     if (/^(am|pm)$/i.test(m[1])) continue;
+    // QA: inside an open bracket it is a room ("ICE 3144 (KT-304) DB", "(CL 304)"), not a course
+    if (/\([^()]*$/.test(t.slice(0, m.index))) continue;
     hits.push({ idx: m.index, len: m[0].length, dept: m[1].toUpperCase(), num: m[2].toUpperCase() });
   }
   if (!hits.length) return [];

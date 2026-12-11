@@ -70,7 +70,7 @@ function normTimeWords(text) {
   return String(text || '')
     .replace(/\b([ap])\.?\s?m\.?(?![a-z])/gi, (m, x) => x.toLowerCase() + 'm')                      // "a. m.", "p.m.", "A M" -> am / pm
     .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2}|am|pm|o'?clock|tay|thirty|fifteen|forty[ -]five|today|tonight|tomorrow|in the (?:morning|afternoon|evening)|\b))/gi,
-      (m, w, off, s) => (/\b(?:at|by|around|before|after|from|till|until)\s*$/i.test(s.slice(0, off)) || /^\s*(?::\d{2}|am|pm|o'?clock|tay)/i.test(s.slice(off + m.length)) ? String(HOUR_WORDS[w.toLowerCase()]) : m))
+      (m, w, off, s) => (/\b(?:at|around)\s*$/i.test(s.slice(0, off)) || /^\s*(?::\d{2}|am|pm|o'?clock|tay)/i.test(s.slice(off + m.length)) ? String(HOUR_WORDS[w.toLowerCase()]) : m))
     .replace(/\b(\d{1,2})\s*(?:thirty|30)\s*(?=am|pm|o'?clock|\b)/gi, (m, h, off, s) => (/^\s*(?:am|pm|o'?clock)/i.test(s.slice(off + m.length)) || /\b(?:at|by|around)\s*$/i.test(s.slice(0, off)) ? h + ':30 ' : m))
     .replace(/\b(\d{1,2})(?::(\d{2}))?\s*o'?clock\b/gi, (m, h, mm) => h + ':' + (mm || '00'))
     .replace(/\bhalf past (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => 'at ' + (HOUR_WORDS[h.toLowerCase()] || h) + ':30')
@@ -111,7 +111,8 @@ function parseWhen(text, now = new Date()) {
   const en = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
   const bn = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*tay\b/);                // Banglish "3tay" = at 3 o'clock
   // "at four", "at 10:30", "at 3 today" with no am/pm: 1-6 is the afternoon, 7-11 the morning (as the Banglish "3tay")
-  const bare = t.match(/\b(?:at|by|around)\s+(\d{1,2})(?::(\d{2}))?\b(?!\s*(?:am|pm|tay|min|hour|hr|%|percent|o'?clock|:))/);
+  // QA: only after "at / around", and never when a noun follows ("look at 3 papers", "at 5 students")
+  const bare = t.match(/\b(?:at|around)\s+(\d{1,2})(?::(\d{2}))?\b(?!\s*(?:am|pm|tay|min|hour|hr|%|percent|o'?clock|:))(?!\s+(?!to\b|for\b|and\b|about\b|today\b|tonight\b|tomorrow\b|in\b|at\b|on\b|this\b|sharp\b|please\b|next\b|every\b)[a-z]{3,})/);
   if (en) {
     hour = Number(en[1]) % 12 + (en[3] === 'pm' ? 12 : 0);
     minute = Number(en[2] || 0);
@@ -203,8 +204,10 @@ function quickEntities(intent, text, now = new Date()) {
     const datetime = parseWhen(m, now);
     if (!datetime) return null;
     let what = normTimeWords(m)
-      .replace(/\b(?:at|by|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|tay)?\b(?!\s*(?:min|hour|hr|%|percent))/gi, ' ')   // REMINDER-SPOKEN: "at four", "at 10:30", "at 3 am"
-      .replace(/\b(?:in the |this |tomorrow |today )?(?:morning|afternoon|evening|night)\b/gi, ' ')
+      .replace(new RegExp('\\b(?:in|after)\\s+' + NUM_WORD + '\\s*(?:min(?:ute)?s?|hours?|hrs?|h)\\b', 'gi'), ' ')            // QA: "in thirty minutes", "in half an hour"
+      .replace(new RegExp('\\b' + NUM_WORD + '\\s*(?:min(?:ute)?s?|hours?|hrs?)\\s+(?:later|from now|pore)\\b', 'gi'), ' ')
+      .replace(/\b(?:at|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|tay)?\b(?!\s*(?:min|hour|hr|%|percent))(?!\s+(?!to\b|for\b|and\b|about\b|today\b|tonight\b|tomorrow\b|in\b|at\b|on\b|this\b|sharp\b|please\b|next\b|every\b)[a-z]{3,})/gi, ' ')   // REMINDER-SPOKEN: "at four", "at 10:30", "at 3 am"
+      .replace(/\b(?:at |in the |this |tomorrow |today )?(?:morning|afternoon|evening|night)\b/gi, ' ')
       .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(?:(?:to|about|that|of|for)\b)?\s*/i, '')
       .replace(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/gi, ' ')
       .replace(/\b\d{1,3}\s*(min(?:ute)?s?|hours?|hrs?)\s+(later|from now|pore)\b/gi, ' ')

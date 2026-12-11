@@ -100,12 +100,13 @@ test('calibration start: the plain words, close mishearings and the two seeded m
 });
 
 test('calibration: near misses become pairs, exact hits and wild misses do not, skipping works', () => {
-  const c = createCalibration({ extra: ['open brave', 'open notepad'], similarity, max: 5 });   // DEMO-CAL: the demo lines now follow the extras
-  assert.equal(c.current().text, 'open brave');
-  assert.equal(c.hear('Open Brave.').pair, null);                           // exact
-  assert.equal(c.current().text, 'open notepad');
-  const r = c.hear('open nord pad');
-  assert.deepEqual(r.pair, { heard: 'open nord pad', meant: 'open notepad' });
+  const c = createCalibration({ extra: ['open brave'], similarity, max: 5 });   // DEMO-CAL: the demo lines come first
+  assert.equal(c.current().text, 'what is my schedule today');
+  assert.equal(c.hear('What is my schedule today.').pair, null);            // exact
+  const meant = c.current().text;
+  assert.equal(meant, 'remind me at 3 pm to submit the marks');
+  const r = c.hear('remind me at 3 pm to submit the mark');
+  assert.deepEqual(r.pair, { heard: 'remind me at 3 pm to submit the mark', meant });
   c.skip();
   assert.equal(c.hear('purple elephants dancing').pair, null);               // too different to trust
   assert.equal(c.done(), false);

@@ -3785,6 +3785,7 @@ async function pttStop(reason) {
     sayNeutral(heardText(ptt.lastPartial), keyUpAt);
     ptt.flushing = true;
     try { await getListener().flush(); } catch (e) { console.log('[listen] ' + e.message); } finally { ptt.flushing = false; }
+    if (ptt.press !== press) return;   // DICT-WINS: a newer press (dictation took over) owns the pill and the listener now
     await hearWholePress(pcm, press);
     routeHeldOnRelease();
     if (!ptt.finals) { flash('I did not catch that. Hold the key and speak.', 3000); restoreKnotState(); }

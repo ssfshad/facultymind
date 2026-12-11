@@ -67,7 +67,8 @@ function parseSendRequest(text) {
     if (!m) continue;
     let who = m[1].trim().replace(/[,;:]+$/, '');
     const body = (m[2] || '').trim();
-    if (!who || NOT_A_PERSON.test(who)) return null;
+    // QA: "email from the dean about the budget" (a search), "send me the latest email", "send the marks sheet by email"
+    if (!who || NOT_A_PERSON.test(who) || /^(?:from\b|me\b|us\b|an?$|the$)|\b(?:by|as|via|my|sheet|report|filter|summary)$/i.test(who)) return null;
     const toAddress = addressIn(who);
     let toName = null;
     if (!toAddress) {

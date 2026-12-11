@@ -281,14 +281,15 @@ const RULES = [
 
   // ── SCHEDULE_QUERY: reading the timetable ────────────────────────────────
   (m, t) => {
-    if (!/\b(class|classes|lectures?|timetable|schedule|routine)\b/.test(t) && !/\bmy day\b/.test(t)) return null;
+    const myDay = /\bmy day\b.*\blook like\b|\bhow does my day look\b/.test(t);   // QA: "my day was bad" is not a timetable ask
+    if (!/\b(class|classes|lectures?|timetable|schedule|routine)\b/.test(t) && !myDay) return null;
     if (/\b(add|delete|remove|change|edit|move|rename|set up|create|cancel|remind|reminder|notify|alert|ping|enter|record|take attendance|marks|attendance|muche|soriye|banao|jog koro)\b/.test(t)) return null;
-    if (/\b(clo|co\d|po\d|student|result|grade|portal)\b/.test(t)) return null;
+    if (/\b(clo|co\d|po\d|students?|result|grade|portal|upload|prepare|failing)\b/.test(t)) return null;
     if (/\b(tips|advice|ideas|suggestions|strategies|teaching|teach|how to)\b/.test(t)) return null;
     // DEMO-CORPUS: lead-ins ("hey dash, can you ...") are skipped; "any class today", "read my schedule", "what does my day look like"
     const body = t.replace(POLITE_LEAD, '');
-    if (/^(what|which|when|where|do i|am i free|is there|are there|any|anything|how many|list|show|read|tell me|give me|what's|amar|my)\b/.test(body)
-      || /\bmy day\b.*\blook like\b|\bhow does my day look\b/.test(t)
+    if (/^(what|which|when|where is|where's|do i have|am i free|is there|are there|any|anything|how many|list|show|read|tell me|give me|what's|amar|my)\b/.test(body)
+      || myDay
       || /\b(koyta|kokhon|ache ki|ache\?|dekhao)\b/.test(t)) return { intent: 'SCHEDULE_QUERY' };
     return null;
   },
@@ -355,7 +356,10 @@ const RULES = [
     if (require('./pc-ask').isWebAsk(t)) return null;   // CHAT-ROUTE: "open google.com" is the browser's, not a vault file
     // DEMO-CORPUS: "what link have I saved in the vault", "which links are in my vault", "what did I just save",
     // "show my saved links": a question about what is kept is a search, never a save.
-    if (VAULT_QUESTION.test(t.replace(POLITE_LEAD, '')) && VAULT_KEPT.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
+    // QA: "have I saved the marks", "which students have I kept in section A" are about course data, not the vault
+    const courseData = /\b(marks?|attendance|students?|clos?|results?|grades?|sections?|scores?)\b/.test(t) && !/\bvault\b/.test(t);
+    if (!courseData && !/^what is an? vault\b/.test(t.replace(POLITE_LEAD, ''))
+      && VAULT_QUESTION.test(t.replace(POLITE_LEAD, '')) && VAULT_KEPT.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     const find = /\b(find|search|where is|where's|where did|look up|locate|what did i save|khuje dao|ber koro|kothay rakhsilam|do i have .* saved)\b/.test(t);
     const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note|notes|file|files|pdf|document|doc|sheet|slides?)\b/.test(t)
       || /\b[\w\-]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|png|jpe?g|zip)\b/.test(t);

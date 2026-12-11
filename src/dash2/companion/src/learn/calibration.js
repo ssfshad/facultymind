@@ -18,7 +18,7 @@ const DEMO = [
   'open brave', 'open the browser', 'go to youtube', 'click on the first video', 'copy the video link', 'save it in the vault',
   'what link have I saved in the vault', 'open file explorer', 'close file explorer', 'open google and search pizzaburg near daffodil university',
   'show the weak CLOs for ICE2341', 'export the BAETE report', 'open ShadSync', "open Bloom's engine", 'what is on my screen',
-  'scroll down', 'new tab', 'close this window', 'minimize this window', 'stop',
+  'scroll down', 'new tab', 'close this window', 'minimize this window', 'undo that',
 ];
 const norm = (s) => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -43,7 +43,7 @@ const SEED_PAIRS = [];
 // extra: names specific to this person ("open brave", "open physics notes folder") go first.
 function createCalibration({ extra = [], similarity, max = 24 } = {}) {
   const list = [];
-  for (const p of extra.concat(DEMO, BASE)) { const k = norm(p); if (k && !list.some((x) => norm(x) === k)) list.push(p); if (list.length >= max) break; }
+  for (const p of DEMO.concat(extra, BASE)) { const k = norm(p); if (k && !list.some((x) => norm(x) === k)) list.push(p); if (list.length >= max) break; }
   let i = 0;
   const results = [];
   return {

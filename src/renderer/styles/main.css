@@ -3794,3 +3794,8 @@ html.theme-transitioning *::after {
   .settings-layout { grid-template-columns: 1fr; gap: 0; }
   .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; padding: 16px 0 0; }
 }
+
+/* QA (2026-12-11): the global `input { width:100%; padding:8px 12px }` stretched radios and checkboxes in flex rows */
+.settings-screen .toggle-row input[type="radio"],
+.rt-row input[type="checkbox"], .rt-replace input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: 0 0 auto; }
+.modal-card.rt-card { max-width: 580px; }

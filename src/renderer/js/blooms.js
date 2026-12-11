@@ -1496,7 +1496,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     const courseCode = (courseCodeEl && courseCodeEl.value.trim()) || 'UNKNOWN';
 
     if (importBtn) { importBtn.disabled = true; importBtn.textContent = 'Parsing…'; }
-    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.textContent = 'Preparing images…'; }
+    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.textContent = 'Preparing files…'; }
 
     try {
       // Read all files as ArrayBuffers (KB-PDF: PDFs and DOCX go through the same call)
@@ -1614,7 +1614,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
       // Build per-image status summary
       const statusLines = (res.results || []).map((imgResult, i) => {
-        const name = files[i]?.name || `Image ${i + 1}`;
+        const name = files[i]?.name || `File ${i + 1}`;
         const parsed = imgResult.ok ? ((imgResult.parsed && imgResult.parsed.parsed_questions) || []).length : 0;
         if (!imgResult.ok) return `<span style="color:#EF4444;">❌ ${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
         if (parsed === 0)  return `<span style="color:#F59E0B;">⚠️ ${escapeHtml(name)} — no CLO questions found</span>`;
@@ -1818,7 +1818,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     if (records.length === 0) {
       list.innerHTML = `<div style="padding:24px; text-align:center; color:var(--text-dim); font-size:13px;">
-        No records yet. Import exam question images to build the knowledge base.
+        No records yet. Import question papers (PDF, DOCX or images) to build the knowledge base.
       </div>`;
       return;
     }

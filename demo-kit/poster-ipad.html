@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>FacultyMind poster</title>
+<style>
+  @page { size: 1536px 2048px; margin: 0; }
+  :root {
+    --ink: #14153A;
+    --indigo: #6366F1;
+    --indigo-deep: #4F46E5;
+    --indigo-soft: #A5B4FC;
+    --line: #C7CCFA;
+    --teal: #14B8A6;
+    --teal-soft: #5EEAD4;
+    --paper: #F6F7FC;
+    --card: #FFFFFF;
+    --text: #17183B;
+    --muted: #5B5F7E;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden; background: var(--ink);
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  body {
+    font-family: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+  }
+  #board {
+    position: absolute; left: 0; top: 0;
+    width: 1536px; height: 2048px;
+    transform-origin: 0 0;
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  /* ---------- top block ---------- */
+  .top {
+    position: absolute; left: 0; top: 0; width: 1536px; height: 812px;
+    background: var(--ink); color: #fff;
+    padding: 66px 96px 0 96px;
+  }
+  .brand { display: flex; align-items: center; height: 104px; }
+  .brand svg { width: 104px; height: 104px; flex: none; }
+  .brand .name { font-size: 60px; font-weight: 700; letter-spacing: -1px; margin-left: 28px; }
+  .brand .what {
+    margin-left: auto; text-align: right;
+    font-size: 27px; line-height: 1.35; color: #C9CCEC; font-weight: 400;
+  }
+  .pitch {
+    margin-top: 62px;
+    font-size: 140px; line-height: 1.0; font-weight: 700; letter-spacing: -4.5px;
+    white-space: nowrap;
+  }
+  .pitch .hl { color: var(--indigo-soft); }
+  .pitch2 {
+    margin-top: 38px;
+    font-size: 65px; line-height: 1.1; font-weight: 600; letter-spacing: -1.4px;
+    color: var(--teal-soft); white-space: nowrap;
+  }
+  .rule { margin-top: 40px; width: 120px; height: 8px; border-radius: 4px; background: var(--indigo); }
+
+  /* ---------- middle ---------- */
+  .mid {
+    position: absolute; left: 96px; top: 858px; width: 1344px; height: 806px;
+    display: flex; justify-content: space-between;
+  }
+  .eyebrow { font-size: 27px; font-weight: 600; color: var(--indigo-deep); letter-spacing: 0.2px; }
+  .flow { width: 812px; }
+  .flow h2 { white-space: nowrap; font-size: 42px; font-weight: 700; letter-spacing: -1px; margin-top: 4px; color: var(--text); }
+  .flow svg { display: block; margin-top: 22px; width: 812px; height: 690px; }
+
+  .proof { width: 480px; display: flex; flex-direction: column; justify-content: space-between; }
+  .p {
+    background: var(--card); border-radius: 28px; padding: 17px 32px 19px 32px;
+    border: 2px solid #E4E6F7; min-height: 170px;
+  }
+  .p .big { font-size: 70px; line-height: 1; font-weight: 700; letter-spacing: -2.5px; color: var(--indigo-deep); white-space: nowrap; }
+  .p .cap { margin-top: 12px; font-size: 24.5px; line-height: 1.28; color: var(--muted); }
+  .p.teal .big { color: #0F8F82; }
+
+  /* ---------- modules ---------- */
+  .mods { position: absolute; left: 96px; top: 1690px; width: 1344px; }
+  .mods .grid {
+    margin-top: 12px;
+    display: grid; grid-template-columns: 300px 356px 356px 290px; column-gap: 14px; row-gap: 16px;
+  }
+  .m { border-left: 5px solid var(--line); padding-left: 16px; height: 84px; }
+  .m b { display: block; font-size: 27px; font-weight: 700; color: var(--text); letter-spacing: -0.3px; line-height: 1.15; }
+  .m span { display: block; margin-top: 3px; font-size: 19.5px; line-height: 1.2; color: var(--muted); }
+  .m.core { border-left-color: var(--indigo); }
+
+  /* ---------- footer ---------- */
+  .foot {
+    position: absolute; left: 0; bottom: 0; width: 1536px; height: 104px;
+    background: var(--ink); color: #fff;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 96px;
+    font-size: 25px; line-height: 1.3; white-space: nowrap;
+  }
+  .foot b { font-weight: 700; }
+  .foot .l { color: #E3E5F8; }
+  .foot .r { color: var(--teal-soft); font-weight: 600; text-align: right; }
+</style>
+</head>
+<body>
+<div id="board">
+
+  <section class="top">
+    <div class="brand">
+      <svg viewBox="0 0 104 104" aria-label="FacultyMind logo">
+        <rect width="104" height="104" rx="26" fill="#14B8A6"/>
+        <text x="52" y="69" text-anchor="middle" font-size="48" font-weight="700" fill="#fff" letter-spacing="-1" font-family="'Segoe UI','SF Pro Display',-apple-system,system-ui,Arial,sans-serif">FM</text>
+      </svg>
+      <div class="name">FacultyMind</div>
+      <div class="what">AI-powered academic management<br>for university faculty. Windows desktop app.</div>
+    </div>
+
+    <h1 class="pitch">Accreditation work<br>that takes days,<br><span class="hl">done in minutes.</span></h1>
+    <div class="pitch2">Student data never leaves the laptop.</div>
+  </section>
+
+  <section class="mid">
+    <div class="flow">
+      <div class="eyebrow">OBE automation for BAETE accreditation</div>
+      <h2>From exam paper to accreditation report</h2>
+      <svg viewBox="0 0 812 690" font-family="'Segoe UI Variable Display','Segoe UI','SF Pro Display',-apple-system,system-ui,Arial,sans-serif">
+        <line x1="34" y1="38" x2="34" y2="652" stroke="#C7CCFA" stroke-width="5"/>
+        <g fill="none" stroke="#6366F1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M25 82 l9 9 l9 -9"/>
+          <path d="M25 178 l9 9 l9 -9"/>
+          <path d="M25 274 l9 9 l9 -9"/>
+          <path d="M25 370 l9 9 l9 -9"/>
+          <path d="M25 472 l9 9 l9 -9"/>
+          <path d="M25 587 l9 9 l9 -9"/>
+        </g>
+
+        <circle cx="34" cy="38" r="30" fill="#14B8A6"/>
+        <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M24 24 h13 l8 8 v20 h-21 z"/><path d="M37 24 v8 h8"/><path d="M29 40 h11 M29 46 h11"/>
+        </g>
+        <text x="92" y="36" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">Question paper + marks sheet</text>
+        <text x="92" y="68" font-size="23" fill="#5B5F7E">What goes in</text>
+
+        <circle cx="34" cy="134" r="27" fill="#fff" stroke="#6366F1" stroke-width="5"/>
+        <text x="34" y="144" text-anchor="middle" font-size="28" font-weight="700" fill="#4F46E5">1</text>
+        <text x="92" y="132" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">Bloom’s level per question</text>
+        <text x="92" y="164" font-size="23" fill="#5B5F7E">Bloom’s Engine</text>
+
+        <circle cx="34" cy="230" r="27" fill="#fff" stroke="#6366F1" stroke-width="5"/>
+        <text x="34" y="240" text-anchor="middle" font-size="28" font-weight="700" fill="#4F46E5">2</text>
+        <text x="92" y="228" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">Question → CLO map</text>
+        <text x="92" y="260" font-size="23" fill="#5B5F7E">Bloom’s Engine</text>
+
+        <circle cx="34" cy="326" r="27" fill="#fff" stroke="#6366F1" stroke-width="5"/>
+        <text x="34" y="336" text-anchor="middle" font-size="28" font-weight="700" fill="#4F46E5">3</text>
+        <text x="92" y="324" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">CLO / CO / PO attainment</text>
+        <text x="92" y="356" font-size="23" fill="#5B5F7E">ShadSync, the OBE engine</text>
+
+        <circle cx="34" cy="422" r="27" fill="#fff" stroke="#6366F1" stroke-width="5"/>
+        <text x="34" y="432" text-anchor="middle" font-size="28" font-weight="700" fill="#4F46E5">4</text>
+        <text x="92" y="420" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">Gaps</text>
+        <text x="92" y="452" font-size="23" fill="#5B5F7E">ShadSync</text>
+
+        <circle cx="34" cy="530" r="27" fill="#fff" stroke="#6366F1" stroke-width="5"/>
+        <text x="34" y="540" text-anchor="middle" font-size="28" font-weight="700" fill="#4F46E5">5</text>
+        <text x="92" y="516" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">AI explains why each CLO is weak</text>
+        <text x="92" y="558" font-size="37" font-weight="700" fill="#17183B" letter-spacing="-0.6">and what to change</text>
+        <text x="92" y="590" font-size="23" fill="#5B5F7E">Local model only</text>
+
+        <circle cx="34" cy="652" r="30" fill="#4F46E5"/>
+        <path d="M22 652 l9 9 l16 -18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="92" y="650" font-size="37" font-weight="700" fill="#4F46E5" letter-spacing="-0.6">BAETE-ready PDF</text>
+        <text x="92" y="682" font-size="23" fill="#5B5F7E">ShadSync report</text>
+      </svg>
+    </div>
+
+    <div class="proof">
+      <div class="p">
+        <div class="big">&lt; 60 s</div>
+        <div class="cap">Target, end to end: question paper and marks sheet in, BAETE-ready PDF out.</div>
+      </div>
+      <div class="p">
+        <div class="big">Fully offline</div>
+        <div class="cap">The whole flow runs on a local model: qwen2.5:3b via Ollama.</div>
+      </div>
+      <div class="p">
+        <div class="big">8 GB laptop</div>
+        <div class="cap">Sized for an 8 GB laptop. Runs locally, not hosted online.</div>
+      </div>
+      <div class="p teal">
+        <div class="big">Local-first</div>
+        <div class="cap">Names and IDs are anonymised before any AI call. Cloud providers never receive student identifiers.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="mods">
+    <div class="eyebrow">Inside FacultyMind</div>
+    <div class="grid">
+      <div class="m core"><b>ShadSync</b><span>OBE engine: CLO/CO/PO attainment, BAETE reports</span></div>
+      <div class="m core"><b>Bloom’s Engine</b><span>Bloom’s levels, CLO mapper, knowledge base, Syllabus Doctor</span></div>
+      <div class="m"><b>DASH</b><span>Built-in voice assistant: commands, dictation, Hands that operates the PC</span></div>
+      <div class="m"><b>Smart Schedule</b><span>Timetable, reminders, department routine import</span></div>
+      <div class="m"><b>Email Intel</b><span>Gmail triage and reply drafts</span></div>
+      <div class="m"><b>Local Vault</b><span>Files, links, notes, passwords, encrypted locally</span></div>
+      <div class="m"><b>Quick Portal</b><span>With the DIU Teachers Portal</span></div>
+      <div class="m"><b>Runs locally</b><span>Windows desktop app built on Electron</span></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="l">Built by <b>Shad</b>, solo developer<br>Daffodil International University (DIU), Bangladesh</div>
+    <div class="r">International AI Builders Congress<br>26 December 2026 · at DIU</div>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var b = document.getElementById('board');
+    function fit() {
+      var w = window.innerWidth, h = window.innerHeight;
+      var s = Math.min(w / 1536, h / 2048);
+      b.style.transform = 'scale(' + s + ')';
+      b.style.left = Math.round((w - 1536 * s) / 2) + 'px';
+      b.style.top = Math.round((h - 2048 * s) / 2) + 'px';
+    }
+    fit();
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
+  })();
+</script>
+</body>
+</html>

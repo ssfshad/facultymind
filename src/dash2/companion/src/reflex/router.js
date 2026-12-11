@@ -233,7 +233,7 @@ function plainDictation(clause) {
   return WRITE_IT_DOWN.test(text) || !COMPOSE.test(payload);
 }
 const SAYS = /\b(?:say|says|saying|to say|that says|called|named)\s+(.+)$/i;
-const TRAIL = { web_search: /\s+(?:on|in|with|using) (?:google|the web|chrome|the browser)\s*$/i };
+const TRAIL = { web_search: /(?:\s+(?:on|in|with|using) (?:google|the web|the internet|chrome|the browser))?(?:[\s,]+(?:please|now|for me))*[\s.!?]*$/i };
 // "search YouTube for lofi beats", "search on Amazon for a desk lamp", "look up
 // cheap desks on Amazon": the search runs on that site, not on Google (live
 // 2026-11-02: "search on YouTube for music" googled the words "on YouTube. For

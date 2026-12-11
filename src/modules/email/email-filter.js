@@ -75,7 +75,8 @@ function parseFilterCommand(text, now = Date.now()) {
 
   if (!categories.length) return null;
   const hide = HIDE.test(t);
-  const only = ONLY.test(t) || (mail && !hide && SHOW.test(t));
+  // QA: showing a category needs the plural ("show me the advertisement emails"); opening or summarising one email does not filter
+  const only = ONLY.test(t) || (mail && !hide && SHOW.test(t) && /\b(e-?mails|mails|messages)\b/.test(t) && !/\b(summary|summari[sz]e|open)\b/.test(t));
   if (!only && !hide) return null;
   // "only"/"no" with a category word, but no mention of mail: take it only when it clearly is about
   // adverts/codes/payments AND says for how long (so "no advertisements today" works, "only students" does not).
