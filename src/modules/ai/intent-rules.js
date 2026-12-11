@@ -131,6 +131,16 @@ const RULES = [
     return { intent: 'PORTAL_OPEN', entities: { portal: /blc/.test(t) ? 'blc' : 'diu' } };
   },
 
+  // ── EMAIL_FETCH count (live 2026-12-11): "how many emails came to me today" is today's inbox, not the memory ──
+  (m, t) => {
+    if (!/\b(e-?mails?|mails?|messages)\b/.test(t)) return null;
+    if (/\b(memory|history|archive|last (week|month|year|semester)|since|between)\b/.test(t)) return null;
+    if (/\b(i (sent|wrote|replied)|did i (send|write|reply))\b/.test(t)) return null;
+    if (/\b(how many|count|number of|koyta|kotogula|koto ?gula|kota)\b/.test(t)
+      && /\b(today|tonight|ajke|aj|new|unread|came|come|arrived|arrive|in my inbox|do i have|have i got|did i get|have i received|did i receive|got)\b/.test(t)) return { intent: 'EMAIL_FETCH' };
+    return null;
+  },
+
   // ── EMAIL_MEMORY: past mail from the local memory (before EMAIL_DRAFT: "did I reply to the registrar") ──
   (m, t) => {
     if (/\b(draft|compose|ignore|hide|mute|block|filter|unsubscribe)\b/.test(t)) return null;
@@ -162,6 +172,10 @@ const RULES = [
   // A reply to a real email: "reply to it / this email / Rahim's email / the email from Rahim [saying …]".
   // "reply to the registrar saying …" (no email named) stays EMAIL_DRAFT below.
   (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) || require('../email/email-focus').isOrdinalReply(t) ? { intent: 'EMAIL_REPLY' } : null),
+
+  // ── EMAIL_SEND (EMAIL-SEND, live 2026-12-11): "send an email to X saying Y" / "email the dean about Y" ──
+  // Read by email-send-parse.js (rules). Shown as a draft with [Send]; a missing address is asked for, typed.
+  (m) => (require('../email/email-send-parse').parseSendRequest(m) ? { intent: 'EMAIL_SEND' } : null),
 
   // ── EMAIL_DRAFT ──────────────────────────────────────────────────────────
   (m, t) => {

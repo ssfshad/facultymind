@@ -11,13 +11,67 @@ const iso = (d, h, m) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.ge
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
+// ── numbers said as words ("thirty", "forty five", "an hour", "half an hour") ──
+const ONES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const NUM_WORD = '(?:\\d{1,3}|(?:twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|' +
+  'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|an?|half an?|half)';
+
+/** "30" / "thirty" / "forty five" / "a" / "half an" -> a number (half = 0.5), or null. */
+function wordNumber(s) {
+  const t = String(s || '').toLowerCase().trim().replace(/-/g, ' ');
+  if (!t) return null;
+  if (/^\d+$/.test(t)) return Number(t);
+  if (/^(a|an|one)$/.test(t)) return 1;
+  if (/^half( an?)?$/.test(t)) return 0.5;
+  if (ONES[t] != null) return ONES[t];
+  if (TENS[t] != null) return TENS[t];
+  const m = /^(\w+) (\w+)$/.exec(t);
+  if (m && TENS[m[1]] != null && ONES[m[2]] != null && ONES[m[2]] < 10) return TENS[m[1]] + ONES[m[2]];
+  return null;
+}
+
+/** "N minutes/hours" said in digits or words -> minutes, or null. */
+function minutesOf(numWord, unit) {
+  const n = wordNumber(numWord);
+  if (n == null) return null;
+  return Math.round(/^h/.test(unit) ? n * 60 : n);
+}
+
+/**
+ * REMINDER-CLASS (live 2026-12-11): "remind me thirty minutes before the class on Saturday" was saved for
+ * Saturday 09:00, the day's default time. This reads the "before the class" shape so the handler can look the
+ * class up in the timetable. -> { minutes, day: 0-6 | null, relative: 'today'|'tomorrow'|null, course: 'ICE420'|null } or null
+ */
+function parseBeforeClass(text) {
+  const t = String(text || '').toLowerCase().replace(/\s+/g, ' ');
+  const re = new RegExp('\\b(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?|h)\\s+(?:before|ahead of|prior to|earlier than)\\s+' +
+    '(?:the |my |each |every |that )?(?:next |first |upcoming )?(?:([a-z]{2,4}\\s?-?\\d{3,4}[a-z]?)\\s+)?(class|lecture|lab|session|course|exam|viva)\\b');
+  const m = re.exec(t);
+  if (!m) return null;
+  const minutes = minutesOf(m[1], m[2]);
+  if (!minutes) return null;
+  // a course code anywhere in the sentence ("before class ICE420"), but not "room 405" / "at 1100"
+  const code = m[3] || (t.match(/\b((?!room|hall|block|floor|lab|at|on|in)[a-z]{2,4})\s?-?(\d{3,4}[a-z]?)\b/) || [])[0] || null;
+  const wd = t.match(/\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?(?:'s)?\b/);
+  const relative = /\b(tomorrow|kal)\b/.test(t) ? 'tomorrow' : /\b(today|ajke|aj|tonight)\b/.test(t) ? 'today' : null;
+  return {
+    minutes,
+    day: wd ? WEEKDAYS.indexOf(wd[1].slice(0, 3)) : null,
+    relative,
+    course: code ? code.replace(/[\s-]/g, '').toUpperCase() : null,
+  };
+}
+
 /** "tomorrow", "ajke 3tay", "on Friday at 2pm" -> local ISO date-time, or null when there is no day/time cue. Default time is 09:00. */
 function parseWhen(text, now = new Date()) {
   const t = String(text || '').toLowerCase();
-  const rel = t.match(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/) || t.match(/\b(\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?)\s+(?:later|from now|pore)\b/);
-  if (rel) {
-    const n = /^(a|an|one)$/.test(rel[1]) ? 1 : Number(rel[1]);
-    const ms = /^h/.test(rel[2]) ? n * 3600000 : n * 60000;
+  // "in 30 minutes", "in thirty minutes", "in half an hour", "20 minutes from now"
+  const rel = t.match(new RegExp('\\b(?:in|after)\\s+(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?|h)\\b'))
+    || t.match(new RegExp('\\b(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?)\\s+(?:later|from now|pore)\\b'));
+  if (rel && minutesOf(rel[1], rel[2])) {
+    const ms = minutesOf(rel[1], rel[2]) * 60000;
     const d = new Date(now.getTime() + ms);
     return iso(d, d.getHours(), d.getMinutes()) .replace(/:00$/, ':' + pad(d.getSeconds()));
   }
@@ -188,4 +242,4 @@ function vaultTitleHit(db, text) {
   };
 }
 
-module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit };
+module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit, wordNumber, parseBeforeClass, NUM_WORD };

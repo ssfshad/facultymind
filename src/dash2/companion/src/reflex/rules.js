@@ -25,6 +25,8 @@ const RULES = [
   // "bring chrome to the front", "where is my Word window", "open FacultyMind": a window that is already open.
   ['focus_window', { test: (t) => !!common.focusTarget(t) }],
   ['keys', { test: (t) => !!common.keysFor(t) }],
+  // "copy the link", "copy this video's link", "copy the page url": the address bar, copied, closed (never Ctrl+A).
+  ['copy_link', lead('(?:copy|grab|get)(?: me)? (?:the |this |that )?(?:current |this |page |video |website |site |tab |youtube |video\x27s |page\x27s )*(?:link|url|address|web address)(?: (?:of|to|for) (?:this|the|that) (?:page|video|tab|site|website))?(?!\\s+(?:to|into|in)\\s+(?:my |the )?vault)')],
   // Tabs before "next": "next tab" is a tab switch, not the next step.
   ['next_tab', lead('next tab|switch tabs?|(?:go to |switch to )?the next tab')],
   // "then" / "next one" on their own move to the next step (whole sentence only: "then open Chrome" is a command).

@@ -28,6 +28,9 @@ const ONLY = /\b(only|just|shudhu|shudhumatro)\b/;
 const HIDE = /\b(no|hide|without|skip|ignore|mute|block|don'?t show|dont show|never show|stop showing|filter out|remove|dekhabe na|dekhaba na|ignore koro|lagbe na)\b/;
 const CLEAR = /\b(show (me )?(all|everything)|show all|clear|remove|reset|stop|turn off|cancel|disable|unfilter)\b/;
 const FILTER_WORD = /\b(filters?|filtering)\b/;
+// "show me (all) the advertisement emails": see just those (live 2026-12-11: it used to CLEAR the filters,
+// because "show me all" read as "show all emails" even with a category named).
+const SHOW = /\b(show( me)?|list|see|display|give me|pull up|bring up|open|dekhao)\b/;
 
 function endOfLocalDay(now) {
   const d = new Date(now);
@@ -62,16 +65,17 @@ function parseFilterCommand(text, now = Date.now()) {
   const t = normalise(text);
   if (!t) return null;
   const mail = MAIL_WORD.test(t);
+  const categories = CATEGORY_WORDS.filter(([, re]) => re.test(t)).map(([name]) => name);
 
+  // "show all emails", "clear the email filter": a clear names no category ("clear the ad filter" is still a clear)
   if (CLEAR.test(t) && (FILTER_WORD.test(t) || (mail && /\b(all|everything)\b/.test(t)) || /\bshow (me )?everything\b/.test(t))) {
     if (!(mail || FILTER_WORD.test(t))) return null;
-    return { clear: true };
+    if (!categories.length || FILTER_WORD.test(t)) return { clear: true };
   }
 
-  const categories = CATEGORY_WORDS.filter(([, re]) => re.test(t)).map(([name]) => name);
   if (!categories.length) return null;
-  const only = ONLY.test(t);
   const hide = HIDE.test(t);
+  const only = ONLY.test(t) || (mail && !hide && SHOW.test(t));
   if (!only && !hide) return null;
   // "only"/"no" with a category word, but no mention of mail: take it only when it clearly is about
   // adverts/codes/payments AND says for how long (so "no advertisements today" works, "only students" does not).

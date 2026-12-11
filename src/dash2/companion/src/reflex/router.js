@@ -29,6 +29,7 @@ const INTENTS = {
   mute: 'Mute or unmute the sound',
   play_pause: 'Play, pause, or resume media',
   screenshot: 'Take a screenshot of the screen',
+  copy_link: 'Copy the link or URL of the current page, video or tab to the clipboard',
   brief: 'Ask what is on my plate, my day, my priorities, or my agenda',
   run_routine: 'Run, replay, or repeat a saved routine (run my routine, do my routine, do that again)',
   remember_note: 'Save a note or reminder for later (add a note, remember that, remind me)',

@@ -33,6 +33,7 @@ const handlers = {
   // EMAIL-REPLY: reply to a real email (draft shown, sent only on approval) and its follow-ups
   EMAIL_REPLY:          (intent, deps) => require('../email/email-draft').handleReply(intent, deps),
   EMAIL_REPLY_FOLLOWUP: (intent, deps) => require('../email/email-draft').handleFollowUp(intent, deps),
+  EMAIL_SEND:           (intent, deps) => require('../email/email-draft').handleSend(intent, deps),        // EMAIL-SEND: a new email, typed address when needed
   EMAIL_MEMORY:     (intent, { db }) => require('../email/email-memory').answerAsk(db, intent.raw_query || ''),   // EMAIL-MEMORY
   VAULT_SAVE:       handleVaultSave,
   VAULT_SEARCH:     handleVaultSearch,
@@ -129,8 +130,70 @@ async function handleScheduleQuery(intent, { db }) {
 
 // ─── Reminder Set ─────────────────────────────────────────────────────────────
 
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * REMINDER-CLASS: "remind me 30 minutes before the class on Saturday" -> the class is found in the timetable and
+ * the reminder lands N minutes before its start (live 2026-12-11: it was saved for Saturday 09:00).
+ * -> { due: Date, title, lead } | { text, data? } (no such class / several classes: ask) | null (no timetable)
+ */
+function reminderBeforeClass(db, before, now = new Date()) {
+  const { getSchedule } = require('../../database/queries');
+  let schedule;
+  try { schedule = getSchedule(db); } catch (_) { return null; }
+  const course = before.course ? before.course.toUpperCase() : null;
+  let wanted = schedule.filter(c => !course || String(c.course_code || '').toUpperCase().replace(/[\s-]/g, '') === course);
+  let day = before.day;
+  if (day === null && before.relative) day = (now.getDay() + (before.relative === 'tomorrow' ? 1 : 0)) % 7;
+  if (day !== null) wanted = wanted.filter(c => Number(c.day_of_week) === day);
+
+  // the next real start of each candidate, as a Date, with the reminder still in the future
+  const occurrences = wanted.map(c => {
+    const [h, m] = String(c.start_time || '09:00').split(':').map(Number);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 0, m || 0, 0, 0);
+    const ahead = ((Number(c.day_of_week) - now.getDay()) + 7) % 7;
+    d.setDate(d.getDate() + ahead);
+    if (d.getTime() - before.minutes * 60000 <= now.getTime()) d.setDate(d.getDate() + 7);   // already started: next week
+    return { c, start: d };
+  }).sort((a, b) => a.start - b.start);
+
+  if (!occurrences.length) {
+    const dayName = DAY_NAMES[day === null ? now.getDay() : day];
+    const what = course ? `${course} class` : 'class';
+    const when = day !== null ? `on ${dayName}` : 'in your timetable';
+    return { text: `I couldn't find a ${what} ${when}. Add it in the Schedule view (or say "add class ${course || 'ICE301'} on ${dayName} 11:00-13:30") and ask me again.` };
+  }
+  // several different classes that day and none named: ask which one, never guess
+  const first = occurrences[0];
+  const sameDay = occurrences.filter(o => o.start.toDateString() === first.start.toDateString());
+  const codeOf = (o) => String(o.c.course_code || '').toUpperCase();
+  const distinct = [...new Set(sameDay.map(codeOf))].filter(Boolean);
+  if (!course && distinct.length > 1) {
+    const dayName = DAY_NAMES[first.start.getDay()];
+    return {
+      text: `You have ${distinct.length} classes on ${dayName}: ${sameDay.map(o => `**${codeOf(o)}** at ${o.c.start_time}`).join(', ')}. Which one should I remind you before?`,
+      data: { buttons: sameDay.slice(0, 4).map(o => ({ label: `${codeOf(o)} at ${o.c.start_time}`, action: `ask:remind me ${before.minutes} minutes before my ${codeOf(o)} class on ${dayName}` })) },
+    };
+  }
+  const code = codeOf(first) || 'Class';
+  const room = first.c.room ? ` in room ${first.c.room}` : '';
+  const title = `${code} class at ${first.c.start_time}${room}`;
+  const due = new Date(first.start.getTime() - before.minutes * 60000);
+  const lead = before.minutes % 60 === 0 && before.minutes >= 60 ? `${before.minutes / 60} hour${before.minutes === 60 ? '' : 's'}` : `${before.minutes} minutes`;
+  return { due, title, lead: `${lead} before ${code} starts at ${first.c.start_time}` };
+}
+
 async function handleReminderSet(intent, { db }) {
-  const { reminder_text, datetime } = intent.entities || {};
+  let { reminder_text, datetime } = intent.entities || {};
+  const raw = intent.raw_query || '';
+  // "30 minutes before the class on Saturday": the timetable decides the time, not the day's default 09:00
+  const before = require('./entity-fixups').parseBeforeClass(raw);
+  let lead = '';
+  if (before && db) {
+    const r = reminderBeforeClass(db, before);
+    if (r && r.text) return r;
+    if (r && r.due) { datetime = r.due; reminder_text = r.title; lead = ` (${r.lead})`; }
+  }
   if (!reminder_text) {
     return { text: 'What would you like me to remind you about? Please describe the task.' };
   }
@@ -143,7 +206,7 @@ async function handleReminderSet(intent, { db }) {
     // BUG-RM1: a time the model wrote as words ("next Friday 5pm") was an Invalid Date and crashed the save
     let due = datetime ? new Date(datetime) : null;
     if (!due || isNaN(due)) {
-      const when = require('./entity-fixups').parseWhen(`${datetime || ''} ${intent.raw_query || ''}`);
+      const when = require('./entity-fixups').parseWhen(`${datetime || ''} ${raw}`);
       due = when ? new Date(when) : null;
     }
     if (!due) {
@@ -155,7 +218,7 @@ async function handleReminderSet(intent, { db }) {
     `).run(reminder_text, due.toISOString(), due.toISOString()).lastInsertRowid;
 
     return {
-      text: `⏰ Reminder set for **${dash.fmtWhen(due)}**:\n\n**${reminder_text}**\n\nI will pop up here and send a Windows notification at that time.`,
+      text: `⏰ Reminder set for **${dash.fmtWhen(due)}**${lead}:\n\n**${reminder_text}**\n\nI will pop up here and send a Windows notification at that time.`,
       data: { buttons: [{ label: 'Cancel reminder', action: `reminder:done:${id}` }, { label: 'All reminders', action: 'ask:what are my reminders' }] },
     };
   } catch (err) {
@@ -470,6 +533,31 @@ function _timeAgo(isoStr) {
   return `${Math.round(diff / 86400)}d ago`;
 }
 
+// EMAIL-COUNT (live 2026-12-11): "how many emails came to me today" answered with the latest email.
+// Counts the cached inbox (today's, or all of it) by category; no model, no network.
+const COUNT_ASK = /\b(how many|count|number of|koyta|kotogula|koto ?gula|kota)\b/i;
+function emailCountReply(emails, raw) {
+  const t = String(raw || '').toLowerCase();
+  const today = /\b(today|tonight|ajke|aj)\b/.test(t);
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const pool = today ? emails.filter(e => e.received_at && new Date(e.received_at) >= start) : emails;
+  const EF = require('../email/email-filter');
+  const by = {};
+  for (const e of pool) { const c = EF.categoryOf(e) || 'Other'; by[c] = (by[c] || 0) + 1; }
+  const ORDER = ['Students', 'Work', 'Personal', 'Payments', 'OTP', 'Advertisement', 'Other'];
+  const LABEL = { Students: 'from students', Work: 'work', Personal: 'personal', Payments: 'payments', OTP: 'login codes', Advertisement: 'advertisements', Other: 'not yet categorised' };
+  const parts = ORDER.filter(k => by[k]).map(k => `${by[k]} ${LABEL[k]}`);
+  if (!pool.length) {
+    if (!today) return 'Your inbox cache is empty. Want me to do a fresh sync?';
+    const last = emails[0] && emails[0].received_at ? _timeAgo(emails[0].received_at) : 'a while ago';
+    return `No email has come in today. The latest of the ${emails.length} I have is from ${last}.`;
+  }
+  // the cache holds only the last fetch: when every cached email is from today the true count may be higher
+  const atLeast = today && pool.length === emails.length ? 'At least ' : '';
+  const n = pool.length;
+  return `${atLeast}**${n}** email${n === 1 ? '' : 's'} ${today ? 'came in today' : 'in your recent inbox'}${parts.length ? ': ' + parts.join(', ') : ''}. Want me to open your inbox?`;
+}
+
 async function handleEmailFetch(intent, { db }) {
   let summary = '';
   try {
@@ -478,6 +566,8 @@ async function handleEmailFetch(intent, { db }) {
 
     if (!emails || emails.length === 0) {
       summary = "I haven't fetched your inbox yet this session. Pulling it now…";
+    } else if (COUNT_ASK.test(intent.raw_query || '')) {
+      summary = emailCountReply(emails, intent.raw_query);
     } else {
       const important = emails.filter(e => !['Advertisement', 'OTP'].includes(e.ai_category));
       const last      = emails[0];

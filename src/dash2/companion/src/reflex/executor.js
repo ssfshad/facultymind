@@ -6,7 +6,7 @@ const path = require('path');
 const { looksSensitive } = require('../memory');
 const { createFront } = require('../win/front');
 
-const VK = { CTRL: 0x11, SHIFT: 0x10, ALT: 0x12, WIN: 0x5B, TAB: 0x09, LEFT: 0x25, UP: 0x26, RIGHT: 0x27, DOWN: 0x28, N: 0x4E, T: 0x54, W: 0x57, PRTSC: 0x2C, VOL_MUTE: 0xAD, VOL_DOWN: 0xAE, VOL_UP: 0xAF, PLAY: 0xB3 };
+const VK = { CTRL: 0x11, SHIFT: 0x10, ALT: 0x12, WIN: 0x5B, TAB: 0x09, ESC: 0x1B, LEFT: 0x25, UP: 0x26, RIGHT: 0x27, DOWN: 0x28, C: 0x43, L: 0x4C, N: 0x4E, T: 0x54, W: 0x57, PRTSC: 0x2C, VOL_MUTE: 0xAD, VOL_DOWN: 0xAE, VOL_UP: 0xAF, PLAY: 0xB3 };
 
 const CHORDS = {
   new_item: [[VK.CTRL, VK.N]],
@@ -21,7 +21,9 @@ const CHORDS = {
   volume_down: [[VK.VOL_DOWN], [VK.VOL_DOWN], [VK.VOL_DOWN]],
   mute: [[VK.VOL_MUTE]],
   play_pause: [[VK.PLAY]],
-  screenshot: [[VK.WIN, VK.PRTSC]]
+  screenshot: [[VK.WIN, VK.PRTSC]],
+  // the page's link: select the address bar, copy it, leave the bar (Ctrl+A would copy the page text)
+  copy_link: [[VK.CTRL, VK.L], [VK.CTRL, VK.C], [VK.ESC]]
 };
 
 // "maximize" alone is the window in front; "minimize Brave" names an app. "this", "it", "the window", "the browser"

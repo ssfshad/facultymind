@@ -3,6 +3,9 @@
   /* Stashboard Typography */
   --font-primary: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  /* DARK-SELECT (live 2026-12-11): native controls (the <select> dropdown list, date/time pickers,
+     scrollbars) follow the theme instead of opening as a white box in dark mode. */
+  color-scheme: dark;
   
   /* NEW DESIGN SYSTEM — Dark Theme (Default) */
   --bg-primary: #0d0d14;
@@ -64,6 +67,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --bg-primary: #f5f5fa;
     --bg-secondary: #ffffff;
     --bg-tertiary: #ffffff;
@@ -87,6 +91,7 @@
 
 /* Manual theme toggle override */
 [data-theme="light"] {
+  color-scheme: light;
   --bg-primary: #f5f5fa;
   --bg-secondary: #ffffff;
   --bg-tertiary: #ffffff;

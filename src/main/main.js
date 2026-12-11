@@ -853,8 +853,8 @@ function setupIpcHandlers() {
       {
         const emailDraft = require('../modules/email/email-draft');
         const typedReply = require('../modules/ai/intent-rules').classifyByRules(message);
-        const replyIntent = (presetIntent && /^EMAIL_(REPLY|FOCUS)/.test(presetIntent.intent)) ? presetIntent
-          : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS)$/.test(typedReply.intent) ? typedReply : null);
+        const replyIntent = (presetIntent && /^EMAIL_(REPLY|FOCUS|SEND)/.test(presetIntent.intent)) ? presetIntent
+          : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS|SEND)$/.test(typedReply.intent) ? typedReply : null);
         if (replyIntent && moduleRouter) {
           const result = await moduleRouter.route(replyIntent, { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() });
           return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email' };
