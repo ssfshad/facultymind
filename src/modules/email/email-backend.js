@@ -496,6 +496,23 @@ async function fetchFullMessages(gmail, ids, { concurrency = 5, delayMs = 200 } 
 }
 
 /**
+ * EMAIL-CAT: plain body text (capped) of a few messages, for categorising. -> Map id -> text.
+ * Uses the same throttled full fetch as email memory; failed ids are simply missing.
+ */
+async function fetchBodyTexts(keychain, ids, cap = 1500) {
+  const out = new Map();
+  if (!Array.isArray(ids) || !ids.length) return out;
+  const gmail = await getGmailClient(keychain);
+  if (!gmail) return out;
+  const recs = await fetchFullMessages(gmail, ids, { concurrency: 5, delayMs: 100 });
+  for (const r of recs) {
+    const text = String(r.text || '').replace(/\s+/g, ' ').trim().slice(0, cap);
+    if (text) out.set(r.id, text);
+  }
+  return out;
+}
+
+/**
  * Sign out — wipe stored Gmail tokens from keystore.
  */
 async function signOut(keychain) {
@@ -506,6 +523,7 @@ async function signOut(keychain) {
 module.exports = {
   authenticate,
   fetchEmails,
+  fetchBodyTexts,
   searchEmails,
   getEmail,
   getAttachment,

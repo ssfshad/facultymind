@@ -107,9 +107,9 @@ const BloomsModule = (() => {
                    background:var(--bg-input); color:var(--text); font-size:13px;
                    box-sizing:border-box; margin-bottom:10px;" />
           <div style="text-align:center; padding: 20px 0;">
-            <button id="btn-kb-select" class="btn-secondary" data-action="pick-file" data-arg="kb-file-input">📸 Select Exam Question Images</button>
+            <button id="btn-kb-select" class="btn-secondary" data-action="pick-file" data-arg="kb-file-input">📄 Select Question Paper (PDF, DOCX or images)</button>
             <p style="margin-top:12px; font-size:12px; color:var(--text-dim);">Or drag and drop anywhere on screen</p>
-            <input type="file" id="kb-file-input" accept=".png,.jpg,.jpeg,.webp" multiple
+            <input type="file" id="kb-file-input" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" multiple
               style="display:none" />
           </div>
           <div style="display:flex; gap:8px; margin-bottom:10px;">
@@ -117,7 +117,7 @@ const BloomsModule = (() => {
             <button id="btn-kb-scan-folder" class="btn-ghost" style="flex:1;">📁 Scan Folder</button>
           </div>
           <p style="font-size:12px; color:var(--text-dim); margin:0 0 10px 0;">
-            💡 <strong>Scan Folder:</strong> Put all your exam question images in one folder, click Scan Folder, and FacultyMind will process them all at once.
+            💡 <strong>Scan Folder:</strong> Put your question papers (PDF, DOCX or images) in one folder, click Scan Folder, and FacultyMind will process them all at once.
           </p>          <div id="kb-import-progress" class="hidden"
             style="margin-top:10px; font-size:13px; color:var(--text-dim);"></div>
         </div>
@@ -1429,7 +1429,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         const bar = `<div style="background:var(--bg-input);border-radius:4px;height:6px;margin:6px 0;">
           <div style="background:#10B981;height:6px;border-radius:4px;width:${pct}%;transition:width .3s;"></div>
         </div>`;
-        progressEl.innerHTML = `${bar}Processing image ${data.index + 1} of ${data.total} — ${data.current} done${data.questionsFound > 0 ? ` (${data.questionsFound} CLO${data.questionsFound === 1 ? '' : 's'} found)` : ''}${data.error ? ` ⚠️ ${escapeHtml(data.error)}` : ''}`;
+        const where = data.units > 1 && data.label ? ` (${escapeHtml(data.label)} of ${data.units})` : '';
+        progressEl.innerHTML = `${bar}Processing file ${data.index + 1} of ${data.total}${where} — ${data.current} done${data.questionsFound > 0 ? ` (${data.questionsFound} CLO${data.questionsFound === 1 ? '' : 's'} found)` : ''}${data.error ? ` ⚠️ ${escapeHtml(data.error)}` : ''}`;
         progressEl.classList.remove('hidden');
       });
     }
@@ -1476,19 +1477,19 @@ Week 3: Thevenin's theorem, Norton's theorem
     const btn = document.getElementById('btn-kb-select');
     if (!btn) return;
     btn.textContent = count > 0
-      ? `📸 ${count} image${count === 1 ? '' : 's'} selected — click to change`
-      : '📸 Select Exam Question Images';
+      ? `📄 ${count} file${count === 1 ? '' : 's'} selected — click to change`
+      : '📄 Select Question Paper (PDF, DOCX or images)';
   }
 
   async function handleKbImport() {
     const kbFileInput = document.getElementById('kb-file-input');
-    const courseCodeEl = document.getElementById('kb-course-code');
+    const courseCodeEl = document.getElementById('kb-course-input');   // KB-COURSE: was 'kb-course-code' (no such element) → every import saved as UNKNOWN
     const progressEl = document.getElementById('kb-import-progress');
     const importBtn = document.getElementById('btn-kb-import');
 
     const files = (kbFileInput && kbFileInput._pendingFiles) || (kbFileInput && kbFileInput.files ? Array.from(kbFileInput.files) : []);
     if (!files || files.length === 0) {
-      toast('Please select at least one image file first.');
+      toast('Please select a question paper (PDF, DOCX or image) first.');
       return;
     }
 
@@ -1498,18 +1499,20 @@ Week 3: Thevenin's theorem, Norton's theorem
     if (progressEl) { progressEl.classList.remove('hidden'); progressEl.textContent = 'Preparing images…'; }
 
     try {
-      // Read all files as ArrayBuffers
+      // Read all files as ArrayBuffers (KB-PDF: PDFs and DOCX go through the same call)
       const imageBuffers = [];
       const mimeTypes = [];
+      const fileNames = [];
       for (const file of files) {
         const buf = await file.arrayBuffer();
         imageBuffers.push(buf);
-        mimeTypes.push(file.type || 'image/jpeg');
+        mimeTypes.push(file.type || '');
+        fileNames.push(file.name || '');
       }
 
-      if (progressEl) progressEl.textContent = `Parsing ${files.length} image${files.length === 1 ? '' : 's'} with OCR + AI…`;
+      if (progressEl) progressEl.textContent = `Reading ${files.length} file${files.length === 1 ? '' : 's'} and parsing the questions with AI…`;
 
-      const res = await window.api.cloKb.importImages(imageBuffers, mimeTypes, courseCode);
+      const res = await window.api.cloKb.importImages(imageBuffers, mimeTypes, courseCode, fileNames);
       if (!res.ok) throw new Error(res.error || 'Import failed');
 
       // Flatten all parsed questions from all images
@@ -1526,22 +1529,23 @@ Week 3: Thevenin's theorem, Norton's theorem
       }
 
       if (kbPendingRecords.length === 0) {
-        if (progressEl) progressEl.textContent = 'No questions could be parsed from the images.';
+        const firstErr = (res.results || []).find(r => !r.ok && r.error);
+        if (progressEl) progressEl.textContent = 'No questions could be parsed from the files.' + (firstErr ? ` (${firstErr.error})` : '');
         return;
       }
 
-      // Build per-image status summary
-      const fileNames = files.map(f => f.name || `Image ${files.indexOf(f) + 1}`);
+      // Build per-file status summary
       const statusLines = (res.results || []).map((imgResult, i) => {
-        const name = fileNames[i] || `Image ${i + 1}`;
+        const name = fileNames[i] || `File ${i + 1}`;
         const parsed = imgResult.ok ? ((imgResult.parsed && imgResult.parsed.parsed_questions) || []).length : 0;
-        if (!imgResult.ok) return `<span style="color:#EF4444;">❌ ${escapeHtml(name)} — failed</span>`;
-        if (parsed === 0)  return `<span style="color:#F59E0B;">⚠️ ${escapeHtml(name)} — no CLO questions found</span>`;
-        return `<span style="color:#10B981;">✅ ${escapeHtml(name)} — ${parsed} question${parsed === 1 ? '' : 's'}</span>`;
+        const pages = imgResult.pages > 1 ? ` (${imgResult.pages} pages)` : '';
+        if (!imgResult.ok) return `<span style="color:#EF4444;">❌ ${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
+        if (parsed === 0)  return `<span style="color:#F59E0B;">⚠️ ${escapeHtml(name)}${pages} — no CLO questions found</span>`;
+        return `<span style="color:#10B981;">✅ ${escapeHtml(name)}${pages} — ${parsed} question${parsed === 1 ? '' : 's'}</span>`;
       }).join('<br/>');
 
       if (progressEl) {
-        progressEl.innerHTML = `Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} — review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-image status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
+        progressEl.innerHTML = `Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} — review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
       }
 
       const reviewSection = document.getElementById('kb-review-section');
@@ -1557,7 +1561,7 @@ Week 3: Thevenin's theorem, Norton's theorem
   }
 
   async function handleKbScanFolder() {
-    const courseCodeEl = document.getElementById('kb-course-code');
+    const courseCodeEl = document.getElementById('kb-course-input');   // KB-COURSE
     const progressEl   = document.getElementById('kb-import-progress');
     const scanBtn      = document.getElementById('btn-kb-scan-folder');
     const importBtn    = document.getElementById('btn-kb-import');
@@ -1579,14 +1583,15 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (!scanRes.ok) throw new Error(scanRes.error);
 
       const { files, folderPath, count } = scanRes;
-      if (progressEl) progressEl.textContent = `Found ${count} image${count === 1 ? '' : 's'} in folder. Parsing with OCR + AI…`;
+      if (progressEl) progressEl.textContent = `Found ${count} file${count === 1 ? '' : 's'} in folder. Reading them and parsing the questions with AI…`;
 
       // Step 2: Send buffers to the same import pipeline
       // files: [{ name, buffer: number[], mimeType }]
       const imageBuffers = files.map(f => new Uint8Array(f.buffer).buffer);
       const mimeTypes    = files.map(f => f.mimeType);
+      const fileNames    = files.map(f => f.name);
 
-      const res = await window.api.cloKb.importImages(imageBuffers, mimeTypes, courseCode);
+      const res = await window.api.cloKb.importImages(imageBuffers, mimeTypes, courseCode, fileNames);
       if (!res.ok) throw new Error(res.error || 'Import failed');
 
       // Flatten parsed questions
@@ -1603,7 +1608,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       }
 
       if (kbPendingRecords.length === 0) {
-        if (progressEl) progressEl.textContent = `Scanned ${count} images but no CLO questions could be parsed. Check that images contain exam questions with CLO annotations.`;
+        if (progressEl) progressEl.textContent = `Scanned ${count} file${count === 1 ? '' : 's'} but no CLO questions could be parsed. Check that they contain exam questions with CLO annotations.`;
         return;
       }
 
@@ -1617,7 +1622,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       }).join('<br/>');
 
       if (progressEl) {
-        progressEl.innerHTML = `✓ Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} from <strong>${count}</strong> images in "<strong>${escapeHtml(folderPath.split('\\').pop() || folderPath)}</strong>". Review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-image status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
+        progressEl.innerHTML = `✓ Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} from <strong>${count}</strong> file${count === 1 ? '' : 's'} in "<strong>${escapeHtml(folderPath.split('\\').pop() || folderPath)}</strong>". Review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
       }
 
       const reviewSection = document.getElementById('kb-review-section');
@@ -1652,9 +1657,9 @@ Week 3: Thevenin's theorem, Norton's theorem
                background:${accepted ? 'var(--bg-input)' : 'rgba(239,68,68,0.05)'};
                opacity:${accepted ? '1' : '0.6'};">
         <input type="checkbox" class="kb-accept-check" data-idx="${i}"
-          ${accepted ? 'checked' : ''} style="margin-top:3px; cursor:pointer;" />
+          ${accepted ? 'checked' : ''} style="margin:3px 0 0; cursor:pointer; width:16px; height:16px; flex:0 0 auto; padding:0;" />
         <div style="flex:1; min-width:0;">
-          <div style="font-size:13px; color:var(--text); margin-bottom:4px; word-break:break-word;">
+          <div style="font-size:13px; color:var(--text); margin-bottom:4px; overflow-wrap:anywhere;">
             ${escapeHtml(r.question_text || '')}
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; font-size:11px;">
@@ -1720,7 +1725,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
   async function handleKbSaveAccepted() {
     const saveBtn = document.getElementById('btn-kb-save-accepted');
-    const courseCodeEl = document.getElementById('kb-course-code');
+    const courseCodeEl = document.getElementById('kb-course-input');   // KB-COURSE
     const courseCode = (courseCodeEl && courseCodeEl.value.trim()) || 'UNKNOWN';
 
     const accepted = kbPendingRecords.filter(r => r._accepted !== false);

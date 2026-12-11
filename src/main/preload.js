@@ -192,7 +192,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // CLO Knowledge Base
-  cloKb: {    importImages: (imageBuffers, mimeTypes, courseCode) => ipcRenderer.invoke('clo-kb:import-images', { imageBuffers, mimeTypes, courseCode }),
+  cloKb: {    importImages: (imageBuffers, mimeTypes, courseCode, fileNames) => ipcRenderer.invoke('clo-kb:import-images', { imageBuffers, mimeTypes, courseCode, fileNames }),
     saveBatch:      (records, courseCode) => ipcRenderer.invoke('clo-kb:save-batch', { records, courseCode }),
     get:            (courseCode) => ipcRenderer.invoke('clo-kb:get', { courseCode }),
     verify:         (id) => ipcRenderer.invoke('clo-kb:verify', id),

@@ -187,4 +187,4 @@ async function terminateWorker() {
   }
 }
 
-module.exports = { recognizePdfBuffer, recognizeImageBuffer, terminateWorker };
+module.exports = { recognizePdfBuffer, recognizeImageBuffer, renderPdfToImages, terminateWorker };

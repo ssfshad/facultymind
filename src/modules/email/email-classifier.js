@@ -1,5 +1,6 @@
 const CATEGORY_SYSTEM_PROMPT = `You are an email triage assistant for a university professor in Bangladesh (Daffodil International University).
 Classify each email into EXACTLY one category. Be strict — do not default to Personal when another category fits better.
+Decide from what the email SAYS (subject and body), never from the sender alone: Google, Microsoft, Facebook, banks and universities each send many different kinds of mail.
 
 CATEGORY RULES (read carefully):
 
@@ -12,8 +13,9 @@ CATEGORY RULES (read carefully):
 → Examples: "Faculty meeting this Thursday", "Please submit your course outline", "Research grant opportunity"
 
 "OTP"
-→ ONLY one-time passwords and login verification codes. Signs: "OTP", "verification code", "your code is", "security code", "two-factor authentication", "login attempt detected".
+→ ONLY an email whose body carries a code to type in. Signs: "OTP", "verification code", "your code is", "security code", "one-time password", and the digits of the code.
 → Examples: "Your OTP is 482910", "Verify your email with code 7823"
+→ NOT security alerts, new sign-in notices, "password changed", "2-Step Verification turned on", account recovery, storage or privacy notices — those carry no code: "Personal" (or "Work" when about a university account).
 → NOT for payment confirmations or bank alerts — those are "Payments"
 
 "Payments"
@@ -41,6 +43,7 @@ Schema: [{"id":"...","category":"...","priority":"...","summary":"..."}]`;
  * Perform batch AI classification on an array of raw emails.
  */
 const BATCH_SIZE = 10; // classify in chunks so model doesn't lose focus
+const BODY_CAP = 900;  // characters of body per email in the prompt (EMAIL-CAT)
 
 async function classifyBatch(aiRouter, emails, apiKey, activeModel) {
   if (!emails || emails.length === 0) return [];
@@ -58,8 +61,9 @@ async function classifyBatch(aiRouter, emails, apiKey, activeModel) {
 }
 
 async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
+  // EMAIL-CAT: the body (fetched for categorising) decides; capped so ten emails fit the local model
   const batchList = emails.map(e => {
-    const body = e.body || e.snippet || '';
+    const body = String(e.body || e.snippet || '').replace(/\s+/g, ' ').trim().slice(0, BODY_CAP);
     return `ID: ${e.id}\nFrom: ${e.from_name} <${e.from_email}>\nSubject: ${e.subject}\nBody: ${body}`;
   }).join('\n\n---\n\n');
 

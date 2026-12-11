@@ -1960,9 +1960,11 @@ function setupIpcHandlers() {
 
   // ── CLO Knowledge Base ────────────────────────────────────────────────────
 
-  ipcMain.handle('clo-kb:import-images', async (_, { imageBuffers, mimeTypes, courseCode }) => {
+  // KB-PDF (2026-12-11): the files are question papers as PDF / DOCX, or photos. Each file becomes
+  // text units (a PDF page, a document, an image) and the CLO parser runs once per unit.
+  ipcMain.handle('clo-kb:import-images', async (_, { imageBuffers, mimeTypes, courseCode, fileNames }) => {
     try {
-      const { recognizeImageBuffer } = require('../modules/blooms/ocr-engine');
+      const kbImport = require('../modules/blooms/kb-import');
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
       let apiKey = null;
       if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
@@ -1973,21 +1975,42 @@ function setupIpcHandlers() {
       const results = new Array(total);
       let completed = 0;
 
-      // Process one image: OCR → AI parse
+      // Process one file: text units (PDF pages / document / OCR'd image) → AI parse per unit
       async function processOne(i) {
         try {
-          const ocrText = await recognizeImageBuffer(Buffer.from(imageBuffers[i]), () => {});
-          if (!ocrText || ocrText.trim().length < 10) {
-            results[i] = { ok: false, error: 'No text extracted', index: i };
+          const name = (Array.isArray(fileNames) && fileNames[i]) || '';
+          const mime = (Array.isArray(mimeTypes) && mimeTypes[i]) || '';
+          const { kind, pages, scanned, units } = await kbImport.textUnits(Buffer.from(imageBuffers[i]), mime, name);
+          if (!units.length) {
+            results[i] = { ok: false, index: i, kind, pages,
+              error: kind === 'pdf' ? 'No text could be read from this PDF' : 'No text extracted' };
           } else {
-            const prompt = bloomsCloParserPrompt(ocrText, courseCode);
-            const resp = await aiRouter.send(prompt.user, {}, {
-              apiKey, model: activeModel, systemPrompt: prompt.system,
-              isJson: true, maxTokens: 1000, preferLocal: true,
-            });
-            const parsed = JSON.parse(resp.text);
-            const qCount = (parsed.parsed_questions || []).length;
-            results[i] = { ok: true, parsed, ocrText, index: i };
+            const parsed = { parsed_questions: [], parse_notes: '' };
+            const notes = [];
+            let lastErr = null;
+            for (let u = 0; u < units.length; u++) {
+              mainWindow?.webContents.send('clo-kb:progress', {
+                current: completed, total, index: i, unit: u + 1, units: units.length, label: units[u].label,
+                questionsFound: parsed.parsed_questions.length,
+              });
+              try {
+                const prompt = bloomsCloParserPrompt(units[u].text, courseCode);
+                const resp = await aiRouter.send(prompt.user, {}, {
+                  apiKey, model: activeModel, systemPrompt: prompt.system,
+                  isJson: true, maxTokens: 1000, preferLocal: true,
+                });
+                const one = JSON.parse(String(resp.text || '').replace(/```json\n?|```/g, '').trim());
+                for (const q of (one.parsed_questions || [])) parsed.parsed_questions.push({ ...q, source_page: units[u].label });
+                if (one.parse_notes) notes.push(`${units[u].label}: ${one.parse_notes}`);
+              } catch (e) {
+                lastErr = e;
+                notes.push(`${units[u].label}: ${e.message}`);
+              }
+            }
+            parsed.parse_notes = notes.join(' | ');
+            if (lastErr && !parsed.parsed_questions.length) throw lastErr;
+            const qCount = parsed.parsed_questions.length;
+            results[i] = { ok: true, parsed, ocrText: units.map(x => x.text).join('\n\n'), index: i, kind, pages, scanned, units: units.length };
             completed++;
             // Send live progress to renderer
             mainWindow?.webContents.send('clo-kb:progress', {
@@ -2142,18 +2165,19 @@ function setupIpcHandlers() {
       if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
 
       const folderPath = result.filePaths[0];
-      const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.bmp'];
+      const kbImport = require('../modules/blooms/kb-import');   // KB-PDF: PDF and DOCX papers too
 
       const files = fs.readdirSync(folderPath)
-        .filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()))
+        .filter(f => kbImport.IMPORT_EXTS.includes(path.extname(f).toLowerCase()))
+        .sort()
         .map(f => ({
           name:     f,
           fullPath: path.join(folderPath, f),
-          mimeType: path.extname(f).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+          mimeType: kbImport.mimeFor(f),
         }));
 
       if (files.length === 0) {
-        return { ok: false, error: `No image files found in "${folderPath}". Add PNG or JPG files and try again.` };
+        return { ok: false, error: `No question papers found in "${folderPath}". Add PDF, DOCX, PNG or JPG files and try again.` };
       }
 
       // Read all image buffers

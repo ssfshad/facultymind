@@ -243,6 +243,14 @@ async function handleBloomRedirect() {
 function refersToClipboard(q) {
   return /\b(copied|clipboard|this (link|url|page|address)|that (link|url)|the (link|url) (i|you) (just )?(copied|have))\b/i.test(q);
 }
+// VAULT-CLIP2 (live 2026-12-11: "copy the video link" worked, then "save it in the vault" asked what to
+// save): "it / that / the link / the video link" with nothing else named means what was just copied,
+// as long as the sentence is not about a note, a password or a file.
+function pointsAtCopiedLink(q) {
+  const t = String(q || '');
+  if (/\b(note|password|credential|login|username|file|document)\b/i.test(t)) return false;
+  return /\b(it|that|this|the (link|url|address)|(the |this |that )?(video|youtube|yt|page|site|website|web page|article)( link| url)?)\b/i.test(t);
+}
 function readClipboardText() {
   try { return String(require('electron').clipboard.readText() || '').trim(); } catch (_) { return ''; }
 }
@@ -257,6 +265,15 @@ async function handleVaultSave(intent, { db, vaultDir }) {
   let url        = intent.entities?.url  || '';
   const password = intent.entities?.password || '';
   const username = intent.entities?.username || '';
+
+  // VAULT-CLIP2: the model sometimes echoes the words ("the youtube link") as the url; that is not a link.
+  if (url && !/^(https?:\/\/|www\.)/i.test(String(url).trim())) url = '';
+  if (raw && /^(it|that|this|the (video |youtube |yt )?(link|url|video))$/i.test(String(raw).trim())) raw = '';
+  // "save it in the vault" right after "copy the link": a web link on the clipboard is what is meant.
+  if (!raw && !url && !password && !refersToClipboard(intent.raw_query || '') && pointsAtCopiedLink(intent.raw_query || '')) {
+    const m = readClipboardText().match(/^\s*(https?:\/\/\S+)\s*$/i);
+    if (m) url = m[1];
+  }
 
   // "save this link / the link you just copied": nothing named, so take it from the clipboard.
   if (!raw && !url && !password && refersToClipboard(intent.raw_query || '')) {
