@@ -170,7 +170,8 @@ function buildQuestions(clause, apps) {
 // the clause, code knows exactly where the free text starts (measured live
 // 2026-09-21: FastRoute's END word is reliable, its START word wavers between
 // neighbours on notes, e.g. "akrit" 0.53 over "call").
-const POLITE = '(?:(?:can|could|would) you |please |lets |let\'s |now |and |then |just )*';
+// DEMO-CORPUS (2026-12-11): the same lead-ins rules.js accepts ("hey dash search X" used to keep "hey dash" in the query).
+const POLITE = '(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let\'s|now|just|and|then)[\\s,]+)*';
 // Whisper writes the breath after the verb as a comma, a full stop or a question
 // mark: "Type, I just built an app.", "Can you type? I just wrote an app." (live
 // 2026-11-20: with only a space allowed here the comma form missed the prefix, the
@@ -184,7 +185,7 @@ const TYPE_VERB = '(?:' + IT_DOWN + '|type(?:\\s+(?:out|in))?|write(?:\\s+(?:dow
 const PREFIX = {
   remember_note: new RegExp('^' + POLITE + '(?:add (?:a |another )?(?:quick )?note(?: that| to| saying|:)?|make a note(?: that| to| of)?|take a note(?: that| to)?|remember(?: that| to)?|remind me(?: that| to)?|note(?: down)?(?: that)?)\\s+', 'i'),
   type_text: new RegExp('^' + POLITE + TYPE_VERB + AFTER_VERB + '(?!a title|the title)', 'i'),
-  web_search: new RegExp('^' + POLITE + '(?:(?:google |web )?search(?: the web| google| online)?(?: for)?|google|look up|look for)\\s+', 'i')
+  web_search: new RegExp('^' + POLITE + '(?:(?:do|run|make) (?:a |an )?(?:quick )?(?:google |web |internet )?search(?: for| of| on)?|(?:google |web )?search(?: the web| google| online| on google| in google)?(?: for)?|google|look up|look for|find)\\s+', 'i')
 };
 // "Type in Notepad. I just built an app": where to type is not what to type (live
 // 2026-11-20: "Notepad, I just built an app" went into Notepad). A place that can

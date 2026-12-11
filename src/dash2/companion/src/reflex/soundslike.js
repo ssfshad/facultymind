@@ -3,7 +3,7 @@
 // not match those to Notepad. This is the sound half: when FastRoute is sure the
 // person wants an app opened but cannot say which, compare what was heard with
 // every app's spoken names by spelling distance and take a clear winner.
-const VERB = /^(?:(?:can|could|would) you |please |and |then |now |lets |let's |just )*(?:open(?: up)?|launch|start|go to|switch to|bring up|pull up)\s+(?:the |my |a |an |of )?/i;
+const VERB = /^(?:(?:can|could|would) you |please |and |then |now |lets |let's |just |hey |ok |okay |dash,? )*(?:open(?: up)?|launch|start|go to|switch to|bring up|pull up|take me to|navigate to|visit|head to|jump to)\s+(?:the |my |a |an |of )?/i;
 const TAIL = /\s+(?:app|application|program|window|browser|for me|please|now|real quick)[\s.,!?]*$/i;
 
 const squash = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');

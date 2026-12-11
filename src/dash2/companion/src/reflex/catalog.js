@@ -12,7 +12,7 @@ const ALIASES = [
   [/^(mozilla )?firefox$/i, 'firefox'],
   [/^arc$/i, 'arc, the arc browser'],
   [/^visual studio code$/i, 'vs code, visual studio code, code editor'],
-  [/^file explorer$/i, 'files, file explorer, my files, explorer'],
+  [/^file explorer$/i, 'files, file explorer, my files, explorer, file manager, windows explorer, the files app'],
   [/^settings$/i, 'settings, windows settings'],
   [/^calculator$/i, 'calculator'],
   [/^camera$/i, 'camera, take a photo, photo booth'],
@@ -115,16 +115,38 @@ function detectDefaultBrowser(execFileFn = require('child_process').execFile) {
 
 function hasAlias(name) { return ALIASES.some(([re]) => re.test(name)); }
 
-async function loadCatalog(probe, log) {
+// DEMO-BROWSER (live 2026-12-11: "open brave" opened nothing): the Start-menu scan was the only source of apps, so a
+// browser it missed, or a scan that failed, left nothing to open. Browsers registered in Windows' App Paths, File
+// Explorer and Notepad are added as "exe:<path>" entries (started directly by the executor). A Start-menu entry of
+// the same name wins, so nothing changes on a PC where the scan is complete.
+function fallbackApps({ browserExe, env = process.env } = {}) {
+  const exeOf = browserExe || require('./executor').browserExe;
+  const out = [];
+  for (const [name, word] of [['Brave', 'brave'], ['Google Chrome', 'chrome'], ['Microsoft Edge', 'edge'], ['Firefox', 'firefox'], ['Opera', 'opera']]) {
+    let exe = null;
+    try { exe = exeOf(word); } catch (_) { exe = null; }
+    if (exe) out.push({ name, appId: 'exe:' + exe });
+  }
+  const win = env.SystemRoot || env.windir || 'C:\\Windows';
+  out.push({ name: 'File Explorer', appId: 'exe:' + win + '\\explorer.exe' });
+  out.push({ name: 'Notepad', appId: 'exe:' + win + '\\notepad.exe' });
+  return out;
+}
+
+async function loadCatalog(probe, log, opts = {}) {
+  const extra = typeof opts.fallbackApps === 'function' ? opts.fallbackApps : fallbackApps;
+  let fallback = [];
+  try { fallback = extra() || []; } catch (_) { fallback = []; }
+  const defaultBrowser = await detectDefaultBrowser().catch(() => null);
   try {
     const r = await probe.request('apps.list', {}, 8000);
-    const apps = buildCatalog(r && r.apps, { defaultBrowser: await detectDefaultBrowser().catch(() => null) });
-    if (log) log('[reflex] catalog: ' + apps.length + ' apps (' + ((r && r.apps) || []).length + ' in Start)');
+    const apps = buildCatalog(((r && r.apps) || []).concat(fallback), { defaultBrowser });
+    if (log) log('[reflex] catalog: ' + apps.length + ' apps (' + ((r && r.apps) || []).length + ' in Start, ' + fallback.length + ' built in)');
     return apps;
   } catch (e) {
-    if (log) log('[reflex] catalog failed: ' + e.message);
-    return [];
+    if (log) log('[reflex] catalog failed: ' + e.message + ' (keeping the ' + fallback.length + ' built-in apps)');
+    return buildCatalog(fallback, { defaultBrowser });
   }
 }
 
-module.exports = { buildCatalog, loadCatalog, detectDefaultBrowser, applyDefaultBrowser, MAX_APPS };
+module.exports = { buildCatalog, loadCatalog, fallbackApps, detectDefaultBrowser, applyDefaultBrowser, MAX_APPS };

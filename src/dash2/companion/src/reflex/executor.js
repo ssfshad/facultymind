@@ -127,6 +127,13 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
   }
 
   function launch(appId) {
+    // DEMO-BROWSER: an "exe:" entry (a browser from App Paths, explorer.exe, notepad.exe) is started directly, no shell.
+    if (/^exe:/i.test(String(appId))) {
+      const child = start(String(appId).slice(4), [], { detached: true, stdio: 'ignore', windowsHide: false });
+      if (child.on) child.on('error', (e) => say('[reflex] launch failed: ' + e.message));
+      child.unref();
+      return;
+    }
     // explorer resolves both classic shortcuts and Store app ids.
     // A "shell:" id (DASH's This PC entry) is already a full target; an app id goes under AppsFolder.
     const target = /^shell:/i.test(String(appId)) ? String(appId) : 'shell:AppsFolder\\' + appId;

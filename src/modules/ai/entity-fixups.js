@@ -153,10 +153,11 @@ const URL_RE = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/i;
 function vaultQuery(text) {
   return String(text || '')
     .replace(/[?!.]+$/g, ' ')
-    .replace(/\b(can you|could you|please|dash|hey|for me|i (saved|stored|kept|put)( it)?|did i save|have i saved|i have saved|do i have)\b/gi, ' ')
+    .replace(/\b(can you|could you|please|dash|hey|okay|ok|now|just|for me|i (saved|stored|kept|put)( it)?|did i (just )?(save|store|keep)|have i (just )?(saved|stored|kept)|i have saved|do i have|are there|is there|which|tell me|show me|anything)\b/gi, ' ')
     .replace(/\b(find|search( for)?|look (up|for)|locate|where('s| is| did)|what did i save( about)?|what'?s|what is|what do i have|list|show( me)?|open|get|fetch|khuje dao|ber koro|kothay rakhsilam|dekhao)\b/gi, ' ')
     .replace(/\b(in|inside|from|on|at)\s+(my\s+|the\s+)?(local\s+)?vault\b/gi, ' ')
-    .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|save kora)\b/gi, ' ')
+    .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|what|whats|save kora)\b/gi, ' ')
+    .replace(/[,:;!?]+/g, ' ')   // DEMO-CORPUS: "hey dash, what link ..." left a comma behind
     .replace(/\s+/g, ' ').trim();
 }
 

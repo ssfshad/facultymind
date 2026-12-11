@@ -100,7 +100,7 @@ test('calibration start: the plain words, close mishearings and the two seeded m
 });
 
 test('calibration: near misses become pairs, exact hits and wild misses do not, skipping works', () => {
-  const c = createCalibration({ extra: ['open brave'], similarity, max: 5 });
+  const c = createCalibration({ extra: ['open brave', 'open notepad'], similarity, max: 5 });   // DEMO-CAL: the demo lines now follow the extras
   assert.equal(c.current().text, 'open brave');
   assert.equal(c.hear('Open Brave.').pair, null);                           // exact
   assert.equal(c.current().text, 'open notepad');

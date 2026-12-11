@@ -2434,7 +2434,10 @@ function handsFollowUp(text) { return Boolean(handsOn() && agent && !agent.activ
 function handsAppNames() { try { return (handsAppList() || []).map((a) => a.name); } catch (_) { return []; } }
 function launchApp(appId) {
   const { spawn } = require('child_process');
-  const child = spawn('explorer.exe', ['shell:AppsFolder\\' + appId], { detached: true, stdio: 'ignore', windowsHide: true });
+  // DEMO-BROWSER: "exe:<path>" entries (catalog.fallbackApps) start directly; Store / Start-menu ids go through explorer.
+  const exe = /^exe:/i.test(String(appId)) ? String(appId).slice(4) : null;
+  const child = exe ? spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false })
+    : spawn('explorer.exe', ['shell:AppsFolder\\' + appId], { detached: true, stdio: 'ignore', windowsHide: true });
   if (child.on) child.on('error', (e) => console.log('[hands] launch failed: ' + e.message));
   child.unref();
 }
@@ -3970,7 +3973,7 @@ function maybeOfferCalibration() {
     if (!rtFree() || !rtPersonHere() || (agent && agent.active())) return false; // not now: try again later
     hooks.tourPrefs.set('calibration_offered', true);
     routeLog('offered voice calibration (first run)');
-    send('guide:bubble', { text: 'Want me to learn your voice? It takes about 3 minutes, and I will understand you better after.', hint: 'You hold the talk key and say each line I show. Skip any time.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
+    send('guide:bubble', { text: 'Want me to learn your voice? About 2 minutes: you read 24 short lines, and I learn how your words come out.', hint: 'Hold the talk key and say each line I show. Say "skip" or "stop" any time; "calibrate my voice" starts it again later.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
     return true;
   } catch (_) { return true; }
 }
@@ -3978,9 +3981,9 @@ function scheduleCalibrationOffer() {
   if (calOfferTimer) return;
   const first = setTimeout(() => {
     if (maybeOfferCalibration()) return;
-    calOfferTimer = setInterval(() => { if (maybeOfferCalibration()) { clearInterval(calOfferTimer); calOfferTimer = null; } }, 2 * 60 * 1000);
+    calOfferTimer = setInterval(() => { if (maybeOfferCalibration()) { clearInterval(calOfferTimer); calOfferTimer = null; } }, 60 * 1000);
     if (calOfferTimer.unref) calOfferTimer.unref();
-  }, 90 * 1000);
+  }, 30 * 1000);   // DEMO-CAL (Shad, 2026-12-11): offered soon after the first start, not a minute and a half later
   if (first.unref) first.unref();
 }
 // ---- voice calibration: say the phrases DASH hears most; what the engine writes for your voice is learned ----
