@@ -575,9 +575,16 @@ function setupGlobalDropZone() {
   if (!overlay) return;
 
   let dragCounter = 0;
+  // VAULT-DROP: the Vault keeps dropped files itself (all of them, encrypted); the smart drop
+  // overlay covered it and sent only the first file to smart route, so it stands aside there.
+  const vaultOwnsDrop = () => {
+    const v = document.getElementById('view-vault');
+    return !!v && !v.classList.contains('hidden');
+  };
 
   window.addEventListener('dragenter', (e) => {
     e.preventDefault();
+    if (vaultOwnsDrop()) return;
     if (e.dataTransfer.types.includes('Files')) {
       dragCounter++;
       overlay.classList.remove('hidden');
@@ -590,6 +597,7 @@ function setupGlobalDropZone() {
 
   window.addEventListener('dragleave', (e) => {
     e.preventDefault();
+    if (vaultOwnsDrop()) return;
     dragCounter--;
     if (dragCounter === 0) {
       overlay.classList.add('hidden');
@@ -600,6 +608,7 @@ function setupGlobalDropZone() {
     e.preventDefault();
     dragCounter = 0;
     overlay.classList.add('hidden');
+    if (vaultOwnsDrop()) return;
 
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
