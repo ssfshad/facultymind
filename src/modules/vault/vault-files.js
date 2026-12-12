@@ -42,21 +42,28 @@ function saveFile(db, dir, { name, bytes, mime, title }) {
   const file = crypto.randomBytes(16).toString('hex') + '.bin';
   fs.writeFileSync(path.join(dir, file), sc.vaultEncryptBytes(buf));
   const meta = { file, name: clean, mime: mime || guessMime(clean), size: buf.length };
+  let id;
   try {
-    return Number(db.prepare(`INSERT INTO vault_items (title, type, content_enc, password_enc, username_enc, url, is_favorite)
+    id = Number(db.prepare(`INSERT INTO vault_items (title, type, content_enc, password_enc, username_enc, url, is_favorite)
                               VALUES (?, 'file', ?, '', '', '', 0)`)
       .run(String(title || clean).slice(0, 200), sc.vaultEncrypt(JSON.stringify(meta))).lastInsertRowid);
   } catch (e) {
     try { fs.unlinkSync(path.join(dir, file)); } catch (_) {}
     throw e;
   }
+  // VAULT-TEXT: the words inside are read after the save returns (OCR can take seconds)
+  setImmediate(() => {
+    if (!db.open) return;
+    indexText(db, dir, id).catch(err => { if (db.open) console.warn(`[vault] could not index "${clean}": ${err.message}`); });
+  });
+  return id;
 }
 
 function fileMeta(db, id) {
   const row = db.prepare('SELECT id, title, type, content_enc FROM vault_items WHERE id=?').get(id);
   if (!row) throw new Error('That vault item no longer exists.');
   if (row.type !== 'file') throw new Error('That vault item is not a file.');
-  const meta = JSON.parse(sc.vaultDecrypt(row.content_enc));
+  const { text, ...meta } = JSON.parse(sc.vaultDecrypt(row.content_enc)); // text: search only (VAULT-TEXT)
   if (!/^[a-f0-9]{32}\.bin$/.test(meta.file)) throw new Error('Damaged vault file record.');
   return { ...meta, title: row.title };
 }
@@ -77,4 +84,20 @@ function deleteBlob(db, dir, id) {
   } catch (_) { /* not a file item, or already gone */ }
 }
 
-module.exports = { saveFile, readFile, fileMeta, deleteBlob, safeName, guessMime, RISKY, MAX_BYTES };
+/**
+ * VAULT-TEXT: read the words inside a stored file and keep them (encrypted, in the same
+ * content_enc JSON as `text`) so search can match them. Runs after the save, in the background;
+ * '' is stored too, so a file with no readable text is not read again.
+ */
+async function indexText(db, dir, id, deps) {
+  const f = readFile(db, dir, id);
+  const text = await require('./vault-text').fileText(f.bytes, f.name, f.mime, deps);
+  const row = db.prepare("SELECT content_enc FROM vault_items WHERE id=? AND type='file'").get(id);
+  if (!row) return 0;                                   // deleted while it was being read
+  const meta = JSON.parse(sc.vaultDecrypt(row.content_enc));
+  meta.text = text;
+  db.prepare('UPDATE vault_items SET content_enc=? WHERE id=?').run(sc.vaultEncrypt(JSON.stringify(meta)), id);
+  return text.length;
+}
+
+module.exports = { saveFile, readFile, fileMeta, deleteBlob, indexText, safeName, guessMime, RISKY, MAX_BYTES };

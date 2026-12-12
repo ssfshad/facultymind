@@ -1481,6 +1481,13 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // VAULT-TEXT: the Vault search box matches the words inside files and notes (decrypted here, never sent to the renderer whole)
+  ipcMain.handle('vault:search-text', async (_, query) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try { return { ok: true, data: require('../modules/ai/dash-commands').vaultTextMatches(dbHandle, String(query || '').slice(0, 200)) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+
   ipcMain.handle('vault:open-file', async (_, { id, action }) => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
     try {

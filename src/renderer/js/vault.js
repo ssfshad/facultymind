@@ -691,10 +691,12 @@ const VaultModule = (() => {
 
   // ── Search Overlay ─────────────────────────────────────────────────────────
 
-  function renderSearchResults(query) {
+  let _searchSeq = 0;
+  async function renderSearchResults(query) {
     const container = document.getElementById('vault-search-results');
     if (!container) return;
     if (!query.trim()) { container.innerHTML = ''; return; }
+    const seq = ++_searchSeq;
 
     let results = items;
     if (window.Fuse) {
@@ -702,6 +704,20 @@ const VaultModule = (() => {
       results = fuse.search(query).map(r => r.item);
     } else {
       results = items.filter(i => i.title.toLowerCase().includes(query.toLowerCase()));
+    }
+
+    // VAULT-TEXT: then the items whose text (inside a file, a note) holds every word
+    const snippets = {};
+    if (window.api?.vault?.searchText) {
+      try {
+        const res = await window.api.vault.searchText(query);
+        if (seq !== _searchSeq) return;   // a newer keystroke already rendered
+        for (const m of (res.ok ? res.data : [])) {
+          const item = items.find(i => i.id === m.id);
+          if (!item) continue;
+          if (!results.includes(item)) { results.push(item); snippets[item.id] = m.snippet; }
+        }
+      } catch (_) { /* title results still shown */ }
     }
 
     if (results.length === 0) {
@@ -714,7 +730,7 @@ const VaultModule = (() => {
       return `
         <div class="vault-search-result" data-action="vault-scroll" data-arg="${item.id}">
           <span>${icons[item.type] || '📋'}</span>
-          <span style="flex:1">${escHtml(item.title)}</span>
+          <span style="flex:1; min-width:0">${escHtml(item.title)}${snippets[item.id] ? `<div style="font-size:12px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escHtml(snippets[item.id])}</div>` : ''}</span>
           <span style="font-size:11px; color:var(--text-dim); text-transform:capitalize">${item.type}</span>
         </div>
       `;

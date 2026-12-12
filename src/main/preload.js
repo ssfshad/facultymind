@@ -177,6 +177,7 @@ contextBridge.exposeInMainWorld('api', {
     decrypt:  (enc) => ipcRenderer.invoke('vault:decrypt', enc),
     delete:   (id) => ipcRenderer.invoke('vault:delete', id),
     saveFile: (opts) => ipcRenderer.invoke('vault:save-file', opts),
+    searchText: (q) => ipcRenderer.invoke('vault:search-text', q),
     openFile: (id, action) => ipcRenderer.invoke('vault:open-file', { id, action }),
     fileInfo: (id) => ipcRenderer.invoke('vault:file-info', id),
     onChanged: (cb) => ipcRenderer.on('vault:changed', (_, d) => cb(d)),
