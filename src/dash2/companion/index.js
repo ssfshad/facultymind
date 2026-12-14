@@ -2434,7 +2434,10 @@ function handsFollowUp(text) { return Boolean(handsOn() && agent && !agent.activ
 function handsAppNames() { try { return (handsAppList() || []).map((a) => a.name); } catch (_) { return []; } }
 function launchApp(appId) {
   const { spawn } = require('child_process');
-  const child = spawn('explorer.exe', ['shell:AppsFolder\\' + appId], { detached: true, stdio: 'ignore', windowsHide: true });
+  // DEMO-BROWSER: "exe:<path>" entries (catalog.fallbackApps) start directly; Store / Start-menu ids go through explorer.
+  const exe = /^exe:/i.test(String(appId)) ? String(appId).slice(4) : null;
+  const child = exe ? spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: false })
+    : spawn('explorer.exe', ['shell:AppsFolder\\' + appId], { detached: true, stdio: 'ignore', windowsHide: true });
   if (child.on) child.on('error', (e) => console.log('[hands] launch failed: ' + e.message));
   child.unref();
 }
@@ -3626,7 +3629,7 @@ function pttStart() {
   }
   if (state.capturing) { flash('Listening to a meeting right now. Stop that first to talk to me.', 3500); return; }
   const gs = guide ? guide.status().state : 'idle';
-  if (guide && guide.active() && gs !== 'pointing' && gs !== 'explaining') return;   // mid-read: let it finish
+  if (guide && guide.active() && gs !== 'pointing' && gs !== 'explaining' && ptt.mode !== 'dictate') return;   // mid-read: let it finish (DICT-WINS: dictation still starts)
   // The renderer cancels speech on this press. Its estimated echo window must
   // end too, or the first command after an interruption is silently discarded.
   speakMuteUntil = 0;
@@ -3664,12 +3667,21 @@ function pttStart() {
 // meet the paste. Hands-free (latched), each pause types its segment at once: no key is held then.
 function dictateContinues() { return dict.st && Date.now() - dict.lastAt < 30000; }
 function dictateDown() {
-  if (ptt.held && ptt.mode !== 'dictate') return;           // the talk key is in use
+  // DICT-WINS (live 2026-12-11: "how are you" said under Ctrl+Win was answered as a question). The dictation key
+  // used to give up when a talk press was still in flight (Ctrl shared with Ctrl+Alt, or the open mic), so the
+  // words went out as a command. Now it ends that press and takes over: what was said before stays a command,
+  // everything under Ctrl+Win is typed.
+  if (ptt.held && ptt.mode !== 'dictate') { routeLog('dictate key: taking over from the talk press'); pttStop('release'); }
   if (dict.latched) { dict.ignoreUp = true; dictateEnd('tap'); return; }
   if (ptt.held) return;
   ptt.mode = 'dictate';
   pttStart();
-  if (!ptt.held) { ptt.mode = null; return; }              // pttStart declined (overlay hidden, meeting on...)
+  if (!ptt.held) {                                          // pttStart declined (overlay hidden, meeting on...)
+    ptt.mode = null;
+    routeLog('dictate key: declined (' + (!win || win.isDestroyed() || !win.isVisible() ? 'overlay hidden' : state.capturing ? 'meeting capture' : 'busy') + ')');
+    flash('Dictation did not start. Let go and press Ctrl+Win again.', 2500);
+    return;
+  }
   flash('Dictating. Release to type.', 1500);
 }
 function dictateUp() {
@@ -3773,6 +3785,7 @@ async function pttStop(reason) {
     sayNeutral(heardText(ptt.lastPartial), keyUpAt);
     ptt.flushing = true;
     try { await getListener().flush(); } catch (e) { console.log('[listen] ' + e.message); } finally { ptt.flushing = false; }
+    if (ptt.press !== press) return;   // DICT-WINS: a newer press (dictation took over) owns the pill and the listener now
     await hearWholePress(pcm, press);
     routeHeldOnRelease();
     if (!ptt.finals) { flash('I did not catch that. Hold the key and speak.', 3000); restoreKnotState(); }
@@ -3970,7 +3983,7 @@ function maybeOfferCalibration() {
     if (!rtFree() || !rtPersonHere() || (agent && agent.active())) return false; // not now: try again later
     hooks.tourPrefs.set('calibration_offered', true);
     routeLog('offered voice calibration (first run)');
-    send('guide:bubble', { text: 'Want me to learn your voice? It takes about 3 minutes, and I will understand you better after.', hint: 'You hold the talk key and say each line I show. Skip any time.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
+    send('guide:bubble', { text: 'Want me to learn your voice? About 2 minutes: you read 24 short lines, and I learn how your words come out.', hint: 'Hold the talk key and say each line I show. Say "skip" or "stop" any time; "calibrate my voice" starts it again later.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
     return true;
   } catch (_) { return true; }
 }
@@ -3978,9 +3991,9 @@ function scheduleCalibrationOffer() {
   if (calOfferTimer) return;
   const first = setTimeout(() => {
     if (maybeOfferCalibration()) return;
-    calOfferTimer = setInterval(() => { if (maybeOfferCalibration()) { clearInterval(calOfferTimer); calOfferTimer = null; } }, 2 * 60 * 1000);
+    calOfferTimer = setInterval(() => { if (maybeOfferCalibration()) { clearInterval(calOfferTimer); calOfferTimer = null; } }, 60 * 1000);
     if (calOfferTimer.unref) calOfferTimer.unref();
-  }, 90 * 1000);
+  }, 30 * 1000);   // DEMO-CAL (Shad, 2026-12-11): offered soon after the first start, not a minute and a half later
   if (first.unref) first.unref();
 }
 // ---- voice calibration: say the phrases DASH hears most; what the engine writes for your voice is learned ----

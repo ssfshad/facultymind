@@ -13,6 +13,7 @@ const common = require('./common');
 const POLITE = '(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let\'s|now|just|and|then)[\\s,]+)*';
 const lead = (body) => new RegExp('^' + POLITE + '(?:' + body + ')\\b', 'i');
 
+const COPY_LINK = lead('(?:copy|grab|get)(?: me)? (?:the |this |that )?(?:current |this |page |video |website |site |tab |youtube |video\x27s |page\x27s )*(?:link|url|address|web address)(?: (?:of|to|for) (?:this|the|that) (?:page|video|tab|site|website))?(?!\\s+(?:to|into|in)\\s+(?:my |the )?vault)');
 // Order matters: the first rule that matches names the intent.
 const RULES = [
   ['dismiss', lead('thanks|thank you|that is all|that\'s all|never mind|nevermind|wind (?:it )?up|rewind|unwind|wind (?:it )?back|all done|that will do|go away')],
@@ -25,6 +26,9 @@ const RULES = [
   // "bring chrome to the front", "where is my Word window", "open FacultyMind": a window that is already open.
   ['focus_window', { test: (t) => !!common.focusTarget(t) }],
   ['keys', { test: (t) => !!common.keysFor(t) }],
+  // "copy the link", "copy this video's link", "copy the page url": the address bar, copied, closed (never Ctrl+A).
+  // QA (2026-12-11): "grab/get ... address" alone is a question about a place, not the page link
+  ['copy_link', { test: (t) => COPY_LINK.test(t) && !(/\b(?:grab|get)\b/i.test(t) && !/\b(?:link|url)\b/i.test(t)) }],
   // Tabs before "next": "next tab" is a tab switch, not the next step.
   ['next_tab', lead('next tab|switch tabs?|(?:go to |switch to )?the next tab')],
   // "then" / "next one" on their own move to the next step (whole sentence only: "then open Chrome" is a command).
@@ -35,7 +39,9 @@ const RULES = [
   ['run_routine', lead('(?:run|replay|repeat|do) (?:my|the|that) (?:routine|again)|do that again|run my routine')],
   ['remember_note', lead('(?:add|make|take) (?:a |another )?(?:quick )?note|remember(?: that| to)?|remind me|note(?: down)?(?: that)?')],
   ['type_text', lead('(?:type|write|enter)(?: out| in| down)?')],
-  ['web_search', lead('(?:google |web )?search|google|look up|look for')],
+  ['web_search', lead('(?:google |web )?search|google|look up|look for|(?:do|run|make) (?:a |an )?(?:quick )?(?:google |web |internet )?search')],
+  // "find pizzaburg near DIU on google": a find that names the web is a search (a plain "find X" stays with the vault / Hands)
+  ['web_search', new RegExp('^' + POLITE + '(?:find|look for|search)\\b.*\\bon (?:google|the web|the internet)(?:[\\s,]+(?:please|now|for me))*[\\s.!?]*$', 'i')],
   ['new_tab', lead('(?:open |make )?(?:a )?new (?:empty )?tab')],
   ['close_tab', lead('close (?:this |the )?(?:tab|document|window)')],
   ['new_item', lead('(?:create|make|start|open) (?:a )?new (?:note|document|file|doc|window)')],
@@ -46,13 +52,17 @@ const RULES = [
   ['volume_up', lead('(?:a (?:bit|little|tad) )?(?:(?:turn (?:the )?)?volume up|louder|(?:make|turn) it louder|(?:turn|crank|bump|nudge) (?:it|the (?:volume|music|sound|audio)) up|(?:turn|crank|bump|nudge) up(?: the (?:volume|music|sound|audio))?|(?:raise|increase) the (?:volume|sound))')],
   ['volume_down', lead('(?:a (?:bit|little|tad) )?(?:(?:turn (?:the )?)?volume down|quieter|softer|(?:make|turn) it (?:quieter|softer)|(?:turn|bring|nudge) (?:it|the (?:volume|music|sound|audio)) down|(?:turn|bring|nudge) down(?: the (?:volume|music|sound|audio))?|(?:lower|decrease) the (?:volume|sound|music))')],
   ['mute', lead('(?:un)?mute')],
-  ['play_pause', lead('play|pause|resume')],
+  // Whole-sentence only: "play", "pause it", "resume the music". "Play the first video" is a task for Hands
+  // (live 2026-12-11 it pressed the media key and nothing happened).
+  ['play_pause', { test: (t) => MEDIA_KEY.test(t) }],
   ['screenshot', lead('(?:take )?(?:a )?screenshot|screen shot')],
   ['brief', lead('what(?:\'s| is) on my plate|what(?:\'s| is) my day|my (?:day|agenda|priorities)|brief me|what do i have (?:today|on today|going on|on my plate)|what(?:\'s| is) (?:on )?(?:today|my schedule)')],
-  ['open_site', lead('(?:open|go to|pull up|bring up|launch) (?:the )?(?:website|site)|(?:open|go to|pull up|bring up) [a-z0-9.-]+ ?(?:dot|\\.) ?(?:com|org|net|ai|io|dev|app|co|edu|gov)')],
-  ['open_app', lead('(?:open(?: up)?|launch|start|switch to|bring up|pull up|go to)')],
+  ['open_site', lead('(?:open|go to|pull up|bring up|launch|take me to|navigate to|visit) (?:the )?(?:website|site)|(?:open|go to|pull up|bring up|take me to|navigate to|visit) [a-z0-9.-]+ ?(?:dot|\\.) ?(?:com|org|net|ai|io|dev|app|co|edu|gov)')],
+  ['open_app', lead('(?:open(?: up)?|launch|start|switch to|bring up|pull up|go to|take me to|navigate to|visit|head to|jump to)')],
 ];
 const QUESTION = /^\s*(?:what|who|when|why|which|where|how|is|are|can|could|do|does|did|should|would|will|explain|tell me|define|translate|convert|calculate)\b/i;
+// The media key, said as a whole sentence. Exported for the router (FastRoute may still say play_pause).
+const MEDIA_KEY = new RegExp('^' + POLITE + '(?:play|pause|unpause|resume)(?: (?:it|this|that|the (?:music|video|song|track|audio|playback|movie)|music|playback|again))?(?:[\\s,]+(?:please|now|for me|again))*[\\s.!?]*$', 'i');
 const FILLER = /^\s*(?:(?:alright|okay|ok|great|cool|nice|hmm+|uh+|um+|yeah|yes|no|right|so|well|hold on|one sec|wait|moving on|(?:lets|let's) (?:move on|go|continue|see))[\s.,!?]*)+$/i;
 
 function answer(choice, confidence, extra) { return Object.assign({ choice, confidence }, extra || {}); }
@@ -88,8 +98,18 @@ function defaultBrowser(apps) {
 }
 
 // apps: the catalog ({ key, name, describe }); sites: keys of router.SITES.
+// "youtube open", "notepad kholo" (Bangla word order): read as "open youtube" / "open notepad".
+const VERB_LAST = new RegExp('^(' + POLITE + ')([a-z][a-z0-9. ]{2,30}?)\\s+(?:open|kholo|khulo)(?:\\s+koro)?((?:[\\s,]+(?:please|now|for me))*[\\s.!?]*)$', 'i');
+const NOT_A_LAUNCH = /\b(?:is|are|was|were|isn'?t|not|still|already|left|leave|keep|kept|stay|stays|it|i|why|when)\b/i;
+// "visit / head to / jump to" open a SITE that is named ("visit youtube"); they never launch an app
+// ("visit the camera shop" used to open Camera).
+const SITE_ONLY_VERB = new RegExp('^' + POLITE + '(?:visit|head to|jump to)\\b', 'i');
 function ruleAnswers(clause, { apps = [], sites = [] } = {}) {
-  const text = String(clause || '').trim();
+  // QA (2026-12-11): only a bare "<name> open". A question or a statement ("is brave open", "keep notepad open",
+  // "youtube is open") is left as it is, so nothing is launched by a sentence that merely ends in "open".
+  const said = String(clause || '').trim();
+  const text = QUESTION.test(said.replace(new RegExp('^' + POLITE, 'i'), '')) || NOT_A_LAUNCH.test(said) ? said
+    : said.replace(VERB_LAST, (m, lead, what, end) => lead + 'open ' + what + end);
   const ws = text.split(/\s+/).filter(Boolean);
   const answers = {
     intent: answer('none', 0.5),
@@ -109,6 +129,10 @@ function ruleAnswers(clause, { apps = [], sites = [] } = {}) {
   // A question that is really about the screen reads as a guide ask.
   if (intent === 'ask' && /\b(this|that|here|screen|window|button|menu|tab|icon|click|open|setting|settings)\b/i.test(text) && /\b(how|where|which)\b/i.test(text)) intent = 'guide';
   answers.intent = answer(intent, intent === 'none' ? 0.5 : 0.7);
+  if (intent === 'open_app' && SITE_ONLY_VERB.test(text) && !siteNamed(text, sites)) {
+    intent = 'none';
+    answers.intent = answer('none', 0.5);
+  }
   if (intent === 'open_app') {
     // "hey dash, open calculator": the sound check sees only the verb and the name.
     const bare = text.replace(new RegExp('^' + POLITE, 'i'), '');
@@ -326,7 +350,7 @@ function namesTarget(text, apps = []) {
 // "open notepad", "launch chrome": one verb and an app name, nothing more.
 // The reflex layer does that in well under a second; Hands would take a
 // screenshot first. Everything else that names an app is Hands' job.
-const LAUNCH_ONLY = /^(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let's|now|just|and|then)[\s,]+)*(?:open(?: up)?|launch|start|switch to|bring up|pull up|go to)\s+(?:the\s+|my\s+)?([a-z][a-z0-9 .+'-]{1,40}?)[.!?]*$/i;
+const LAUNCH_ONLY = /^(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let's|now|just|and|then)[\s,]+)*(?:open(?: up)?|launch|start|switch to|bring up|pull up|go to|take me to|navigate to|visit|head to|jump to)\s+(?:the\s+|my\s+)?([a-z][a-z0-9 .+'-]{1,40}?)[.!?]*$/i;
 function bareLaunch(text, apps = []) {
   const m = LAUNCH_ONLY.exec(String(text || '').trim());
   if (!m) return false;
@@ -364,11 +388,15 @@ function greeting(text) {
 // With Hands on, which asks go straight to it instead of through the reflex
 // layer first: several steps, or a task that names where it happens (unless
 // it is only "open <app>", which the reflex layer does faster).
+// "play the first video", "play any video", "watch the lecture": a thing to find on the screen and click.
+// Short enough that the reflex layer would drop it as unsure (live 2026-12-11), so Hands takes it whole.
+const PLAY_THING = new RegExp('^\\s*' + TASK_LEAD + '(?:play|watch|start playing|put on)\\s+\\S', 'i');
 function handsTakes(text, { hands = false, apps = [] } = {}) {
   if (!hands) return false;
   const t = String(text || '').trim();
   if (!t || !isTask(t)) return false;
   if (multistep(t) || MESSAGE_ASK.test(t)) return true;
+  if (PLAY_THING.test(t) && !MEDIA_KEY.test(t)) return true;
   return namesTarget(t, apps) && !bareLaunch(t, apps);
 }
 
@@ -463,4 +491,4 @@ function createRulesClient({ apps = () => [], sites = [], now = () => Date.now()
   };
 }
 
-module.exports = { fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };
+module.exports = { MEDIA_KEY, fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };

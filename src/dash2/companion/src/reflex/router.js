@@ -27,8 +27,9 @@ const INTENTS = {
   volume_up: 'Turn the volume up',
   volume_down: 'Turn the volume down',
   mute: 'Mute or unmute the sound',
-  play_pause: 'Play, pause, or resume media',
+  play_pause: 'Press the media play/pause key: only a bare "play", "pause", "resume", "pause the music". "Play the first video" or "play some jazz" is a task to do on the screen, not this.',
   screenshot: 'Take a screenshot of the screen',
+  copy_link: 'Copy the link or URL of the current page, video or tab to the clipboard',
   brief: 'Ask what is on my plate, my day, my priorities, or my agenda',
   run_routine: 'Run, replay, or repeat a saved routine (run my routine, do my routine, do that again)',
   remember_note: 'Save a note or reminder for later (add a note, remember that, remind me)',
@@ -169,7 +170,8 @@ function buildQuestions(clause, apps) {
 // the clause, code knows exactly where the free text starts (measured live
 // 2026-09-21: FastRoute's END word is reliable, its START word wavers between
 // neighbours on notes, e.g. "akrit" 0.53 over "call").
-const POLITE = '(?:(?:can|could|would) you |please |lets |let\'s |now |and |then |just )*';
+// DEMO-CORPUS (2026-12-11): the same lead-ins rules.js accepts ("hey dash search X" used to keep "hey dash" in the query).
+const POLITE = '(?:(?:hey|ok|okay|so|um|uh|please|dash|can you|could you|would you|lets|let\'s|now|just|and|then)[\\s,]+)*';
 // Whisper writes the breath after the verb as a comma, a full stop or a question
 // mark: "Type, I just built an app.", "Can you type? I just wrote an app." (live
 // 2026-11-20: with only a space allowed here the comma form missed the prefix, the
@@ -183,7 +185,7 @@ const TYPE_VERB = '(?:' + IT_DOWN + '|type(?:\\s+(?:out|in))?|write(?:\\s+(?:dow
 const PREFIX = {
   remember_note: new RegExp('^' + POLITE + '(?:add (?:a |another )?(?:quick )?note(?: that| to| saying|:)?|make a note(?: that| to| of)?|take a note(?: that| to)?|remember(?: that| to)?|remind me(?: that| to)?|note(?: down)?(?: that)?)\\s+', 'i'),
   type_text: new RegExp('^' + POLITE + TYPE_VERB + AFTER_VERB + '(?!a title|the title)', 'i'),
-  web_search: new RegExp('^' + POLITE + '(?:(?:google |web )?search(?: the web| google| online)?(?: for)?|google|look up|look for)\\s+', 'i')
+  web_search: new RegExp('^' + POLITE + '(?:(?:do|run|make) (?:a |an )?(?:quick )?(?:google |web |internet )?search(?: for| of| on)?|(?:google |web )?search(?: the web| google| online| on google| in google)?(?: for)?|google|look up|look for|find)\\s+', 'i')
 };
 // "Type in Notepad. I just built an app": where to type is not what to type (live
 // 2026-11-20: "Notepad, I just built an app" went into Notepad). A place that can
@@ -231,7 +233,7 @@ function plainDictation(clause) {
   return WRITE_IT_DOWN.test(text) || !COMPOSE.test(payload);
 }
 const SAYS = /\b(?:say|says|saying|to say|that says|called|named)\s+(.+)$/i;
-const TRAIL = { web_search: /\s+(?:on|in|with|using) (?:google|the web|chrome|the browser)\s*$/i };
+const TRAIL = { web_search: /(?:\s+(?:on|in|with|using) (?:google|the web|the internet|chrome|the browser))?(?:[\s,]+(?:please|now|for me))*[\s.!?]*$/i };
 // "search YouTube for lofi beats", "search on Amazon for a desk lamp", "look up
 // cheap desks on Amazon": the search runs on that site, not on Google (live
 // 2026-11-02: "search on YouTube for music" googled the words "on YouTube. For
@@ -390,6 +392,11 @@ function decide(clause, answers, { final, apps, keyed }) {
   // scored 0.40 live and must not get through).
   if (name === 'guide' || name === 'ask') { out.brain = addressed >= POLICY.brainAddressedMin; return out; }
   if (name === 'none') return out;
+  // "Play the first video", "play some jazz on Spotify": a thing to find and click, not the media key
+  // (live 2026-12-11: the key was pressed on a YouTube page and nothing happened). Hands takes it.
+  if (name === 'play_pause' && !require('./rules').MEDIA_KEY.test(clause)) {
+    return Object.assign(out, { intent: 'none', fire: false, brain: addressed >= POLICY.brainAddressedMin });
+  }
   return Object.assign(out, { fire: true, label: name.replace(/_/g, ' ') });
 }
 

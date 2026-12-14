@@ -1,7 +1,8 @@
 'use strict';
 
 const { Notification, BrowserWindow } = require('electron');
-const { fetchEmails } = require('./email-backend');
+const emailBackend = require('./email-backend');
+const { fetchEmails } = emailBackend;
 const { classifyBatch } = require('./email-classifier');
 
 let pollTimer       = null;
@@ -49,9 +50,14 @@ function republish() { pushInbox(_cachedEmails); }
 const _classified = new Map(); // message id -> { ai_category, ai_priority, ai_summary }
 let _classifying = null;
 
+// EMAIL-CAT (Shad, 2026-12-11: "not every Google email is an OTP"): a code email names a code AND shows
+// one. Account notices ("new sign-in", "2-Step Verification is on", "password changed") get no instant
+// category; the model reads the body and decides.
+const CODE_WORDS = /\b(otp|one[- ]time (password|passcode|code|pin)|verification code|security code|login code|sign[- ]in code|confirmation code|authentication code|verification pin|your code is|code to (sign in|log in|verify|confirm))\b/;
+const CODE_DIGITS = /\b\d{4,8}\b|\b\d{3}[ -]\d{3}\b/;
 function quickCategory(e) {
   const t = `${e.subject} ${e.snippet} ${e.from_email}`.toLowerCase();
-  if (/\b(otp|verification code|one[- ]time|security code|login code|2-step|two-factor)\b/.test(t)) return 'OTP';
+  if (CODE_WORDS.test(t) && CODE_DIGITS.test(`${e.subject} ${e.snippet}`)) return 'OTP';
   if (/\b(bkash|nagad|rocket|transaction|invoice|receipt|payment|debited|credited|bill|subscription)\b/.test(t)) return 'Payments';
   if (/(@s\.diu\.edu\.bd|@std\.diu\.edu\.bd)/.test(t)) return 'Students';
   if (/@daffodilvarsity\.edu\.bd/.test(t)) return 'Work';   // staff domain; @diu.edu.bd is shared with students → AI decides
@@ -79,8 +85,17 @@ function classifyInBackground(emails) {
       const { getApiKey, isUsable } = require('../ai/api-key');
       const apiKey = await getApiKey(_keychain, activeModel);
       if (!isUsable(activeModel, apiKey)) return;
+      // EMAIL-CAT: the inbox list carries no body (headers + snippet only), so fetch the body text of the
+      // messages being categorised; it goes to the local model only and is not kept in the cache.
+      let toClassify = todo;
+      try {
+        if (typeof emailBackend.fetchBodyTexts === 'function') {
+          const bodies = await emailBackend.fetchBodyTexts(_keychain, todo.filter(e => !e.body).map(e => e.id));
+          toClassify = todo.map(e => (bodies.get(e.id) ? { ...e, body: bodies.get(e.id) } : e));
+        }
+      } catch (err) { console.error('[Email] body fetch for categorising failed:', err.message); }
       const { classifyBatch } = require('./email-classifier');
-      const done = await classifyBatch(_aiRouter, todo, apiKey, activeModel);
+      const done = await classifyBatch(_aiRouter, toClassify, apiKey, activeModel);
       for (const e of done) {
         if (e.ai_category) _classified.set(e.id, { ai_category: e.ai_category, ai_priority: e.ai_priority, ai_summary: e.ai_summary });
       }

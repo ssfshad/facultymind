@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('api', {
     get:    ()      => ipcRenderer.invoke('schedule:get'),
     save:   (entry) => ipcRenderer.invoke('schedule:save', entry),
     delete: (id)    => ipcRenderer.invoke('schedule:delete', id),
+    parseRoutine: (buffer, fileName) => ipcRenderer.invoke('schedule:routine-parse', { buffer, fileName }),
+    applyRoutine: (entries, replace) => ipcRenderer.invoke('schedule:routine-apply', { entries, replace }),
   },
 
   // Lesson log
@@ -175,6 +177,7 @@ contextBridge.exposeInMainWorld('api', {
     decrypt:  (enc) => ipcRenderer.invoke('vault:decrypt', enc),
     delete:   (id) => ipcRenderer.invoke('vault:delete', id),
     saveFile: (opts) => ipcRenderer.invoke('vault:save-file', opts),
+    searchText: (q) => ipcRenderer.invoke('vault:search-text', q),
     openFile: (id, action) => ipcRenderer.invoke('vault:open-file', { id, action }),
     fileInfo: (id) => ipcRenderer.invoke('vault:file-info', id),
     onChanged: (cb) => ipcRenderer.on('vault:changed', (_, d) => cb(d)),
@@ -190,7 +193,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // CLO Knowledge Base
-  cloKb: {    importImages: (imageBuffers, mimeTypes, courseCode) => ipcRenderer.invoke('clo-kb:import-images', { imageBuffers, mimeTypes, courseCode }),
+  cloKb: {    importImages: (imageBuffers, mimeTypes, courseCode, fileNames) => ipcRenderer.invoke('clo-kb:import-images', { imageBuffers, mimeTypes, courseCode, fileNames }),
     saveBatch:      (records, courseCode) => ipcRenderer.invoke('clo-kb:save-batch', { records, courseCode }),
     get:            (courseCode) => ipcRenderer.invoke('clo-kb:get', { courseCode }),
     verify:         (id) => ipcRenderer.invoke('clo-kb:verify', id),

@@ -39,15 +39,28 @@ function vaultSave(db, entities, vaultDir) {
 function searchableRows(db) {
   return db.prepare('SELECT id, title, type, url, content_enc, created_at FROM vault_items ORDER BY id DESC').all().map(r => {
     let content = '';
+    let body = '';   // VAULT-TEXT: the full text searched word by word (a note's text, the words inside a file)
     if (r.content_enc && r.type !== 'password') {
       try {
         content = sc.vaultDecrypt(r.content_enc);
-        if (r.type === 'file') { const m = JSON.parse(content); content = m.name; }
+        if (r.type === 'file') { const m = JSON.parse(content); content = m.name; body = m.text || ''; }
+        else body = content;
       } catch (_) { content = ''; }
     }
     const norm = (x) => String(x || '').replace(/[_\-.]+/g, ' ');
-    return { id: r.id, title: r.title, type: r.type, url: r.url || '', content: content.slice(0, 2000), words: `${norm(r.title)} ${r.type === 'file' ? norm(content) : ''}` };
+    return { id: r.id, title: r.title, type: r.type, url: r.url || '', content: content.slice(0, 2000), body, words: `${norm(r.title)} ${r.type === 'file' ? norm(content) : ''}` };
   });
+}
+
+// VAULT-TEXT: a query word matches inside text when a word there starts with it ("normal" finds "Normalization")
+const wordRe = (w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu');
+function snippet(body, w) {
+  const m = wordRe(w).exec(body);
+  if (!m) return '';
+  const at = m.index + m[1].length;
+  const from = Math.max(0, at - 40);
+  const to = Math.min(body.length, at + 70);
+  return `${from ? '…' : ''}${body.slice(from, to).replace(/\s+/g, ' ').trim()}${to < body.length ? '…' : ''}`;
 }
 
 const TYPE_WORDS = { files: 'file', file: 'file', notes: 'note', note: 'note', links: 'link', link: 'link', passwords: 'password', password: 'password' };
@@ -58,6 +71,8 @@ function vaultSearch(db, query, { open = false } = {}) {
   const q = String(query || '').trim();
   let hits;
   let label;
+  let terms = [];
+  let insideIds = new Set();
   const typeOnly = TYPE_WORDS[q.toLowerCase()];
   if (!q || /^(everything|all|items?|stuff)$/i.test(q)) {
     hits = rows.slice(0, 8); label = 'Your latest vault items';
@@ -71,17 +86,30 @@ function vaultSearch(db, query, { open = false } = {}) {
     const pool = wantType ? rows.filter(r => r.type === wantType) : rows;
     const fuse = new Fuse(pool, { keys: [{ name: 'title', weight: 3 }, { name: 'words', weight: 3 }, { name: 'content', weight: 1 }, { name: 'url', weight: 1 }],
       threshold: 0.34, ignoreLocation: true, includeScore: true, useExtendedSearch: true });
-    const expr = (words.length ? words : [q.toLowerCase()]).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean).join(' ');
+    terms = (words.length ? words : [q.toLowerCase()]).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+    const expr = terms.join(' ');
     const found = expr ? fuse.search(expr) : [];
-    hits = found.slice(0, 5).map(r => r.item);
-    if (open && found.length && found[0].item.type === 'file' && (found.length === 1 || found[1].score - found[0].score > 0.15)) {
-      const top = found[0].item;
+    // VAULT-TEXT: items whose text holds every query word come after the title matches
+    const inside = terms.length ? pool.filter(r => r.body && terms.every(t => wordRe(t).test(r.body))) : [];
+    insideIds = new Set(inside.map(r => r.id));
+    const ranked = found.map(r => r.item);
+    for (const r of inside) if (!ranked.includes(r)) ranked.push(r);
+    hits = ranked.slice(0, 5);
+    const top = found.length ? found[0].item : (inside.length === 1 ? inside[0] : null);
+    const clear = found.length ? (found.length === 1 || found[1].score - found[0].score > 0.15) : !!top;
+    if (open && top && top.type === 'file' && clear) {
       return { text: `📎 Opening **${top.title}** from your vault…`, data: { autoRun: `vault:file:${top.id}`, buttons: [{ label: 'Show in Vault', action: `vault:open:${top.id}` }] } };
     }
     label = `Found ${hits.length} vault item${hits.length === 1 ? '' : 's'} for "${q}"`;
   }
-  if (!hits.length) return { text: `Nothing in your vault matches "${q}". Try another word from the title.` };
-  const list = hits.map(r => `• ${ICON[r.type] || '📋'} **${r.title}** (${r.type})`).join('\n');
+  if (!hits.length) return { text: `Nothing in your vault matches "${q}". Try another word.` };
+  // VAULT-TEXT: when the words were found inside (not in the title), show where
+  const where = (r) => {
+    if (!insideIds.has(r.id) || terms.every(t => wordRe(t).test(r.title))) return '';
+    const s = snippet(r.body, terms[0]);
+    return s ? `\n   “${s}”` : '';
+  };
+  const list = hits.map(r => `• ${ICON[r.type] || '📋'} **${r.title}** (${r.type})${where(r)}`).join('\n');
   const buttons = [];
   for (const r of hits.slice(0, 4)) {
     if (r.type === 'file') buttons.push({ label: `📎 Open ${short(r.title)}`, action: `vault:file:${r.id}` });
@@ -89,6 +117,16 @@ function vaultSearch(db, query, { open = false } = {}) {
     else buttons.push({ label: `${ICON[r.type] || '📋'} Show ${short(r.title)}`, action: `vault:open:${r.id}` });
   }
   return { text: `${label}:\n\n${list}`, data: { buttons } };
+}
+
+/** VAULT-TEXT: ids of items whose text holds every word of `query`, with where (for the Vault's search box). */
+function vaultTextMatches(db, query) {
+  const terms = String(query || '').toLowerCase().split(/[\s_\-]+/).map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+  if (!terms.length) return [];
+  return searchableRows(db)
+    .filter(r => r.body && terms.every(t => wordRe(t).test(r.body)))
+    .slice(0, 20)
+    .map(r => ({ id: r.id, snippet: snippet(r.body, terms[0]) }));
 }
 
 function vaultDeleteAsk(db, raw) {
@@ -252,4 +290,4 @@ function lessonLog(db, raw, code) {
   };
 }
 
-module.exports = { vaultSave, vaultSearch, vaultDeleteAsk, reminderCancelAsk, reminderList, classAdd, classDelete, lessonLog, timesFrom, dayFrom, fmtWhen };
+module.exports = { vaultSave, vaultSearch, vaultTextMatches, vaultDeleteAsk, reminderCancelAsk, reminderList, classAdd, classDelete, lessonLog, timesFrom, dayFrom, fmtWhen };

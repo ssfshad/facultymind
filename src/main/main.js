@@ -859,8 +859,8 @@ function setupIpcHandlers() {
       {
         const emailDraft = require('../modules/email/email-draft');
         const typedReply = require('../modules/ai/intent-rules').classifyByRules(message);
-        const replyIntent = (presetIntent && /^EMAIL_(REPLY|FOCUS)/.test(presetIntent.intent)) ? presetIntent
-          : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS)$/.test(typedReply.intent) ? typedReply : null);
+        const replyIntent = (presetIntent && /^EMAIL_(REPLY|FOCUS|SEND)/.test(presetIntent.intent)) ? presetIntent
+          : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS|SEND)$/.test(typedReply.intent) ? typedReply : null);
         if (replyIntent && moduleRouter) {
           const result = await moduleRouter.route(replyIntent, { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() });
           return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email' };
@@ -1487,6 +1487,13 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // VAULT-TEXT: the Vault search box matches the words inside files and notes (decrypted here, never sent to the renderer whole)
+  ipcMain.handle('vault:search-text', async (_, query) => {
+    if (!dbHandle) return { ok: false, error: 'Database unavailable' };
+    try { return { ok: true, data: require('../modules/ai/dash-commands').vaultTextMatches(dbHandle, String(query || '').slice(0, 200)) }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
+
   ipcMain.handle('vault:open-file', async (_, { id, action }) => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };
     try {
@@ -1985,9 +1992,11 @@ function setupIpcHandlers() {
 
   // ── CLO Knowledge Base ────────────────────────────────────────────────────
 
-  ipcMain.handle('clo-kb:import-images', async (_, { imageBuffers, mimeTypes, courseCode }) => {
+  // KB-PDF (2026-12-11): the files are question papers as PDF / DOCX, or photos. Each file becomes
+  // text units (a PDF page, a document, an image) and the CLO parser runs once per unit.
+  ipcMain.handle('clo-kb:import-images', async (_, { imageBuffers, mimeTypes, courseCode, fileNames }) => {
     try {
-      const { recognizeImageBuffer } = require('../modules/blooms/ocr-engine');
+      const kbImport = require('../modules/blooms/kb-import');
       const activeModel = aiRouter ? aiRouter.getActiveModel() : 'claude';
       let apiKey = null;
       if (activeModel !== 'ollama' && activeModel !== 'claude-login') {
@@ -1998,21 +2007,42 @@ function setupIpcHandlers() {
       const results = new Array(total);
       let completed = 0;
 
-      // Process one image: OCR → AI parse
+      // Process one file: text units (PDF pages / document / OCR'd image) → AI parse per unit
       async function processOne(i) {
         try {
-          const ocrText = await recognizeImageBuffer(Buffer.from(imageBuffers[i]), () => {});
-          if (!ocrText || ocrText.trim().length < 10) {
-            results[i] = { ok: false, error: 'No text extracted', index: i };
+          const name = (Array.isArray(fileNames) && fileNames[i]) || '';
+          const mime = (Array.isArray(mimeTypes) && mimeTypes[i]) || '';
+          const { kind, pages, scanned, units } = await kbImport.textUnits(Buffer.from(imageBuffers[i]), mime, name);
+          if (!units.length) {
+            results[i] = { ok: false, index: i, kind, pages,
+              error: kind === 'pdf' ? 'No text could be read from this PDF' : 'No text extracted' };
           } else {
-            const prompt = bloomsCloParserPrompt(ocrText, courseCode);
-            const resp = await aiRouter.send(prompt.user, {}, {
-              apiKey, model: activeModel, systemPrompt: prompt.system,
-              isJson: true, maxTokens: 1000, preferLocal: true,
-            });
-            const parsed = JSON.parse(resp.text);
-            const qCount = (parsed.parsed_questions || []).length;
-            results[i] = { ok: true, parsed, ocrText, index: i };
+            const parsed = { parsed_questions: [], parse_notes: '' };
+            const notes = [];
+            let lastErr = null;
+            for (let u = 0; u < units.length; u++) {
+              mainWindow?.webContents.send('clo-kb:progress', {
+                current: completed, total, index: i, unit: u + 1, units: units.length, label: units[u].label,
+                questionsFound: parsed.parsed_questions.length,
+              });
+              try {
+                const prompt = bloomsCloParserPrompt(units[u].text, courseCode);
+                const resp = await aiRouter.send(prompt.user, {}, {
+                  apiKey, model: activeModel, systemPrompt: prompt.system,
+                  isJson: true, maxTokens: 1000, preferLocal: true,
+                });
+                const one = JSON.parse(String(resp.text || '').replace(/```json\n?|```/g, '').trim());
+                for (const q of (one.parsed_questions || [])) parsed.parsed_questions.push({ ...q, source_page: units[u].label });
+                if (one.parse_notes) notes.push(`${units[u].label}: ${one.parse_notes}`);
+              } catch (e) {
+                lastErr = e;
+                notes.push(`${units[u].label}: ${e.message}`);
+              }
+            }
+            parsed.parse_notes = notes.join(' | ');
+            if (lastErr && !parsed.parsed_questions.length) throw lastErr;
+            const qCount = parsed.parsed_questions.length;
+            results[i] = { ok: true, parsed, ocrText: units.map(x => x.text).join('\n\n'), index: i, kind, pages, scanned, units: units.length };
             completed++;
             // Send live progress to renderer
             mainWindow?.webContents.send('clo-kb:progress', {
@@ -2167,18 +2197,19 @@ function setupIpcHandlers() {
       if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
 
       const folderPath = result.filePaths[0];
-      const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.bmp'];
+      const kbImport = require('../modules/blooms/kb-import');   // KB-PDF: PDF and DOCX papers too
 
       const files = fs.readdirSync(folderPath)
-        .filter(f => IMAGE_EXTS.includes(path.extname(f).toLowerCase()))
+        .filter(f => kbImport.IMPORT_EXTS.includes(path.extname(f).toLowerCase()))
+        .sort()
         .map(f => ({
           name:     f,
           fullPath: path.join(folderPath, f),
-          mimeType: path.extname(f).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+          mimeType: kbImport.mimeFor(f),
         }));
 
       if (files.length === 0) {
-        return { ok: false, error: `No image files found in "${folderPath}". Add PNG or JPG files and try again.` };
+        return { ok: false, error: `No question papers found in "${folderPath}". Add PDF, DOCX, PNG or JPG files and try again.` };
       }
 
       // Read all image buffers
@@ -2243,24 +2274,67 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message, data: [] }; }
   });
 
+  // Course row for a timetable entry: reuse by code (case/space-insensitive: "ICE 301" = "ice301"),
+  // else create it. Shared by Add Class and the routine import.
+  function scheduleCourseId(code, name) {
+    const { saveCourse, getAllCourses } = require('../database/queries');
+    const norm = (v) => String(v ?? '').replace(/\s+/g, '').toLowerCase();
+    const found = getAllCourses(dbHandle).find(c => norm(c.code) === norm(code));
+    if (found) return found.id;
+    return saveCourse(dbHandle, {
+      code: String(code).trim(),
+      name: name || String(code).trim(),
+      section: '', semester: '', year: new Date().getFullYear(),
+    });
+  }
+
   ipcMain.handle('schedule:save', (_, entry) => {
     if (!dbHandle || !scheduleManager) return { ok: false, error: 'Not available' };
     try {
-      const { saveCourse, getAllCourses } = require('../database/queries');
-      // Upsert course by code — reuse if already exists (case/space-insensitive: "ICE301" = "ice301")
-      const norm = (v) => String(v ?? '').trim().toLowerCase();
-      let course = getAllCourses(dbHandle).find(c => norm(c.code) === norm(entry.course_code));
-      if (!course) {
-        const cid = saveCourse(dbHandle, {
-          code: entry.course_code,
-          name: entry.course_name || entry.course_code,
-          section: '', semester: '', year: new Date().getFullYear(),
-        });
-        course = { id: cid };
-      }
-      const schedEntry = { ...entry, course_id: course.id };
+      const schedEntry = { ...entry, course_id: scheduleCourseId(entry.course_code, entry.course_name) };
       const id = scheduleManager.saveEntry(dbHandle, schedEntry);
       return { ok: true, id };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  // ROUTINE-1 (Shad, 2026-12-11): upload the department class routine (PDF / Excel / CSV), answer
+  // "what is your initial?", get the whole week in the timetable.
+  ipcMain.handle('schedule:routine-parse', async (_, { buffer, fileName } = {}) => {
+    try {
+      if (!buffer) return { ok: false, error: 'No file received.' };
+      const routine = require('../modules/schedule/routine-import');
+      const parsed = await routine.parseRoutine(buffer, fileName || '');
+      return { ok: true, ...parsed };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+
+  ipcMain.handle('schedule:routine-apply', (_, { entries, replace } = {}) => {
+    if (!dbHandle || !scheduleManager) return { ok: false, error: 'Not available' };
+    try {
+      const routine = require('../modules/schedule/routine-import');
+      const list = Array.isArray(entries) ? entries : [];
+      if (!list.length) return { ok: false, error: 'No classes selected.' };
+      const bad = list.find(e => !routine.validEntry(e));
+      if (bad) return { ok: false, error: 'A class is missing its course code, day or time.' };
+      const run = dbHandle.transaction(() => {
+        if (replace) dbHandle.prepare('DELETE FROM schedule').run();
+        const existing = scheduleManager.getFullSchedule(dbHandle);
+        let added = 0, skipped = 0;
+        for (const e of list) {
+          const courseId = scheduleCourseId(e.course_code, e.course_name);
+          const dup = existing.find(x => x.course_id === courseId && x.day_of_week === e.day_of_week && x.start_time === e.start_time);
+          if (dup) { skipped++; continue; }
+          scheduleManager.saveEntry(dbHandle, {
+            course_id: courseId, day_of_week: e.day_of_week, start_time: e.start_time, end_time: e.end_time,
+            room: e.room || '', zoom_link: '',
+          });
+          existing.push({ course_id: courseId, day_of_week: e.day_of_week, start_time: e.start_time });
+          added++;
+        }
+        return { added, skipped };
+      });
+      const r = run();
+      return { ok: true, ...r, total: scheduleManager.getFullSchedule(dbHandle).length };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 

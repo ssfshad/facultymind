@@ -149,6 +149,54 @@ if (themeBtn) {
   }
 }
 
+// TIME-FMT (Shad, 2026-12-11): class times as 12-hour (default, as on the DIU routine) or 24-hour.
+// Settings → Time format. Stored on this PC only; the database keeps HH:MM.
+window.fmTimeFormat = () => (localStorage.getItem('fm-time-format') === '24' ? '24' : '12');
+window.fmTime = (hhmm) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  if (!m) return hhmm || '';
+  if (window.fmTimeFormat() === '24') return `${m[1].padStart(2, '0')}:${m[2]}`;
+  const h = Number(m[1]);
+  return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+};
+(function initTimeFormat() {
+  const radios = document.querySelectorAll('input[name="time-format"]');
+  if (!radios.length) return;
+  radios.forEach(r => {
+    r.checked = r.value === window.fmTimeFormat();
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      localStorage.setItem('fm-time-format', r.value);
+      if (typeof ScheduleModule !== 'undefined' && ScheduleModule.reload) ScheduleModule.reload();
+    });
+  });
+})();
+
+// SET-UI (2026-12-11): the Settings screen is five sections with a sticky nav on the left.
+(function initSettingsNav() {
+  const nav = document.getElementById('settings-nav');
+  const screen = document.getElementById('view-settings');
+  if (!nav || !screen) return;
+  const links = [...nav.querySelectorAll('a[data-target]')];
+  const mark = (cur) => links.forEach(l => l.classList.toggle('active', l === cur));
+  links.forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const t = document.getElementById(a.dataset.target);
+    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    mark(a);
+  }));
+  screen.addEventListener('scroll', () => {
+    const top = screen.getBoundingClientRect().top;
+    let cur = links[0];
+    for (const a of links) {
+      const t = document.getElementById(a.dataset.target);
+      if (t && t.getBoundingClientRect().top - top <= 140) cur = a;
+    }
+    if (screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 4) cur = links[links.length - 1];
+    mark(cur);
+  }, { passive: true });
+})();
+
 // ─── Activity — reset session timer on any interaction ───────────────────────
 
 document.addEventListener('mousemove', () => window.api.auth.resetSessionTimer());
@@ -527,9 +575,16 @@ function setupGlobalDropZone() {
   if (!overlay) return;
 
   let dragCounter = 0;
+  // VAULT-DROP: the Vault keeps dropped files itself (all of them, encrypted); the smart drop
+  // overlay covered it and sent only the first file to smart route, so it stands aside there.
+  const vaultOwnsDrop = () => {
+    const v = document.getElementById('view-vault');
+    return !!v && !v.classList.contains('hidden');
+  };
 
   window.addEventListener('dragenter', (e) => {
     e.preventDefault();
+    if (vaultOwnsDrop()) return;
     if (e.dataTransfer.types.includes('Files')) {
       dragCounter++;
       overlay.classList.remove('hidden');
@@ -542,6 +597,7 @@ function setupGlobalDropZone() {
 
   window.addEventListener('dragleave', (e) => {
     e.preventDefault();
+    if (vaultOwnsDrop()) return;
     dragCounter--;
     if (dragCounter === 0) {
       overlay.classList.add('hidden');
@@ -552,6 +608,7 @@ function setupGlobalDropZone() {
     e.preventDefault();
     dragCounter = 0;
     overlay.classList.add('hidden');
+    if (vaultOwnsDrop()) return;
 
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];

@@ -198,7 +198,7 @@ function decide(text, { db = null } = {}) {
       switch (hit.intent) {
         case 'MEMORY_STATUS': return named;                       // "what have you learned about me" is DASH's memory
         case 'VAULT_SAVE':    return /\b(save|store|keep|vault|rakho)\b/.test(t) && (!!quick || /\bvault\b/.test(t));
-        case 'VAULT_SEARCH':  return /\b(vault|saved|stored|save kora|rakhsilam)\b/.test(t) || vaultHas(db, words);
+        case 'VAULT_SEARCH':  return /\b(vault|saved?|stored?|kept|keep|save kora|rakhsilam)\b/.test(t) || vaultHas(db, words);
         case 'VAULT_DELETE':  return /\bvault\b/.test(t) || vaultHas(db, words);
         case 'EMAIL_DRAFT':   return !deictic;
         case 'EMAIL_MEMORY':  return true;                        // past mail, from the local memory

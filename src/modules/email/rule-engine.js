@@ -1,4 +1,8 @@
-const db = require('../../database/db');
+// BUG-ER1 (live 2026-12-11): this file used `db.prepare` on the database MODULE, which only exports
+// getDb(). Every filter save threw, the catch fell through to the AI parser, and the chat answered
+// "Sorry, I couldn't understand that email rule" to a sentence the rules had parsed correctly.
+// The open connection is looked up at call time (it does not exist when this module is first loaded).
+function liveDb() { return require('../../database/db').getDb(); }
 
 const RULE_PARSER_PROMPT = `You are converting a professor's natural language email filter instruction into a structured JSON filter rule object to control desktop notifications.
 
@@ -28,7 +32,7 @@ async function parseAndAddRule(aiRouter, instruction, apiKey, activeModel) {
 
     // If it's a VIP request, insert to vip_senders
     if (parsed.vip_request && parsed.vip_request.is_vip_request && parsed.vip_request.email) {
-      db.prepare(`INSERT OR IGNORE INTO vip_senders (email, name) VALUES (?, ?)`).run(parsed.vip_request.email, parsed.vip_request.name || 'VIP');
+      liveDb().prepare(`INSERT OR IGNORE INTO vip_senders (email, name) VALUES (?, ?)`).run(parsed.vip_request.email, parsed.vip_request.name || 'VIP');
       return `Added ${parsed.vip_request.email} to VIP list.`;
     }
 
@@ -40,7 +44,7 @@ async function parseAndAddRule(aiRouter, instruction, apiKey, activeModel) {
       expiresAt = d.toISOString();
     }
 
-    db.prepare(`INSERT INTO email_rules (rule_json, active, expires_at) VALUES (?, 1, ?)`).run(JSON.stringify(parsed), expiresAt);
+    liveDb().prepare(`INSERT INTO email_rules (rule_json, active, expires_at) VALUES (?, 1, ?)`).run(JSON.stringify(parsed), expiresAt);
     return `Notification rule saved! Suppressing: ${parsed.snooze_categories?.join(', ') || 'none'}.`;
 
   } catch(e) {
@@ -55,7 +59,7 @@ async function parseAndAddRule(aiRouter, instruction, apiKey, activeModel) {
 // email-filter.js (pure). A new 'only' replaces the old 'only'; 'hide' filters add up.
 const EF = require('./email-filter');
 
-function activeFilters(now = Date.now(), database = db) {
+function activeFilters(now = Date.now(), database = liveDb()) {
   let rows = [];
   try { rows = database.prepare(`SELECT id, rule_json, expires_at FROM email_rules WHERE active = 1`).all(); } catch (_) { return []; }
   const out = [];
@@ -69,7 +73,7 @@ function activeFilters(now = Date.now(), database = db) {
   return out;
 }
 
-function saveFilter(f, database = db) {
+function saveFilter(f, database = liveDb()) {
   if (f.mode === 'only') {
     for (const r of database.prepare(`SELECT id, rule_json FROM email_rules WHERE active = 1`).all()) {
       try { const j = JSON.parse(r.rule_json); if (j.kind === 'visibility' && j.mode === 'only') database.prepare(`UPDATE email_rules SET active = 0 WHERE id = ?`).run(r.id); } catch (_) {}
@@ -79,7 +83,7 @@ function saveFilter(f, database = db) {
     .run(JSON.stringify({ kind: 'visibility', mode: f.mode, categories: f.categories }), f.until || null);
 }
 
-function clearFilters(database = db) {
+function clearFilters(database = liveDb()) {
   let n = 0;
   for (const r of database.prepare(`SELECT id, rule_json FROM email_rules WHERE active = 1`).all()) {
     try { if (JSON.parse(r.rule_json).kind === 'visibility') { database.prepare(`UPDATE email_rules SET active = 0 WHERE id = ?`).run(r.id); n++; } } catch (_) {}
@@ -89,7 +93,7 @@ function clearFilters(database = db) {
 
 // The sentence-level entry point used by the chat: returns the reply text, or null when the
 // sentence is not a rule this file understands (the caller then tries the AI parser).
-function applyFilterCommand(text, now = Date.now(), database = db) {
+function applyFilterCommand(text, now = Date.now(), database = liveDb()) {
   const cmd = EF.parseFilterCommand(text, now);
   if (!cmd) return null;
   if (cmd.clear) {
@@ -101,12 +105,12 @@ function applyFilterCommand(text, now = Date.now(), database = db) {
 }
 
 function getActiveRules() {
-  const stmt = db.prepare(`SELECT * FROM email_rules WHERE active = 1 AND (expires_at IS NULL OR expires_at > datetime('now'))`);
+  const stmt = liveDb().prepare(`SELECT * FROM email_rules WHERE active = 1 AND (expires_at IS NULL OR expires_at > datetime('now'))`);
   return stmt.all().map(r => JSON.parse(r.rule_json));
 }
 
 function isVip(email) {
-  const stmt = db.prepare(`SELECT 1 FROM vip_senders WHERE email = ?`);
+  const stmt = liveDb().prepare(`SELECT 1 FROM vip_senders WHERE email = ?`);
   return !!stmt.get(email);
 }
 

@@ -33,7 +33,7 @@ const KEY_WORDS = [
   'picked', 'activity', 'getting', 'better', 'remind', 'reminder', 'notify', 'switch', 'change', 'delete', 'remove', 'rename', 'create', 'enrol',
   'student', 'students', 'course', 'section', 'quiz', 'lesson', 'generate', 'worksheet', 'attainment', 'threshold', 'hello', 'thanks', 'morning',
   'evening', 'draft', 'compose', 'reply', 'respond', 'ignore', 'prioritise', 'notes', 'syllabus', 'chapter', 'practice', 'questions', 'attendance',
-  'marks', 'scores', 'result', 'results', 'dashboard', 'registration', 'search', 'figure', 'vault', 'password', 'saved', 'stored', 'record', 'absent',
+  'marks', 'scores', 'result', 'results', 'dashboard', 'registration', 'search', 'figure', 'vault', 'password', 'saved', 'stored', 'store', 'record', 'absent',
   'dekhao', 'kholo', 'enrol', 'bujhiye', 'rajdhani', 'machine', 'modify', 'update', 'cancel', 'assignment', 'entry',
 ];
 
@@ -80,12 +80,22 @@ const SECTION = /\b(marks entry|mark entry|attendance|result sheet|results?|dash
 // EMAIL-REPLY: a reply to an email that exists (the one just opened/announced, or a sender's)
 const EMAIL_REPLY_RE = new RegExp('^(?:(?:hey|ok|okay) )?(?:dash,? )?(?:(?:please|kindly|can you|could you|would you|now|just) )*'
   + '(?:'
-  + '(?:(?:reply|respond|answer)(?: back)? to|(?:draft|write|compose|prepare) (?:a |the )?(?:reply|response) to) '
-  + "(?:(?:this|that|it)(?: (?:e-?mail|mail|message))?|(?:the )?(?:last |latest |new |recent |same )?(?:e-?mail|mail|message)(?! from)"
+  + '(?:(?:reply|respond|answer)(?: back)? to|(?:draft|write|compose|prepare|send) (?:a |the )?(?:reply|response) to) '
+  + "(?:(?:this|that|it)(?: (?:e-?mail|mail|message))?|(?:the )?(?:last |latest |new |recent |same |newest |most recent )?(?:e-?mail|mail|message|one)(?! from)"
   + "|(?:the )?[\\p{L}.' -]{2,40}?(?:'s|’s|s')? (?:e-?mail|mail|message)(?! from))"
   + '|(?:reply|respond|answer)(?: back)? to (?:the )?(?:last |latest |new |recent )?(?:e-?mail|mail|message) from \\S+'
+  // DEMO-CORPUS: "answer the last email", "answer the latest mail" (no "to")
+  + '|answer (?:the )?(?:last |latest |new |recent |newest |most recent )(?:e-?mail|mail|message)'
   + ')(?=$|[\\s,.!?:])', 'u');
 const EMAIL_REPLY_BN = /\b(?:eta|eita|oita|ota|ei ?(?:e-?mail|mail)|oi ?(?:e-?mail|mail)|(?:e-?mail|mail)(?: er| ta| tar)?)r? (?:reply|uttor|jobab) (?:dao|daw|koro|likho|lekho)\b/;
+
+// DEMO-CORPUS (2026-12-11): the words people put in front of a command ("hey dash, can you ...", "okay dash please ...").
+const POLITE_LEAD = /^(?:(?:hey|hi|ok|okay|so|now|and|then|dash|please|kindly|can you|could you|would you|just)[,\s]+)*/;
+// A sentence that starts (after the lead-in) with "remind me" / "set a reminder": a reminder, whatever it is about.
+const REMINDER_LEAD = /^(?:(?:hey|hi|ok|okay|so|now|and|then|dash|please|kindly|can you|could you|would you|just)[,\s]+)*(?:remind me|set (?:a |an )?(?:reminder|alarm)|notify me|alert me|ping me|don'?t let me forget)\b/;
+// A question about the vault: "what link have I saved", "which links are in my vault", "do I have any link in the vault", "show my saved links"
+const VAULT_QUESTION = /^(?:(?:tell|show) me )?(?:what|which|what'?s|do i have|have i|did i|is there|are there|anything|list)\b|^(?:show|list) (?:me )?(?:my |the |all )?(?:saved|stored|kept)\b/;
+const VAULT_KEPT = /\bvault\b|\b(?:saved|stored|kept) (?:links?|notes?|files?|items?|passwords?|things?)\b|\b(?:links?|notes?|files?|passwords?|things?|what)\b.*\b(?:did|have|had) i (?:just )?(?:save|saved|store|stored|keep|kept)\b|\b(?:did|have) i (?:just )?(?:save|saved|store|stored|keep|kept)\b/;
 
 // each rule: (original message, corrected lower-case message) -> { intent, entities?, needsModel? } | null
 const RULES = [
@@ -131,6 +141,17 @@ const RULES = [
     return { intent: 'PORTAL_OPEN', entities: { portal: /blc/.test(t) ? 'blc' : 'diu' } };
   },
 
+  // ── EMAIL_FETCH count (live 2026-12-11): "how many emails came to me today" is today's inbox, not the memory ──
+  (m, t) => {
+    if (!/\b(e-?mails?|mails?|messages)\b/.test(t)) return null;
+    if (REMINDER_LEAD.test(t)) return null;   // DEMO-CORPUS: "remind me to check the emails in 10 minutes" is a reminder
+    if (/\b(memory|history|archive|last (week|month|year|semester)|since|between)\b/.test(t)) return null;
+    if (/\b(i (sent|wrote|replied)|did i (send|write|reply))\b/.test(t)) return null;
+    if (/\b(how many|count|number of|koyta|kotogula|koto ?gula|kota)\b/.test(t)
+      && /\b(today|tonight|ajke|aj|new|unread|came|come|arrived|arrive|in my inbox|do i have|have i got|did i get|have i received|did i receive|got)\b/.test(t)) return { intent: 'EMAIL_FETCH' };
+    return null;
+  },
+
   // ── EMAIL_MEMORY: past mail from the local memory (before EMAIL_DRAFT: "did I reply to the registrar") ──
   (m, t) => {
     if (/\b(draft|compose|ignore|hide|mute|block|filter|unsubscribe)\b/.test(t)) return null;
@@ -163,6 +184,10 @@ const RULES = [
   // "reply to the registrar saying …" (no email named) stays EMAIL_DRAFT below.
   (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) || require('../email/email-focus').isOrdinalReply(t) ? { intent: 'EMAIL_REPLY' } : null),
 
+  // ── EMAIL_SEND (EMAIL-SEND, live 2026-12-11): "send an email to X saying Y" / "email the dean about Y" ──
+  // Read by email-send-parse.js (rules). Shown as a draft with [Send]; a missing address is asked for, typed.
+  (m) => (require('../email/email-send-parse').parseSendRequest(m) ? { intent: 'EMAIL_SEND' } : null),
+
   // ── EMAIL_DRAFT ──────────────────────────────────────────────────────────
   (m, t) => {
     if (/\b(ignore|hide|mute|block|filter)\b/.test(t)) return null;
@@ -178,9 +203,13 @@ const RULES = [
   (m, t) => {
     if (!/\b(e-?mail(s|ed)?|mails?|inbox|messages)\b/.test(t)) return null;
     if (/\b(draft|write|compose|reply|respond|ignore|hide|mute|block|filter|only show|from now on|prioriti[sz]e|save|vault)\b/.test(t)) return null;
+    if (REMINDER_LEAD.test(t)) return null;   // DEMO-CORPUS: a reminder about emails is a reminder
     if (/\b(check|refresh|sync|fetch|pull|update)\b.*\b(e-?mails?|mails?|inbox)\b/.test(t)
       || /\b(any|is there|do i have|have i got)\b.*\b(new|unread)\b/.test(t)
       || /\b(new|unread)\b.*\b(e-?mails?|mails?|messages)\b/.test(t)
+      || /\b(what|which) (new )?(e-?mails?|mails?|messages?) (came|come|arrived|have arrived|did i get|do i have|have i got|are there)\b/.test(t)   // DEMO-CORPUS
+      || /\b(anything|something|what'?s) new\b.*\b(inbox|e-?mails?|mails?)\b/.test(t)
+      || /\b(any|new) (e-?mails?|mails?) (came|come|arrived|for me)\b/.test(t)
       || /\bhas anyone e-?mailed me\b/.test(t)
       || /\bwhat arrived in my inbox\b/.test(t)
       || /\b(e-?mail|mail|inbox)\b.*\b(check koro|refresh koro|ache ki|ashche ki|dekhao)\b/.test(t)
@@ -252,11 +281,15 @@ const RULES = [
 
   // ── SCHEDULE_QUERY: reading the timetable ────────────────────────────────
   (m, t) => {
-    if (!/\b(class|classes|lectures?|timetable|schedule|routine)\b/.test(t)) return null;
+    const myDay = /\bmy day\b.*\blook like\b|\bhow does my day look\b/.test(t);   // QA: "my day was bad" is not a timetable ask
+    if (!/\b(class|classes|lectures?|timetable|schedule|routine)\b/.test(t) && !myDay) return null;
     if (/\b(add|delete|remove|change|edit|move|rename|set up|create|cancel|remind|reminder|notify|alert|ping|enter|record|take attendance|marks|attendance|muche|soriye|banao|jog koro)\b/.test(t)) return null;
-    if (/\b(clo|co\d|po\d|student|result|grade|portal)\b/.test(t)) return null;
+    if (/\b(clo|co\d|po\d|students?|result|grade|portal|upload|prepare|failing)\b/.test(t)) return null;
     if (/\b(tips|advice|ideas|suggestions|strategies|teaching|teach|how to)\b/.test(t)) return null;
-    if (/^(what|which|when|do i have|am i free|is there|how many|list|show|tell me|give me|what's|amar|my)\b/.test(t)
+    // DEMO-CORPUS: lead-ins ("hey dash, can you ...") are skipped; "any class today", "read my schedule", "what does my day look like"
+    const body = t.replace(POLITE_LEAD, '');
+    if (/^(what|which|when|where is|where's|do i have|am i free|is there|are there|any|anything|how many|list|show|read|tell me|give me|what's|amar|my)\b/.test(body)
+      || myDay
       || /\b(koyta|kokhon|ache ki|ache\?|dekhao)\b/.test(t)) return { intent: 'SCHEDULE_QUERY' };
     return null;
   },
@@ -294,7 +327,8 @@ const RULES = [
 
   // ── needsModel: the intent is certain, the entities come from the model ───
   (m, t) => {   // REMINDER_SET (reminder text and time)
-    if (/\b(e-?mail|mail|vault|don'?t notify)\b/.test(t)) return null;
+    if (/\b(vault|don'?t notify)\b/.test(t)) return null;
+    if (/\b(e-?mail|mail)\b/.test(t) && !REMINDER_LEAD.test(t)) return null;   // "email me a reminder" is not one; "remind me to check the emails" is
     if (/\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget|mone koriye dio|mone koriye|amake janio|reminder dao|bhule jeno na)\b/.test(t)) return { intent: 'REMINDER_SET', needsModel: true };
     return null;
   },
@@ -320,6 +354,12 @@ const RULES = [
   (m, t) => {   // VAULT_SEARCH (query)
     if (/\b(e-?mail|mail)\b/.test(t)) return null;
     if (require('./pc-ask').isWebAsk(t)) return null;   // CHAT-ROUTE: "open google.com" is the browser's, not a vault file
+    // DEMO-CORPUS: "what link have I saved in the vault", "which links are in my vault", "what did I just save",
+    // "show my saved links": a question about what is kept is a search, never a save.
+    // QA: "have I saved the marks", "which students have I kept in section A" are about course data, not the vault
+    const courseData = /\b(marks?|attendance|students?|clos?|results?|grades?|sections?|scores?)\b/.test(t) && !/\bvault\b/.test(t);
+    if (!courseData && !/^what is an? vault\b/.test(t.replace(POLITE_LEAD, ''))
+      && VAULT_QUESTION.test(t.replace(POLITE_LEAD, '')) && VAULT_KEPT.test(t)) return { intent: 'VAULT_SEARCH', needsModel: true };
     const find = /\b(find|search|where is|where's|where did|look up|locate|what did i save|khuje dao|ber koro|kothay rakhsilam|do i have .* saved)\b/.test(t);
     const place = /\b(vault|saved|stored|save kora|rakhsilam|link|password|note|notes|file|files|pdf|document|doc|sheet|slides?)\b/.test(t)
       || /\b[\w\-]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|png|jpe?g|zip)\b/.test(t);
@@ -339,6 +379,7 @@ const RULES = [
   },
   (m, t) => {   // VAULT_SAVE (content, url, password)
     if (/\b(e-?mail|mail|find|search|where|look up|locate|khuje|ber koro)\b/.test(t)) return null;
+    if (VAULT_QUESTION.test(t.replace(POLITE_LEAD, ''))) return null;   // DEMO-CORPUS: "which link did I save" asks
     const save = /\b(save|store|keep|remember|put|add|write down|rakho|jog koro|save koro|save kore rakho)\b/.test(t)
       || (/\b(create|make|write|new)\b/.test(t) && /\b(note|file|link|vault)\b/.test(t));
     const target = /\b(vault|link|password|login|note|document)\b/.test(t) || /\b(file|ta)\b.*\bvault\b/.test(t) || /\bfile\b.*\.[a-z0-9]{1,5}\b/.test(t);

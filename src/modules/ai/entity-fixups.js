@@ -11,13 +11,82 @@ const iso = (d, h, m) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.ge
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
+// ── numbers said as words ("thirty", "forty five", "an hour", "half an hour") ──
+const ONES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const NUM_WORD = '(?:\\d{1,3}|(?:twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|' +
+  'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine|an?|half an?|half)';
+
+/** "30" / "thirty" / "forty five" / "a" / "half an" -> a number (half = 0.5), or null. */
+function wordNumber(s) {
+  const t = String(s || '').toLowerCase().trim().replace(/-/g, ' ');
+  if (!t) return null;
+  if (/^\d+$/.test(t)) return Number(t);
+  if (/^(a|an|one)$/.test(t)) return 1;
+  if (/^half( an?)?$/.test(t)) return 0.5;
+  if (ONES[t] != null) return ONES[t];
+  if (TENS[t] != null) return TENS[t];
+  const m = /^(\w+) (\w+)$/.exec(t);
+  if (m && TENS[m[1]] != null && ONES[m[2]] != null && ONES[m[2]] < 10) return TENS[m[1]] + ONES[m[2]];
+  return null;
+}
+
+/** "N minutes/hours" said in digits or words -> minutes, or null. */
+function minutesOf(numWord, unit) {
+  const n = wordNumber(numWord);
+  if (n == null) return null;
+  return Math.round(/^h/.test(unit) ? n * 60 : n);
+}
+
+/**
+ * REMINDER-CLASS (live 2026-12-11): "remind me thirty minutes before the class on Saturday" was saved for
+ * Saturday 09:00, the day's default time. This reads the "before the class" shape so the handler can look the
+ * class up in the timetable. -> { minutes, day: 0-6 | null, relative: 'today'|'tomorrow'|null, course: 'ICE420'|null } or null
+ */
+function parseBeforeClass(text) {
+  const t = String(text || '').toLowerCase().replace(/\s+/g, ' ');
+  const re = new RegExp('\\b(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?|h)\\s+(?:before|ahead of|prior to|earlier than)\\s+' +
+    '(?:the |my |each |every |that )?(?:next |first |upcoming )?(?:([a-z]{2,4}\\s?-?\\d{3,4}[a-z]?)\\s+)?(class|lecture|lab|session|course|exam|viva)\\b');
+  const m = re.exec(t);
+  if (!m) return null;
+  const minutes = minutesOf(m[1], m[2]);
+  if (!minutes) return null;
+  // a course code anywhere in the sentence ("before class ICE420"), but not "room 405" / "at 1100"
+  const code = m[3] || (t.match(/\b((?!room|hall|block|floor|lab|at|on|in)[a-z]{2,4})\s?-?(\d{3,4}[a-z]?)\b/) || [])[0] || null;
+  const wd = t.match(/\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?(?:'s)?\b/);
+  const relative = /\b(tomorrow|kal)\b/.test(t) ? 'tomorrow' : /\b(today|ajke|aj|tonight)\b/.test(t) ? 'today' : null;
+  return {
+    minutes,
+    day: wd ? WEEKDAYS.indexOf(wd[1].slice(0, 3)) : null,
+    relative,
+    course: code ? code.replace(/[\s-]/g, '').toUpperCase() : null,
+  };
+}
+
+// REMINDER-SPOKEN (bug 11-2, 2026-12-11): whisper writes "3 a. m.", "three AM", "10 o'clock"; "at four" has no marker.
+const HOUR_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+function normTimeWords(text) {
+  return String(text || '')
+    .replace(/\b([ap])\.?\s?m\.?(?![a-z])/gi, (m, x) => x.toLowerCase() + 'm')                      // "a. m.", "p.m.", "A M" -> am / pm
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2}|am|pm|o'?clock|tay|thirty|fifteen|forty[ -]five|today|tonight|tomorrow|in the (?:morning|afternoon|evening)|\b))/gi,
+      (m, w, off, s) => (/\b(?:at|around)\s*$/i.test(s.slice(0, off)) || /^\s*(?::\d{2}|am|pm|o'?clock|tay)/i.test(s.slice(off + m.length)) ? String(HOUR_WORDS[w.toLowerCase()]) : m))
+    .replace(/\b(\d{1,2})\s*(?:thirty|30)\s*(?=am|pm|o'?clock|\b)/gi, (m, h, off, s) => (/^\s*(?:am|pm|o'?clock)/i.test(s.slice(off + m.length)) || /\b(?:at|by|around)\s*$/i.test(s.slice(0, off)) ? h + ':30 ' : m))
+    .replace(/\b(\d{1,2})(?::(\d{2}))?\s*o'?clock\b/gi, (m, h, mm) => h + ':' + (mm || '00'))
+    .replace(/\bhalf past (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => 'at ' + (HOUR_WORDS[h.toLowerCase()] || h) + ':30')
+    .replace(/\b(?:a )?quarter past (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => 'at ' + (HOUR_WORDS[h.toLowerCase()] || h) + ':15')
+    .replace(/\b(?:a )?quarter to (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, h) => { const n = Number(HOUR_WORDS[h.toLowerCase()] || h); return 'at ' + (n === 1 ? 12 : n - 1) + ':45'; })
+    .replace(/\bat at\b/gi, 'at');
+}
+
 /** "tomorrow", "ajke 3tay", "on Friday at 2pm" -> local ISO date-time, or null when there is no day/time cue. Default time is 09:00. */
 function parseWhen(text, now = new Date()) {
-  const t = String(text || '').toLowerCase();
-  const rel = t.match(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/) || t.match(/\b(\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?)\s+(?:later|from now|pore)\b/);
-  if (rel) {
-    const n = /^(a|an|one)$/.test(rel[1]) ? 1 : Number(rel[1]);
-    const ms = /^h/.test(rel[2]) ? n * 3600000 : n * 60000;
+  const t = normTimeWords(String(text || '').toLowerCase());
+  // "in 30 minutes", "in thirty minutes", "in half an hour", "20 minutes from now"
+  const rel = t.match(new RegExp('\\b(?:in|after)\\s+(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?|h)\\b'))
+    || t.match(new RegExp('\\b(' + NUM_WORD + ')\\s*(min(?:ute)?s?|hours?|hrs?)\\s+(?:later|from now|pore)\\b'));
+  if (rel && minutesOf(rel[1], rel[2])) {
+    const ms = minutesOf(rel[1], rel[2]) * 60000;
     const d = new Date(now.getTime() + ms);
     return iso(d, d.getHours(), d.getMinutes()) .replace(/:00$/, ':' + pad(d.getSeconds()));
   }
@@ -41,13 +110,19 @@ function parseWhen(text, now = new Date()) {
   let hour = null, minute = 0;
   const en = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
   const bn = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*tay\b/);                // Banglish "3tay" = at 3 o'clock
+  // "at four", "at 10:30", "at 3 today" with no am/pm: 1-6 is the afternoon, 7-11 the morning (as the Banglish "3tay")
+  // QA: only after "at / around", and never when a noun follows ("look at 3 papers", "at 5 students")
+  const bare = t.match(/\b(?:at|around)\s+(\d{1,2})(?::(\d{2}))?\b(?!\s*(?:am|pm|tay|min|hour|hr|%|percent|o'?clock|:))(?!\s+(?!to\b|for\b|and\b|about\b|today\b|tonight\b|tomorrow\b|in\b|at\b|on\b|this\b|sharp\b|please\b|next\b|every\b)[a-z]{3,})/);
   if (en) {
     hour = Number(en[1]) % 12 + (en[3] === 'pm' ? 12 : 0);
     minute = Number(en[2] || 0);
-  } else if (bn) {
-    const h = Number(bn[1]);
-    hour = h >= 1 && h <= 6 ? h + 12 : h;                                  // 1-6 -> afternoon, 7-11 -> morning
-    minute = Number(bn[2] || 0);
+  } else if (bn || bare) {
+    const h = Number((bn || bare)[1]);
+    if (h >= 0 && h <= 23) {
+      const later = /\b(tonight|evening|afternoon|night|noon|dupur|bikal|rat)\b/.test(t);
+      hour = h >= 1 && h <= 6 ? h + 12 : (later && h < 12 ? h + 12 : h);  // 1-6 -> afternoon, 7-11 -> morning unless "tonight / evening"
+      minute = Number((bn || bare)[2] || 0);
+    }
   }
   if (hour !== null && (hour > 23 || minute > 59)) return null;
   if (dayOffset === null && hour === null) return null;
@@ -99,10 +174,11 @@ const URL_RE = /\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+/i;
 function vaultQuery(text) {
   return String(text || '')
     .replace(/[?!.]+$/g, ' ')
-    .replace(/\b(can you|could you|please|dash|hey|for me|i (saved|stored|kept|put)( it)?|did i save|have i saved|i have saved|do i have)\b/gi, ' ')
+    .replace(/\b(can you|could you|please|dash|hey|okay|ok|now|just|for me|i (saved|stored|kept|put)( it)?|did i (just )?(save|store|keep)|have i (just )?(saved|stored|kept)|i have saved|do i have|are there|is there|which|tell me|show me|anything)\b/gi, ' ')
     .replace(/\b(find|search( for)?|look (up|for)|locate|where('s| is| did)|what did i save( about)?|what'?s|what is|what do i have|list|show( me)?|open|get|fetch|khuje dao|ber koro|kothay rakhsilam|dekhao)\b/gi, ' ')
     .replace(/\b(in|inside|from|on|at)\s+(my\s+|the\s+)?(local\s+)?vault\b/gi, ' ')
-    .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|save kora)\b/gi, ' ')
+    .replace(/\b(my|the|a|an|any|all|saved|stored|vault|item|items|called|named|titled|about|for|it|is|are|in|what|whats|save kora)\b/gi, ' ')
+    .replace(/[,:;!?]+/g, ' ')   // DEMO-CORPUS: "hey dash, what link ..." left a comma behind
     .replace(/\s+/g, ' ').trim();
 }
 
@@ -127,7 +203,11 @@ function quickEntities(intent, text, now = new Date()) {
   if (intent === 'REMINDER_SET') {
     const datetime = parseWhen(m, now);
     if (!datetime) return null;
-    let what = m
+    let what = normTimeWords(m)
+      .replace(new RegExp('\\b(?:in|after)\\s+' + NUM_WORD + '\\s*(?:min(?:ute)?s?|hours?|hrs?|h)\\b', 'gi'), ' ')            // QA: "in thirty minutes", "in half an hour"
+      .replace(new RegExp('\\b' + NUM_WORD + '\\s*(?:min(?:ute)?s?|hours?|hrs?)\\s+(?:later|from now|pore)\\b', 'gi'), ' ')
+      .replace(/\b(?:at|around)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|tay)?\b(?!\s*(?:min|hour|hr|%|percent))(?!\s+(?!to\b|for\b|and\b|about\b|today\b|tonight\b|tomorrow\b|in\b|at\b|on\b|this\b|sharp\b|please\b|next\b|every\b)[a-z]{3,})/gi, ' ')   // REMINDER-SPOKEN: "at four", "at 10:30", "at 3 am"
+      .replace(/\b(?:at |in the |this |tomorrow |today )?(?:morning|afternoon|evening|night)\b/gi, ' ')
       .replace(/^.*?\b(remind me|set (a |an )?(reminder|alarm)|reminder (set|dao|koro)|notify me|alert me|ping me|don'?t let me forget)\b\s*(?:(?:to|about|that|of|for)\b)?\s*/i, '')
       .replace(/\b(?:in|after)\s+(an?|one|\d{1,3})\s*(min(?:ute)?s?|hours?|hrs?|h)\b/gi, ' ')
       .replace(/\b\d{1,3}\s*(min(?:ute)?s?|hours?|hrs?)\s+(later|from now|pore)\b/gi, ' ')
@@ -188,4 +268,4 @@ function vaultTitleHit(db, text) {
   };
 }
 
-module.exports = { fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit };
+module.exports = { normTimeWords, fixEntities, parseWhen, parsePassword, quickEntities, vaultQuery, vaultTitleHit, wordNumber, parseBeforeClass, NUM_WORD };

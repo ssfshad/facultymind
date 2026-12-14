@@ -41,3 +41,6 @@ eval/.cache/
 
 # EMAIL-MEMORY: Markdown exports of the email memory (private mail)
 email-memory*.md
+
+# Shad's live-test photos and notes (large JPGs, may show his inbox): never committed
+/bugs/
