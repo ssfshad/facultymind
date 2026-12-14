@@ -110,6 +110,11 @@
     }
     if (action === 'navigate') {
       nav(result.data.view);
+      if (result.data.view === 'portal' && result.data.portal) {
+        // "open BLC" / "open DIU portal" (BUG-MR2): nav() clicked the tab, which ran PortalsModule.init()
+        const portals = typeof PortalsModule !== 'undefined' ? PortalsModule : null; // eslint-disable-line no-undef
+        setTimeout(() => { portals?.init?.(); portals?.show?.(result.data.portal); }, 50);
+      }
       if (result.data.view === 'diu-portal' && result.data.section) {
         setTimeout(() => { if (typeof showDiuSection === 'function') showDiuSection(result.data.section); }, 300); // eslint-disable-line no-undef
       }

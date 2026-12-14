@@ -81,7 +81,7 @@ Week 3: Design of RC and RLC filters with frequency response`;
     });
   }
 
-  test('BUG-SY1: short but valid CO statements (< 25 chars) are silently dropped', { todo: 'BUG-SY1 length cutoff' }, () => {
+  test('BUG-SY1: short but valid CO statements (< 25 chars) are silently dropped', () => {
     const cos = syl.extractCourseOutcomes('CO1: Analyze DC circuits.\nCO2: Design filters for a given specification.');
     assert.deepEqual(cos.map(c => c.code), ['CO1', 'CO2']);
   });
@@ -99,7 +99,7 @@ Week 3: Design of RC and RLC filters with frequency response`;
     assert.ok(text.length > 100);
   });
 
-  test('HARDEN-1: null input throws (unreachable from the UI today — renderer always sends strings)', { todo: 'HARDEN-1 low' }, async () => {
+  test('HARDEN-1: null input throws (unreachable from the UI today — renderer always sends strings)', async () => {
     const r = await syl.analyzeManualInput(null, null);
     assert.equal(r.summary.overallHealth, 'EXTRACTION_FAILED');
   });

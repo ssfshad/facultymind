@@ -16,6 +16,7 @@
 const { parseAndAddRule } = require('../email/rule-engine');
 const studentCrypto = require('../security/student-crypto');
 const dash = require('./dash-commands');
+const { parseJsonLoose } = require('../../utils/json-loose');   // BUG-MR1: small models wrap JSON in prose
 
 const handlers = {
 
@@ -394,10 +395,13 @@ async function handlePortalOpen(intent) {
   };
 
   if (portal && urls[portal]) {
-    // Signal renderer to open portal WebView (Sprint 3)
+    // Signal the renderer to open the portal tab (data.action is handled in renderer/js)
+    const names = { diu: 'the DIU Teachers Portal', blc: 'BLC' };
     return {
-      text: `Opening ${portal.toUpperCase()} portal… (Quick Portal module is coming in Sprint 3 — for now, the link is: ${urls[portal]})`,
-      data: { action: 'open_portal', url: urls[portal] },
+      text: `Opening ${names[portal]} in the Quick Portal tab.`,
+      // 'navigate' is what the renderer's DashActions.showResult understands; it switches to the
+      // Quick Portal view and selects the DIU or BLC webview (BUG-MR2).
+      data: { action: 'navigate', view: 'portal', portal, url: urls[portal] },
     };
   }
 
@@ -687,7 +691,7 @@ Extract the intent and respond with JSON only (no markdown, no explanation):
   try {
     // Student records: local model only (S2 local-only policy)
     const resp   = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, maxTokens: 250, localOnly: true });
-    const parsed = JSON.parse(resp.text.trim().replace(/```json?|```/g, '').trim());
+    const parsed = parseJsonLoose(resp.text);
     const fields = parsed.fields || {};
 
     // ── Add rule ──────────────────────────────────────────────────────────────
@@ -772,7 +776,7 @@ Identify what they want to edit:
 
   try {
     const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, localOnly: true });
-    const parsed = JSON.parse(resp.text.trim().replace(/^```json?|```$/g, ''));
+    const parsed = parseJsonLoose(resp.text);
     return {
       text: `I understand you want to update: **${parsed.summary}**\n\n${parsed.suggestion}\n\nNote: you can also tell me to edit specific fields and I'll handle it directly once full CRUD chat mode is enabled.`
     };
@@ -825,7 +829,7 @@ Identify what they want to delete:
 
   try {
     const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel, localOnly: true });
-    const parsed = JSON.parse(resp.text.trim().replace(/^```json?|```$/g, ''));
+    const parsed = parseJsonLoose(resp.text);
 
     // Stage the pending delete
     _pendingDeletes[userId] = { target: parsed.target, summary: parsed.summary, raw };

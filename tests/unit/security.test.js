@@ -172,7 +172,7 @@ describe('auth: PIN', () => {
     assert.throws(() => a.verifyPin(db, '4321'), /Too many wrong attempts/, 'correct PIN is refused while locked');
   });
 
-  test('BUG-A1: lockout is forgotten when the app restarts', { todo: 'BUG-A1 in-memory lockout' }, () => {
+  test('BUG-A1: lockout is forgotten when the app restarts', () => {
     const { db } = h.freshDb();
     let a = freshAuth();
     a.setupPin(db, '4321');
@@ -182,7 +182,7 @@ describe('auth: PIN', () => {
     assert.throws(() => a.verifyPin(db, '4321'), /Too many/, 'lockout should survive restart');
   });
 
-  test('BUG-A2: numeric PIN bypasses the length check and crashes', { todo: 'BUG-A2 no type validation' }, () => {
+  test('BUG-A2: numeric PIN bypasses the length check and crashes', () => {
     const a = freshAuth();
     const { db } = h.freshDb();
     // IPC payloads are untyped; a number has no .length so the guard passes,

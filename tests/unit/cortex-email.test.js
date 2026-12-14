@@ -55,7 +55,7 @@ describe('cortex proactive engine', () => {
     assert.ok(r && r.text, 'greeting should be produced by the local model');
   });
 
-  test('BUG-C1: an AI answer of SILENT is not throttled → AI is re-asked every tick', { todo: 'BUG-C1 markFired skipped on SILENT' }, async () => {
+  test('BUG-C1: an AI answer of SILENT is not throttled → AI is re-asked every tick', async () => {
     const pe = freshProactive();
     const db = quietDb();
     const ai = h.fakeAiRouter({ reply: 'SILENT' });
@@ -136,18 +136,22 @@ describe('email monitor', () => {
     assert.equal(update.payload.emails[0].ai_category, 'Work');
   });
 
-  test('BUG-B12: abandoned Gmail sign-in keeps port 3000 bound; retry fails until restart', { todo: 'BUG-B12 no OAuth timeout' }, async () => {
+  test('BUG-B12: abandoned Gmail sign-in keeps port 3000 bound; retry fails until restart', async () => {
     const backendPath = require.resolve(path.join(h.ROOT, 'src/modules/email/email-backend'));
     delete require.cache[backendPath];
     const backend = require(backendPath);
     const ks = { getKey: async (s) => ({ google_client_id: 'cid', google_client_secret: 'sec' }[s] || null), setKey: async () => {} };
-    const first = backend.authenticate(ks);
-    first.catch(() => {});
+    let firstError = null;
+    const first = backend.authenticate(ks).catch(e => { firstError = e.message; });
     await new Promise(r => setTimeout(r, 300));       // user closes the browser tab without signing in
     let retryError = null;
-    try { await backend.authenticate(ks); } catch (e) { retryError = e.message; }
-    // clean up: hit the callback with an error so the dangling server closes
-    await new Promise(r => require('http').get('http://localhost:3000/oauth2callback?error=test_cleanup', res => { res.resume(); res.on('end', r); }).on('error', r));
+    const retry = backend.authenticate(ks).catch(e => { retryError = e.message; });
+    await new Promise(r => setTimeout(r, 600));       // long enough for EADDRINUSE to have surfaced
     assert.equal(retryError, null, `retry failed: ${retryError}`);
+    assert.match(String(firstError), /restarted/, 'the abandoned sign-in is cancelled, not left dangling');
+    // clean up: hit the callback with an error so the live (second) server closes
+    await new Promise(r => require('http').get('http://localhost:3000/oauth2callback?error=test_cleanup', res => { res.resume(); res.on('end', r); }).on('error', r));
+    await retry; await first;
+    assert.match(String(retryError), /test_cleanup/, 'the retry owned port 3000');
   });
 });

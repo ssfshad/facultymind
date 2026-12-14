@@ -112,7 +112,16 @@ async function extractText(buffer, mimeType, onProgress) {
     }
   }
 
-  throw new Error(`Unsupported file type: ${mimeType}. Please upload a PDF, DOCX, or image file (PNG, JPG, WEBP).`);
+  // ── Plain text (.txt, .md, .csv) ───────────────────────────────────────────
+  // Installed copies have no MarkItDown, so a pasted-and-saved syllabus or question list must be
+  // readable here too: decode the buffer directly (BOM stripped).
+  if (/^text\//i.test(mimeType || '') || mimeType === 'application/json') {
+    const text = buffer.toString('utf8').replace(/^﻿/, '');
+    if (text.trim().length > 0) return text;
+    throw new Error('The text file is empty.');
+  }
+
+  throw new Error(`Unsupported file type: ${mimeType}. Please upload a PDF, DOCX, text or image file (PNG, JPG, WEBP).`);
 }
 
 /**
