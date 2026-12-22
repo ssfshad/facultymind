@@ -9,6 +9,8 @@
 
 ---
 
+> **2026-12-22 (RC1, home PC):** Windows run of the Dec 14 merges is DONE and green: npm test 1094 / 1093 pass / 0 fail / 1 skip / 0 todo (twice), src/dash2/test 247/247, PII tests 27/27 (Electron-as-Node). Eval: ShadSync 100%, marks import 100%, question extraction 99.2%, Bloom's rules 85.4% vs 90% (FAIL, unchanged). RC1 installer built from f76bb4a, tag `v1.0.0-rc1`, 361,746,254 bytes, SHA-256 c1f4329d…7059 (unsigned; not yet installed anywhere). New: docs/RELEASE-NOTES.md, docs/SECURITY-STATEMENT.md, docs/KNOWN-LIMITATIONS.md. npm audit --omit=dev: 14 findings (10 high), no safe fix. Still pending: clean-machine install, laptop timing, live checks #3/#5/#7, dress rehearsals, Shad decisions (ROADMAP NEXT UP, 2026-12-22). Nothing pushed.
+
 > **Merged 2026-12-14:** `fable/todo-bugs`, `fable/demo-files` and `fable/dec11-bugs` are now on `audit/tests-and-benchmarks` (see ROADMAP NEXT UP). Linux run: npm test 1083 pass / 0 todo / 4 Linux-only fails; Windows run and live checks pending.
 
 > **Known-bug tests closed (2026-12-11, Fable on the office PC, branch `fable/todo-bugs`, pending merge by the home PC):** A1, A2, B9, MR1, MR2, SY1, C1, B12, HARDEN-1, HARDEN-2 fixed, each `todo` flag removed; new `src/utils/json-loose.js` + 7 tests. Plus BL12 (text-file uploads without MarkItDown) and B10 (retired cloud model IDs, overridable from settings). `npm test` on the office PC (no Ollama, no converter.exe): **984 tests, 983 pass, 0 fail, 0 todo**. Details: .claude/BUGLOG.md.
