@@ -82,7 +82,7 @@ schema built for that course (one entry per weak CLO), and a fact-checker reject
 the teacher's data before it is shown.
 
 Target: **under 60 seconds end to end, offline, on an 8 GB laptop.** Measured: 50.6 s on an 8 GB laptop with
-the local model; two full rehearsals with Wi-Fi off on the presentation laptop passed.
+the local model (107.8 s including model load); two full rehearsals with Wi-Fi off on the presentation laptop passed.
 
 ## DASH, the built-in assistant
 
@@ -92,7 +92,7 @@ the local model; two full rehearsals with Wi-Fi off on the presentation laptop p
 | **Hold Ctrl+Win**, speak, let go | Dictation into whatever app has focus (spoken punctuation, no fillers) |
 | Type in the chat | The same commands, plus questions about your courses ("which CLO is weakest in ICE301?") |
 
-- Commands go through a **rule fast-path first** (about 96% of commands need no model call), then the local model.
+- Commands go through a **rule fast-path first** (on the test commands, rules choose the intent for 96.3%, and 78.0% need no model call), then the local model.
   The demo commands were tested in **21,792 generated wordings** through the real routing.
 - **Hands**: for PC tasks DASH reads the screen, decides, **asks before anything that matters**, acts, and checks the screen again.
 - Speech is recognised **on the PC** (whisper.cpp, NVIDIA Parakeet). A 24-line voice calibration adapts it to the speaker.
@@ -143,7 +143,7 @@ From `npm run eval` (frozen 70/30 dev/test split) and the test suites. Details: 
 | Weak-CLO explanation fact-check | **8 / 8** scenarios |
 | Bloom's level, 257 real past DIU questions | **67.7%** exact, 79.8% within one level — **below the 90% target** |
 | Bloom's level, synthetic test set | 85.4% |
-| Full hero flow, 8 GB laptop, local model | **50.6 s** |
+| Full hero flow, 8 GB laptop, local model | **50.6 s** (107.8 s including model load) |
 | Automated tests | **over 1,000** in `npm test`, plus about 250 in the DASH suite |
 
 The Bloom's key was not labelled blind; teacher-labelled questions are being collected for an honest figure.

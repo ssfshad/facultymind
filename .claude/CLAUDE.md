@@ -39,6 +39,11 @@ Plan: [ROADMAP.md](../ROADMAP.md) (active sprint + NEXT UP) · Definition of don
 6. End of every session: `npm test` (+ `npm run eval` once it exists), commit,
    update STATUS.md (fixed/open) and ROADMAP.md "NEXT UP".
 
+7. Multiple tasks → multiple agents (Shad, 2026-12-23): when a request has more than one
+   independent task, start one agent per task and run them in parallel, then check their
+   work before reporting. Never use the Fable model for agents. Don't give two agents the
+   same file, and don't run heavy jobs beside a timing measurement.
+
 ## What This Project Is
 FacultyMind is a downloadable Windows desktop application (Electron.js) built as
 an AI-powered academic management platform for university faculty.

@@ -8,7 +8,9 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 **2026-12-23 (Claude, home PC).** Demo kit only, no `src` change, so the RC1 tag and hash still match.
 - [x] Slide + poster (PNG/PDF re-rendered): Bloom's 67.7% real / 85.4% synthetic added; privacy bullets now state the DASH redaction exception (also in showreel). Scripts: privacy answers matched to SECURITY-STATEMENT, stale branch/`npm run dev` steps now use the installed RC1, DEMO-SCRIPT (the 5:00 one) figures updated.
-- [ ] Shad: D4 wording of the tagline "Student data never leaves the laptop" (unchanged; DASH exceptions in SECURITY-STATEMENT). `pitch-and-demo.docx` not regenerated (md is current).
+- [x] D4: tagline is now "The whole accreditation flow runs offline". D1: stage stays on Claude (my login). D15: slot and poster size not known.
+- [x] Numbers (supervisor asked): `docs/RESULTS.md`, `demo-kit/results-slide.*`, fresh bench + 5/5 hero runs on the dev PC, `docs/MANUAL-TIMING-SHEET.md`.
+- [ ] Shad: time the job by hand with the stopwatch sheet (the only way to back "takes days").
 
 **2026-12-22 (Claude, home PC; plan step "Tue 22: build of record").** RC1 built and documented; local checks done; everything else needs Shad, the laptop or a second machine. Nothing pushed (origin still at f76bb4a; tag and 3 doc commits are local).
 - [x] `npm test` run twice on Windows: 1094 tests, 1093 pass, 0 fail, 1 skip, 0 todo (E10 for the suite). `src/dash2/test`: 247/247 (the 5 "known" file-path failures did not appear on this PC). PII tests 27/27 (run under Electron, `ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe --test ...`; plain node fails 6).

@@ -9,7 +9,7 @@ features (Claude (my login), screen help, the chat-screen mic via Whisper) do NO
 (FRD 3.3, 10.2): never say "every cloud call is redacted". In the demo Wi-Fi is off, so none of them run.
 
 Everything below runs **offline** on the competition laptop (Wi-Fi off), local model qwen2.5:3b-instruct via Ollama.
-Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine time** for the whole flow.
+Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine time** for the whole flow on the development PC (8 GB laptop, 6 Dec: 50.6 s; 107.8 s with model load).
 
 ## Before going on stage (checklist)
 
@@ -25,7 +25,7 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 |---|---|---|
 | 0:00–0:30 | Title slide | "A BAETE accreditation file takes a department days: every question mapped to Bloom's levels and CLOs, attainment worked out per student, gaps explained. FacultyMind does it in minutes, on the teacher's own laptop." |
 | 0:30–0:45 | Unplug network / Wi-Fi icon off | "No internet from here on. The whole accreditation flow runs on this laptop." |
-| 0:45–1:30 | Bloom's → drop the question paper PDF | Results in ~14 s: a Bloom's level per question. "Rules handle the clear cases instantly; a local AI model handles only the uncertain ones. Every level shows its confidence and can be corrected." |
+| 0:45–1:30 | Bloom's → drop the question paper PDF | Results in ~14 s on the development PC (8 GB laptop: 8.1 s): a Bloom's level per question. "Rules handle the clear cases instantly; a local AI model handles only the uncertain ones. Every level shows its confidence and can be corrected." |
 | 1:30–2:15 | ShadSync → import the marks sheet | Preview joins the sheet to the paper, suggests a CLO per question; import in 0.25 s. "35 students, 5 questions, joined to the paper we just analysed." |
 | 2:15–3:15 | Attainment table + AI explanation | CLO attainment, weak CLOs highlighted. The local AI explains *why* (names the weakest question and its topic) and *what to change*. "Every number in this text is checked against the data before it is shown." |
 | 3:15–3:45 | Export BAETE Report | PDF in 0.5 s. Open it. "Ready for the accreditation file." |

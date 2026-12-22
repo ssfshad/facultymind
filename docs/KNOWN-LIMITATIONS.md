@@ -9,7 +9,7 @@ Honest list for the deck, the pilot teachers and the judges. Sources: `.claude/B
 - ShadSync maths 100% (n=63), marks import 100% cell-exact (n=858), question extraction 99.2% (n=126) — all on seeded/synthetic data.
 
 ## Speed and hardware
-- Hero flow ≈ 50.6 s warm and ≈ 108 s including model load on an 8 GB laptop (measured Dec 6). Most of it is the weak-CLO explanation on the local model. Under 60 s only with the model already loaded and other apps closed.
+- Hero flow ≈ 50.6 s warm and ≈ 108 s including model load on an 8 GB laptop (measured Dec 6). Most of it is the weak-CLO explanation on the local model. Under 60 s only with the model already loaded.
 - Recommended: 16 GB, or 8 GB with the browser and Office closed.
 
 ## Offline and DASH
