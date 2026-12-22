@@ -6,6 +6,10 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-23 (Claude, home PC).** Demo kit only, no `src` change, so the RC1 tag and hash still match.
+- [x] Slide + poster (PNG/PDF re-rendered): Bloom's 67.7% real / 85.4% synthetic added; privacy bullets now state the DASH redaction exception (also in showreel). Script: 5:00 cut added, stale branch fallback fixed.
+- [ ] Shad: D4 wording of the tagline "Student data never leaves the laptop" (unchanged; DASH exceptions in SECURITY-STATEMENT). `pitch-and-demo.docx` not regenerated (md is current).
+
 **2026-12-22 (Claude, home PC; plan step "Tue 22: build of record").** RC1 built and documented; local checks done; everything else needs Shad, the laptop or a second machine. Nothing pushed (origin still at f76bb4a; tag and 3 doc commits are local).
 - [x] `npm test` run twice on Windows: 1094 tests, 1093 pass, 0 fail, 1 skip, 0 todo (E10 for the suite). `src/dash2/test`: 247/247 (the 5 "known" file-path failures did not appear on this PC). PII tests 27/27 (run under Electron, `ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe --test ...`; plain node fails 6).
 - [x] `npm run eval`: ShadSync 100% (n=63), marks import 100% (n=858), question extraction 99.2% (n=126), Bloom's rules 85.4% (n=41) FAIL vs 90%, unchanged. Hybrid / intent / explanation rows not re-run (need Ollama). `eval/REPORT.md` + `eval/results.json` modified (timestamps only), UNCOMMITTED.

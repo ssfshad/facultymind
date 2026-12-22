@@ -86,6 +86,17 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 
 Still in voice at 8:00? Stop where you are and go to the close.
 
+### 5-minute cut (if the slot is short)
+
+| Time | Segment |
+|---|---|
+| 0:00–1:00 | A. Pitch |
+| 1:00–4:00 | B. Hero flow |
+| 4:00–4:45 | E. Close |
+| 4:45–5:00 | Buffer |
+
+Skip C (Import routine) and D (DASH voice). Show them only if a judge asks. Wi-Fi stays off throughout.
+
 ## 4. Each segment in detail
 
 ### A. Pitch (1 minute)
@@ -229,7 +240,7 @@ Five things that can go wrong, and the one-line fix.
 | 2. The hotspot or voice does not work. | Skip segment D. Show the same things by clicks (Schedule, Email Intel, Local Vault) or go to the close. |
 | 3. DASH mishears or does the wrong thing. | Repeat the exact line once. Then do it by hand and say the next line. |
 | 4. The app hangs or the window freezes. | Do not type in chat (offline it waits 90 seconds). Quit fully, tray too, and run `npm run dev`. While it starts, play the screen video. |
-| 5. The branch misbehaves before the demo. | `git checkout audit/tests-and-benchmarks` then `npm run dev`. On that build: pitch, hero flow, close. No Import routine. Voice: at most "show the weak CLOs for ICE301" and "export the BAETE report for ICE301". |
+| 5. A source-code build misbehaves before the demo. | Use the installed RC1 (tag `v1.0.0-rc1`). If the installed app fails: `git checkout v1.0.0-rc1`, then `npm run dev`. |
 
 Demo files missing? `git checkout origin/fable/demo-files -- scripts/make-demo-files.js`, then `node scripts/make-demo-files.js`.
 

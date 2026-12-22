@@ -77,11 +77,11 @@
 
   .proof { width: 480px; display: flex; flex-direction: column; justify-content: space-between; }
   .p {
-    background: var(--card); border-radius: 28px; padding: 17px 32px 19px 32px;
+    background: var(--card); border-radius: 28px; padding: 14px 28px 14px 28px;
     border: 2px solid #E4E6F7; min-height: 170px;
   }
-  .p .big { font-size: 70px; line-height: 1; font-weight: 700; letter-spacing: -2.5px; color: var(--indigo-deep); white-space: nowrap; }
-  .p .cap { margin-top: 12px; font-size: 24.5px; line-height: 1.28; color: var(--muted); }
+  .p .big { font-size: 60px; line-height: 1; font-weight: 700; letter-spacing: -2.5px; color: var(--indigo-deep); white-space: nowrap; }
+  .p .cap { margin-top: 8px; font-size: 22px; line-height: 1.25; color: var(--muted); }
   .p.teal .big { color: #0F8F82; }
 
   /* ---------- modules ---------- */
@@ -183,19 +183,19 @@
     <div class="proof">
       <div class="p">
         <div class="big">&lt; 60 s</div>
-        <div class="cap">Target, end to end: question paper and marks sheet in, BAETE-ready PDF out.</div>
+        <div class="cap">Target: question paper and marks sheet in, BAETE PDF out.</div>
       </div>
       <div class="p">
         <div class="big">Fully offline</div>
-        <div class="cap">The whole flow runs on a local model: qwen2.5:3b via Ollama.</div>
+        <div class="cap">Local model (qwen2.5:3b via Ollama) on an 8 GB laptop.</div>
       </div>
       <div class="p">
-        <div class="big">8 GB laptop</div>
-        <div class="cap">Sized for an 8 GB laptop. Runs locally, not hosted online.</div>
+        <div class="big">67.7%</div>
+        <div class="cap">Bloom’s exact level, 257 real DIU questions (AI-rated, tuned on). Synthetic, n=41: 85.4%.</div>
       </div>
       <div class="p teal">
         <div class="big">Local-first</div>
-        <div class="cap">Names and IDs are anonymised before any AI call. Cloud providers never receive student identifiers.</div>
+        <div class="cap">Names, IDs redacted in FacultyMind’s cloud calls. DASH’s own are not yet.</div>
       </div>
     </div>
   </section>
