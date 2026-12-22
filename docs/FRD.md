@@ -53,7 +53,7 @@ Out of scope: `emailbridge-main/` (not touched this sprint); a real DIU portal c
 
 ### 2.4 Product direction that shapes the requirements
 
-- Pitch: "Accreditation work that takes days, done in minutes. Student data never leaves the laptop."
+- Pitch: "Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline."
 - Local-first AI. Cloud providers are optional and must never receive student identifiers.
 - DASH is FacultyMind's built-in voice and screen assistant. It is not a separate product and is never presented as one.
 - Email, Vault, Quick Portal and the DIU Teachers Portal are core features and always shown (Shad, 2026-12-07). The Settings "Labs" switch now only controls the background assistant (Cortex check-ins).

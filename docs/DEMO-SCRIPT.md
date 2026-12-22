@@ -52,7 +52,8 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 - *Business model?* — Per-department licence; accreditation season is the buying moment.
 - *Does anything go to the cloud?* — Not student records: those tasks run on the local model or are refused, and
   FacultyMind's own cloud calls pass a redactor that fails closed. The teacher can optionally turn on Claude
-  for ordinary drafting and for the DASH assistant's screen help; those are off in this demo. Redacting the
+  for ordinary drafting and for the DASH assistant's screen help; the stage setting is Claude (my login), but the accreditation flow still runs on the local model (keep Ollama running).
+  Say: "The accreditation flow you just saw ran on the local model with Wi-Fi off. Claude is only for the assistant and other tasks." Redacting the
   assistant's cloud calls too is the next privacy item on our roadmap.
 
 ## Fallbacks during the demo

@@ -1,5 +1,7 @@
 # FacultyMind — Project Status Report
 
+**2026-12-23 (demo material and numbers; no `src` change).** Tagline is now "The whole accreditation flow runs offline". `docs/RESULTS.md` + `demo-kit/results-slide.*`. Dev-PC hero flow 5/5 under 60 s (`laptop-check:full`, Ollama forced; the stage setting was not timed). Still open: clean install, competition-laptop runs, rehearsals, hand timing. DASH's built-in identity text still says student names and IDs never leave the laptop (not changed, would need an RC rebuild).
+
 **Audit date:** 2026-10-29 (pass 1: exploration · pass 2: tests, benchmarks, reproduced bugs — §11)
 **Audited by:** Claude Code (takeover audit — **no `src/` file has been modified; nothing is fixed yet**)
 **Baseline commit:** `a7a8819` · Tests: `npm test` · Benchmarks: `npm run bench` → [BENCHMARKS.md](BENCHMARKS.md)

@@ -1,6 +1,6 @@
 # FacultyMind: pitch and demonstration
 
-Live demo, 12 December 2026. Rehearsal for the International AI Builders Congress, 26 December 2026, DIU.
+International AI Builders Congress, 26 December 2026, DIU.
 
 Run from source: `npm run dev` on branch `fable/dec11-bugs`. Provider: **Claude (my login)**. Local model: **qwen2.5:3b-instruct** in Ollama.
 
@@ -186,6 +186,7 @@ Use section 6.
 Student names, IDs and marks are stored and analysed on the laptop. Names and IDs are encrypted on disk with AES-256-GCM; the key sits in Windows Credential Manager. Marks are not encrypted on disk. Student-data tasks run on the local model or are refused. FacultyMind's own AI path replaces names and IDs with placeholders before any cloud call. The exceptions: the DASH assistant's cloud calls are not redacted, DASH Hands can send a screenshot or page text to Claude, email sorting sends the sender and first line of a message, and the chat microphone uses cloud transcription when configured. DASH voice uses local models. Never say "every cloud call is redacted".
 
 **Can all of this run on a local model?**
+Say: "The accreditation flow you just saw ran on the local model with Wi-Fi off. Claude is only for the assistant and other tasks."
 The accreditation flow you saw already does: it runs on the local model with Wi-Fi off. FacultyMind's other AI tasks can be switched to the local model in Settings. The DASH assistant's open questions still need Claude; a local fallback for it is not built yet.
 
 **Which model, and why local?**

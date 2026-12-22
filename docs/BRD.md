@@ -19,7 +19,7 @@ Status labels used in this document: **Built & verified live** (seen working in 
 
 University faculty in Bangladesh lose days of every semester to administrative work. The heaviest part is outcome-based education (OBE) reporting for BAETE accreditation: classifying every exam question by Bloom's level, mapping questions to Course Learning Outcomes (CLOs), computing CLO/CO/PO attainment for every student, finding the gaps and writing them up.
 
-FacultyMind is a downloadable Windows application that does this work on the teacher's own laptop. Its core is the ShadSync OBE engine. Pitch: **"Accreditation work that takes days, done in minutes. Student data never leaves the laptop."**
+FacultyMind is a downloadable Windows application that does this work on the teacher's own laptop. Its core is the ShadSync OBE engine. Pitch: **"Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline."**
 
 The hero flow is: question paper + marks sheet -> Bloom's level per question -> question-to-CLO map -> CLO/CO/PO attainment -> gaps -> AI explanation of why each CLO is weak and what to change -> BAETE-ready PDF. The target is under 60 seconds, fully offline, using a local model through Ollama.
 
