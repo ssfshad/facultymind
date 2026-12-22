@@ -17,7 +17,7 @@ Where a claim has an exception, the exception is stated next to it.
 | No plain `http://` endpoints except localhost (Ollama, local OAuth callback). | grep of `src/` on 2026-12-22 |
 | No API key or secret is tracked in git. The root `.env` exists locally and is git-ignored (`.gitignore:1`). | `git grep` for key patterns (only fake test strings found); `git ls-files` |
 | Gmail scopes: `gmail.readonly` + `gmail.send`. A reply is sent only after the teacher confirms a pending draft. Email memory is OFF until the teacher turns it on. | `.claude/SECURITY.md` §5 |
-| No telemetry. | no analytics code in `src/` (not re-audited line by line on 2026-12-22) |
+| No usage statistics are sent. | DASH's settings file declares `sendStats: true` (`src/dash2/companion/src/store.js:73`) and its comments mention `stats.js` / `channel.js`, but neither file exists in this build and nothing reads the flag (grep, 2026-12-22). The flag is a leftover and should be set to `false` after Dec 26. Network scan of the installed build not done. |
 
 ## Exceptions — stated, not hidden
 
