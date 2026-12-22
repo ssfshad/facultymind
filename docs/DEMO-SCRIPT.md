@@ -23,23 +23,23 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 
 | Time | Show | Say |
 |---|---|---|
-| 0:00–0:30 | Title slide | "A BAETE accreditation file takes a department days: every question mapped to Bloom's levels and CLOs, attainment worked out per student, gaps explained. FacultyMind does it in under a minute, on the teacher's own laptop." |
+| 0:00–0:30 | Title slide | "A BAETE accreditation file takes a department days: every question mapped to Bloom's levels and CLOs, attainment worked out per student, gaps explained. FacultyMind does it in minutes, on the teacher's own laptop." |
 | 0:30–0:45 | Unplug network / Wi-Fi icon off | "No internet from here on. Student data never leaves this machine." |
 | 0:45–1:30 | Bloom's → drop the question paper PDF | Results in ~14 s: a Bloom's level per question. "Rules handle the clear cases instantly; a local AI model handles only the uncertain ones. Every level shows its confidence and can be corrected." |
 | 1:30–2:15 | ShadSync → import the marks sheet | Preview joins the sheet to the paper, suggests a CLO per question; import in 0.25 s. "35 students, 5 questions, joined to the paper we just analysed." |
 | 2:15–3:15 | Attainment table + AI explanation | CLO attainment, weak CLOs highlighted. The local AI explains *why* (names the weakest question and its topic) and *what to change*. "Every number in this text is checked against the data before it is shown." |
 | 3:15–3:45 | Export BAETE Report | PDF in 0.5 s. Open it. "Ready for the accreditation file." |
-| 3:45–4:30 | Back to slides | Security: student names/IDs encrypted (AES-256-GCM), anonymised before any AI call, cloud models never receive student data, PIN lock. |
+| 3:45–4:30 | Back to slides | Security: student names/IDs encrypted (AES-256-GCM), anonymised before FacultyMind's own cloud AI calls, student-data tasks local-only, PIN lock. DASH's cloud calls are not redacted yet. |
 | 4:30–5:00 | Validation slide | Real numbers only (see below). Ask: pilot departments at DIU. |
 
 ## Numbers we can stand behind (update before the event)
 
-- Hero flow: ~28 s machine time, offline, 8 GB-class laptop (re-measure on the competition laptop).
+- Hero flow on the 8 GB laptop (6 Dec): ≈ 50.6 s warm, ≈ 108 s including model load. Re-measure on RC1.
 - Bloom's levels on 257 real DIU past questions (answer key by Claude, one non-blind rater): engine **67.7%** (79.8% within one level)
   exact (was 57.2% before 28 Nov). Measured on the questions the 28 Nov fixes were tuned on, so expect lower on
   new papers; quote it only with that caveat. Synthetic test set: 85.4% rules. **Not at the 90% target — do not claim 90%.**
 - Teacher pilot: **none yet.** Replace with real figures (teachers, time saved per task) once the trial runs.
-- 974 automated tests (`npm test`) plus 234 DASH tests (`src/dash2/test`) at commit 6b59566 (re-count before the event); marks import 100% cell-exact on 858 cells; attainment maths 100% (63 checks).
+- 1094 tests (`npm test`: 1093 pass, 1 skip) plus 247 DASH tests (`src/dash2/test`), 22 Dec; marks import 100% cell-exact on 858 cells; attainment maths 100% (63 checks).
 
 ## Likely questions
 

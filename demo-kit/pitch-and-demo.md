@@ -44,9 +44,9 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 
 **App and model**
 
-- [ ] `git status` shows branch `fable/dec11-bugs`, clean.
+- [ ] The installed FacultyMind is RC1 (`build/FacultyMind-Setup-1.0.0.exe`, SHA-256 in `docs/RELEASE-NOTES.md`).
 - [ ] `ollama list` shows `qwen2.5:3b-instruct`. Ollama is running.
-- [ ] FacultyMind quit fully (tray too), then `npm run dev`. Unlock with the PIN.
+- [ ] FacultyMind quit fully (tray too), then open the installed app. Unlock with the PIN.
 - [ ] Settings → AI & keys: provider is **Claude (my login)**.
 - [ ] Open Bloom's Engine once (it loads lazily). Open ShadSync OBE once.
 - [ ] DevTools closed. Do not press F12.
@@ -58,10 +58,10 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 - [ ] Old `BAETE_Report_*.pdf` files deleted from the Desktop.
 - [ ] A screen video of one clean hero run, ready to play.
 
-**Morning run on this branch (hotspot on for the voice part)**
+**Morning run on the installed app (hotspot on for the voice part)**
 
-- [ ] One full hero run with Wi-Fi off. The rehearsal was on the frozen build, not on this branch. It also loads the model.
-- [ ] Schedule → Import routine → `DB` → 10 classes. Not seen live before today.
+- [ ] One full hero run with Wi-Fi off. It also loads the model.
+- [ ] Schedule → Import routine → `DB` → 10 classes.
 - [ ] The whole voice sequence once, in order. Cut any line that fails twice.
 - [ ] If DASH offers "Want me to learn your voice?", do it now (about 2 minutes), not on stage.
 
@@ -86,16 +86,7 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 
 Still in voice at 8:00? Stop where you are and go to the close.
 
-### 5-minute cut (if the slot is short)
-
-| Time | Segment |
-|---|---|
-| 0:00–1:00 | A. Pitch |
-| 1:00–4:00 | B. Hero flow |
-| 4:00–4:45 | E. Close |
-| 4:45–5:00 | Buffer |
-
-Skip C (Import routine) and D (DASH voice). Show them only if a judge asks. Wi-Fi stays off throughout.
+**If the slot is 5 minutes**, use the timed script in `docs/DEMO-SCRIPT.md` instead of this run of show.
 
 ## 4. Each segment in detail
 
@@ -192,7 +183,7 @@ Use section 6.
 ## 5. Likely questions and honest answers
 
 **Where does the data go?**
-Student names, IDs and marks stay on the laptop. Names and IDs are encrypted on disk with AES-256-GCM. The key sits in Windows Credential Manager. Student-data tasks run on the local model or are refused. FacultyMind's own cloud calls pass a redactor that replaces student names and IDs with placeholders. Two limits: voice audio goes to a cloud speech service and cannot be redacted, and the DASH assistant's own cloud calls do not pass the redactor yet. That is the next privacy item. Never say "every cloud call is redacted".
+Student names, IDs and marks are stored and analysed on the laptop. Names and IDs are encrypted on disk with AES-256-GCM; the key sits in Windows Credential Manager. Marks are not encrypted on disk. Student-data tasks run on the local model or are refused. FacultyMind's own AI path replaces names and IDs with placeholders before any cloud call. The exceptions: the DASH assistant's cloud calls are not redacted, DASH Hands can send a screenshot or page text to Claude, email sorting sends the sender and first line of a message, and the chat microphone uses cloud transcription when configured. DASH voice uses local models. Never say "every cloud call is redacted".
 
 **Which model, and why local?**
 qwen2.5:3b-instruct through Ollama. It fits an 8 GB laptop. gemma4:e2b can be selected on a 16 GB machine. Local because student records are personal data, and because it works with no internet. For non-student tasks the provider today is Claude, through my own login.
@@ -201,7 +192,7 @@ qwen2.5:3b-instruct through Ollama. It fits an 8 GB laptop. gemma4:e2b can be se
 There is a written quality bar and an eval with a fixed 70/30 split. Attainment maths matches a hand-computed reference: 100 percent. Marks-sheet import is cell-exact: 100 percent. Bloom's level: on a 41-item held-out test set, written by one author, the rules score 85.4 percent, and rules plus the local model 95.1 percent. On 257 real DIU past questions it is 67.7 percent exact, 79.8 percent within one level. That answer key came from one non-blind rater, an AI, and the engine was tuned on those questions. The target is 90 percent. It is not there. That is why every level shows a confidence and can be corrected.
 
 **What is not finished?**
-Bloom's accuracy on real papers. Whole-database encryption: student fields are encrypted, SQLCipher is still blocked. Redaction for the assistant's cloud calls. One teacher per installation, no department view. The DIU Teachers Portal screens are a local stand-in, not a live connection. Several things shown today were built this week.
+Bloom's accuracy on real papers. Whole-database encryption: student fields are encrypted, SQLCipher is still blocked. Redaction for the assistant's cloud calls. One teacher per installation, no department view. The DIU Teachers Portal screens are a local stand-in, not a live connection. Several things shown today were built this month.
 
 **Real users so far?**
 None. No teacher has used it yet. Next: pilot teachers at DIU, and an independent Bloom's test set from real department papers, labelled by hand.
@@ -239,8 +230,8 @@ Five things that can go wrong, and the one-line fix.
 | 1. The local model does not answer or is slow. | Carry on. Bloom's finishes from the rules and the explanation falls back to code-written text. Say: "If the local model is busy, it still works, with a simpler explanation." |
 | 2. The hotspot or voice does not work. | Skip segment D. Show the same things by clicks (Schedule, Email Intel, Local Vault) or go to the close. |
 | 3. DASH mishears or does the wrong thing. | Repeat the exact line once. Then do it by hand and say the next line. |
-| 4. The app hangs or the window freezes. | Do not type in chat (offline it waits 90 seconds). Quit fully, tray too, and run `npm run dev`. While it starts, play the screen video. |
-| 5. A source-code build misbehaves before the demo. | Use the installed RC1 (tag `v1.0.0-rc1`). If the installed app fails: `git checkout v1.0.0-rc1`, then `npm run dev`. |
+| 4. The app hangs or the window freezes. | Do not type in chat (offline it waits 90 seconds). Quit fully, tray too, and reopen the installed app. While it starts, play the screen video. |
+| 5. The installed app fails. | Play the screen video. Only if the laptop has the repo and `node_modules`: `git checkout f76bb4a` (the RC1 commit), then `npm run dev`. |
 
 Demo files missing? `git checkout origin/fable/demo-files -- scripts/make-demo-files.js`, then `node scripts/make-demo-files.js`.
 

@@ -7,7 +7,7 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 ## NEXT UP (updated end of every session)
 
 **2026-12-23 (Claude, home PC).** Demo kit only, no `src` change, so the RC1 tag and hash still match.
-- [x] Slide + poster (PNG/PDF re-rendered): Bloom's 67.7% real / 85.4% synthetic added; privacy bullets now state the DASH redaction exception (also in showreel). Script: 5:00 cut added, stale branch fallback fixed.
+- [x] Slide + poster (PNG/PDF re-rendered): Bloom's 67.7% real / 85.4% synthetic added; privacy bullets now state the DASH redaction exception (also in showreel). Scripts: privacy answers matched to SECURITY-STATEMENT, stale branch/`npm run dev` steps now use the installed RC1, DEMO-SCRIPT (the 5:00 one) figures updated.
 - [ ] Shad: D4 wording of the tagline "Student data never leaves the laptop" (unchanged; DASH exceptions in SECURITY-STATEMENT). `pitch-and-demo.docx` not regenerated (md is current).
 
 **2026-12-22 (Claude, home PC; plan step "Tue 22: build of record").** RC1 built and documented; local checks done; everything else needs Shad, the laptop or a second machine. Nothing pushed (origin still at f76bb4a; tag and 3 doc commits are local).
