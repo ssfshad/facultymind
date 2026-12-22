@@ -7,7 +7,7 @@ Judges value "AI-native, secure, responsible, enterprise-ready", plus validation
 (real users) and commercialisation. No teacher has used FacultyMind yet.
 
 - **Core = OBE automation for BAETE accreditation:** Bloom's Engine + ShadSync + Syllabus Doctor.
-- **Pitch:** "Accreditation work that takes days, done in minutes. Student data never leaves the laptop."
+- **Pitch:** "Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline." (second sentence changed by Shad, 2026-12-23)
 - **Hero flow:** question paper + marks sheet → Bloom's level per question →
   question→CLO map → CLO/CO/PO attainment → gaps → AI explains WHY each CLO is
   weak and WHAT to change → BAETE-ready PDF.

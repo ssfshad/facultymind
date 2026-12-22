@@ -1,7 +1,7 @@
 # FacultyMind — Demo Script (draft, 2026-11-28)
 
 International AI Builders Congress, DIU, Dec 26 2026. Target: **5 minutes on stage + 3 minutes Q&A.**
-Pitch line: *"Accreditation work that takes days, done in minutes. Student data never leaves the laptop."*
+Pitch line: *"Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline."*
 
 Scope of that claim (keep it exact on stage and in Q&A): student records (names, IDs, marks) are processed by
 FacultyMind's own AI path only, which is local-only or redacted before any cloud call. DASH's optional cloud
@@ -24,7 +24,7 @@ Measured 2026-11-27 on a copy of a real teacher profile: **about 28 s machine ti
 | Time | Show | Say |
 |---|---|---|
 | 0:00–0:30 | Title slide | "A BAETE accreditation file takes a department days: every question mapped to Bloom's levels and CLOs, attainment worked out per student, gaps explained. FacultyMind does it in minutes, on the teacher's own laptop." |
-| 0:30–0:45 | Unplug network / Wi-Fi icon off | "No internet from here on. Student data never leaves this machine." |
+| 0:30–0:45 | Unplug network / Wi-Fi icon off | "No internet from here on. The whole accreditation flow runs on this laptop." |
 | 0:45–1:30 | Bloom's → drop the question paper PDF | Results in ~14 s: a Bloom's level per question. "Rules handle the clear cases instantly; a local AI model handles only the uncertain ones. Every level shows its confidence and can be corrected." |
 | 1:30–2:15 | ShadSync → import the marks sheet | Preview joins the sheet to the paper, suggests a CLO per question; import in 0.25 s. "35 students, 5 questions, joined to the paper we just analysed." |
 | 2:15–3:15 | Attainment table + AI explanation | CLO attainment, weak CLOs highlighted. The local AI explains *why* (names the weakest question and its topic) and *what to change*. "Every number in this text is checked against the data before it is shown." |

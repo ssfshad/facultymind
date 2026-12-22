@@ -16,7 +16,7 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 >
 > That takes days. FacultyMind does it on the teacher's own laptop, offline.
 >
-> Accreditation work that takes days, done in minutes. Student data never leaves the laptop.
+> Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline.
 
 ### 2-minute version
 
@@ -32,7 +32,7 @@ Three rules for the stage: **clicks only for the hero flow**, **never type into 
 >
 > What I want next. A few teachers to try it on one course before 26 December.
 >
-> Accreditation work that takes days, done in minutes. Student data never leaves the laptop.
+> Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline.
 
 ## 2. Before you walk on
 
@@ -185,6 +185,9 @@ Use section 6.
 **Where does the data go?**
 Student names, IDs and marks are stored and analysed on the laptop. Names and IDs are encrypted on disk with AES-256-GCM; the key sits in Windows Credential Manager. Marks are not encrypted on disk. Student-data tasks run on the local model or are refused. FacultyMind's own AI path replaces names and IDs with placeholders before any cloud call. The exceptions: the DASH assistant's cloud calls are not redacted, DASH Hands can send a screenshot or page text to Claude, email sorting sends the sender and first line of a message, and the chat microphone uses cloud transcription when configured. DASH voice uses local models. Never say "every cloud call is redacted".
 
+**Can all of this run on a local model?**
+The accreditation flow you saw already does: it runs on the local model with Wi-Fi off. FacultyMind's other AI tasks can be switched to the local model in Settings. The DASH assistant's open questions still need Claude; a local fallback for it is not built yet.
+
 **Which model, and why local?**
 qwen2.5:3b-instruct through Ollama. It fits an 8 GB laptop. gemma4:e2b can be selected on a 16 GB machine. Local because student records are personal data, and because it works with no internet. For non-student tasks the provider today is Claude, through my own login.
 
@@ -217,7 +220,7 @@ The teacher stays in charge. Bloom's levels can be corrected. The suggested CLO 
 >
 > Two things. Tell me what looked wrong or unclear today. And if you teach a course this semester, try it with me on one midterm paper and its marks sheet before 26 December.
 >
-> Accreditation work that takes days, done in minutes. Student data never leaves the laptop. Thank you.
+> Accreditation work that takes days, done in minutes. The whole accreditation flow runs offline. Thank you.
 
 Ask for: **feedback** on the report and the flow, and **pilot teachers** (one course each).
 
