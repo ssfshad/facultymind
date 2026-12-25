@@ -93,7 +93,12 @@ const ShadSyncModule = (() => {
     viewContent.classList.remove('hidden');
 
     if(!res.ok) {
-      document.getElementById('shadsync-clo-list').innerHTML = `<div style="color:var(--danger)">Error: ${res.error}</div>`;
+      // SWEEP-EMPTY: a plain sentence with the next step, never the raw error (and never as HTML)
+      const msg = el('div', /locked/i.test(String(res.error || ''))
+        ? 'FacultyMind is locked. Enter your PIN, then press Refresh Data.'
+        : 'The attainment for ' + (courseCode || 'this course') + ' could not be worked out. Check that the course has students and marks (Manage Data), then press Refresh Data.',
+        'color:var(--danger);font-size:13px');
+      document.getElementById('shadsync-clo-list').replaceChildren(msg);
       return;
     }
 

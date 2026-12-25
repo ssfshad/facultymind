@@ -55,6 +55,21 @@ const ScheduleModule = (() => {
       `;
     }).join('');
 
+    // SWEEP-EMPTY: a week with no classes showed only a dash per day; say what to do next.
+    let empty = document.getElementById('timetable-empty');
+    if (!_schedule.length) {
+      if (!empty) {
+        empty = document.createElement('p');
+        empty.id = 'timetable-empty';
+        empty.className = 'text-dim';
+        grid.insertAdjacentElement('beforebegin', empty);
+      }
+      empty.textContent = 'No classes yet. Press Add Class to add one, or Import routine to read your department\'s class routine.';
+      empty.classList.remove('hidden');
+    } else if (empty) {
+      empty.classList.add('hidden');
+    }
+
     // Click class card → open edit modal
     grid.querySelectorAll('.class-card').forEach(card => {
       card.addEventListener('click', () => openScheduleModal(card.dataset.id));
