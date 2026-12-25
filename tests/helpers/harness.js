@@ -41,7 +41,8 @@ const ipcListeners = new Map();
 const sentToRenderer = [];
 const notifications  = [];
 const openedExternal = [];
-const dialogQueue    = { open: [], save: [] };
+const dialogQueue    = { open: [], save: [], message: [] };
+const messageBoxes   = [];   // every dialog.showMessageBox call: { win, opts }
 
 class FakeWebContents {
   constructor() { this._events = {}; }
@@ -69,7 +70,7 @@ class FakeBrowserWindow {
   minimize() {} maximize() {} unmaximize() {}
   isMaximized() { return false; }
   isDestroyed() { return this._destroyed; }
-  reload() {}
+  reload() { this.reloads = (this.reloads || 0) + 1; }   // spy: how many times the page was reloaded
   static getAllWindows() { return FakeBrowserWindow._all.filter(w => !w._destroyed); }
 }
 FakeBrowserWindow._all = [];
@@ -104,6 +105,21 @@ const fakeElectron = {
   dialog: {
     showOpenDialog: async () => dialogQueue.open.shift() || { canceled: true, filePaths: [] },
     showSaveDialog: async () => dialogQueue.save.shift() || { canceled: true },
+    // Native message boxes are recorded; the answer is the next dialogQueue.message entry (a value or a
+    // promise), else the cancel button. An aborted `signal` closes the box as cancelled, as in Electron.
+    showMessageBox: (win, opts) => {
+      if (opts === undefined) { opts = win; win = null; }
+      messageBoxes.push({ win, opts });
+      const cancelled = { response: opts.cancelId ?? 0, checkboxChecked: false };
+      const next = dialogQueue.message.length ? dialogQueue.message.shift() : cancelled;
+      const signal = opts.signal;
+      if (!signal) return Promise.resolve(next);
+      if (signal.aborted) return Promise.resolve(cancelled);
+      return new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve(cancelled), { once: true });
+        Promise.resolve(next).then(resolve);
+      });
+    },
   },
 };
 
@@ -222,5 +238,5 @@ function fakeAiRouter({ active = 'claude', reply = () => 'OK' } = {}) {
 module.exports = {
   ROOT, tmpRoot, TEST_STUDENT_KEY, src, bootMain, invoke, freshDb, fakeAiRouter, migrateAndSeed,
   keyStore, fakeKeytar, ipcHandlers, ipcListeners, sentToRenderer,
-  notifications, openedExternal, dialogQueue,
+  notifications, openedExternal, dialogQueue, messageBoxes,
 };

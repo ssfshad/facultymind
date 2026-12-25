@@ -332,6 +332,9 @@ function createWindow() {
     minHeight: 600,
     frame: false,
     titleBarStyle: 'hidden',
+    // SHELL-P4: Windows' own minimise / maximise / close buttons over the top-right corner (the same height
+    // and colours as the dark title bar), so a page that crashed or froze can still be closed.
+    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: { color: '#09090b', symbolColor: '#a1a1aa', height: 48 } }),
     backgroundColor: '#0d0d14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -355,23 +358,15 @@ function createWindow() {
     }
   });
 
+  // SHELL-P4: a page that died is reloaded, a frozen one is never reloaded behind the teacher's back.
+  crashTimes = [];
+  hang = null;
   mainWindow.webContents.on('render-process-gone', (event, details) => {
-    appLog(`[RENDERER CRASH] reason=${details.reason} exitCode=${details.exitCode}`);
-    appLog(`[RENDERER CRASH] URL=${details.url || 'n/a'}`);
+    appLog(`[RENDERER CRASH] reason=${String(details && details.reason).slice(0, 30)} exitCode=${Number(details && details.exitCode) || 0}`);
+    onRendererGone();
   });
-
-  mainWindow.on('unresponsive', () => {
-    appLog('[WINDOW] unresponsive — waiting 5s then reloading');
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
-    }, 5000);
-  });
-
-  mainWindow.on('responsive', () => {
-    appLog('[WINDOW] responsive again');
-  });
+  mainWindow.on('unresponsive', onUnresponsive);
+  mainWindow.on('responsive', onResponsive);
 
   mainWindow.on('closed', () => {
     appLog('[WINDOW] closed');
@@ -459,6 +454,87 @@ function rendererErrorWhere(message, source, line) {
   const cls = /^\s*(?:Uncaught\s+)?(?:\(in promise\)\s+)?([A-Za-z]{0,40}Error)\b/.exec(String(message || ''));
   const file = /^[\w.-]{1,80}\.(?:js|html)$/.exec(String(source || '').split(/[?#]/)[0].split(/[\\/]/).pop() || '');
   return `${cls ? ` ${cls[1]}` : ''}${file ? ` at ${file[0]}:${Number(line) || 0}` : ''}`;
+}
+
+// ─── Window recovery (SHELL-P4) ───────────────────────────────────────────────
+// A page that dies is reloaded, at most twice in a row (crashes more than two minutes apart are not "in
+// a row"); the third asks Reload or Quit in a native message. A window that stops responding is never
+// reloaded behind the teacher's back: after a few seconds FacultyMind asks Wait or Reload, and the
+// question is dropped the moment the page answers again.
+const CRASH_RELOADS = 2;
+const CRASH_WINDOW_MS = 2 * 60 * 1000;
+const HANG_ASK_MS = 5000;
+const HANG_REASK_MS = 20000;
+let crashTimes = [];
+let hang = null;   // { timer, ctrl } while the window is not responding
+
+function onRendererGone() {
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || quitState !== 'idle') return;
+  dropHangQuestion();   // the page is gone: a "not responding" question no longer applies
+  const now = Date.now();
+  crashTimes = crashTimes.filter(t => now - t < CRASH_WINDOW_MS);
+  crashTimes.push(now);
+  if (crashTimes.length <= CRASH_RELOADS) {
+    appLog(`[WINDOW] page reloaded after the crash (${crashTimes.length} in a row)`);
+    win.reload();
+    return;
+  }
+  appLog('[WINDOW] page crashed again: asking Reload or Quit');
+  require('electron').dialog.showMessageBox(win, {
+    type: 'error', title: 'FacultyMind', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 0, noLink: true,
+    message: "FacultyMind's window stopped working again.",
+    detail: 'Your saved data is safe. Reload to try once more, or quit and open FacultyMind again later.',
+  }).then(({ response }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (response === 1) { appLog('[WINDOW] quit chosen after repeated crashes'); app.quit(); }
+    else { appLog('[WINDOW] reload chosen after repeated crashes'); mainWindow.reload(); }
+  }).catch(() => { /* the window went away */ });
+}
+
+function onUnresponsive() {
+  appLog('[WINDOW] not responding');
+  if (hang || quitState !== 'idle') return;
+  hang = { timer: setTimeout(askAboutHang, HANG_ASK_MS), ctrl: null };
+}
+
+function onResponsive() {
+  if (!hang) return;
+  appLog('[WINDOW] responding again: nothing to do');
+  dropHangQuestion();
+}
+
+// The pending "not responding" check and its question (closed if open), without acting on it
+function dropHangQuestion() {
+  if (!hang) return;
+  clearTimeout(hang.timer);
+  if (hang.ctrl) { try { hang.ctrl.abort(); } catch (_) { /* already closed */ } }
+  hang = null;
+}
+
+function askAboutHang() {
+  const h = hang, win = mainWindow;
+  if (!h) return;
+  if (!win || win.isDestroyed() || quitState !== 'idle') { hang = null; return; }
+  h.timer = null;
+  h.ctrl = new AbortController();
+  appLog('[WINDOW] still not responding: asking Wait or Reload');
+  require('electron').dialog.showMessageBox(win, {
+    type: 'warning', title: 'FacultyMind', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0, noLink: true,
+    signal: h.ctrl.signal,
+    message: 'FacultyMind is not responding.',
+    detail: 'It may be busy with a long task. Wait for it, or reload the window: what is not saved on this screen yet is lost.',
+  }).then(({ response }) => {
+    if (hang !== h) return;   // the page answered meanwhile: the question no longer applies
+    if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+      hang = null;
+      appLog('[WINDOW] reload chosen while not responding');
+      mainWindow.reload();
+    } else {
+      h.ctrl = null;
+      h.timer = setTimeout(askAboutHang, HANG_REASK_MS);   // Wait: ask again if it is still stuck
+    }
+  }).catch(() => { if (hang === h) hang = null; });
 }
 
 // ─── BUG-S7: navigation + webview guards ──────────────────────────────────────
