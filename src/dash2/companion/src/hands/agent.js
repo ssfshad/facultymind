@@ -498,7 +498,7 @@ class HandsAgent {
     const kept = Boolean(T.kept) && (outcome === 'cant' || outcome === 'stuck' || outcome === 'asked' || outcome === 'ok');
     const teachable = (outcome === 'cant' || outcome === 'stuck') && !kept;
     const buttons = teachable ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
-    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : kept ? 'kept on this PC' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
+    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: kept ? 'kept on this PC' : outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
     this.d.log('finish ' + outcome + ' after ' + T.history.length + ' steps: ' + clip(text, 80));
     this.gen++;
     this.state = 'idle';
