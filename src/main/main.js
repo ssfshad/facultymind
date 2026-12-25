@@ -1424,26 +1424,27 @@ function setupIpcHandlers() {
 
   // BAETE PDF Export
   ipcMain.handle('shadsync:export-pdf', async (event, htmlContent) => {
+    let win = null;
     try {
       const { BrowserWindow } = require('electron');
-      const fs = require('fs');
-      const os = require('os');
-      const path = require('path');
-      
-      const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } });
+
+      win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } });
       await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlContent));
       const pdfBuffer = await win.webContents.printToPDF({
         printBackground: true,
         pageSize: 'A4',
         margins: { top: 0, bottom: 0, left: 0, right: 0 }
       });
-      
-      const outPath = path.join(os.homedir(), 'Desktop', `BAETE_Report_${Date.now()}.pdf`);
-      fs.writeFileSync(outPath, pdfBuffer);
-      win.close();
-      return { ok: true, path: outPath };
+
+      // EXPORT-DESKTOP: the real Desktop, wherever Windows keeps it (utils/export-dir.js). The fixed
+      // <home>\Desktop path failed on a Desktop moved by OneDrive, at the last step of the hero flow.
+      const saved = require('../utils/export-dir').writeExport(`BAETE_Report_${Date.now()}.pdf`, pdfBuffer, { getPath: (n) => app.getPath(n) });
+      return { ok: true, path: saved.path, place: saved.place };
     } catch (e) {
       return { ok: false, error: e.message };
+    } finally {
+      // The hidden print window never outlives the export, also when the export failed.
+      try { if (win && !win.isDestroyed()) win.close(); } catch (_) { /* already gone */ }
     }
   });
 
@@ -1951,13 +1952,11 @@ function setupIpcHandlers() {
   // ── Blooms CLO Mapping — PDF export ───────────────────────────────────────
 
   ipcMain.handle('blooms:export-pdf', async (_, htmlContent) => {
+    let win = null;
     try {
       const { BrowserWindow } = require('electron');
-      const fs = require('fs');
-      const os = require('os');
-      const path = require('path');
 
-      const win = new BrowserWindow({
+      win = new BrowserWindow({
         show: false,
         webPreferences: { nodeIntegration: false, contextIsolation: true },
       });
@@ -1981,12 +1980,13 @@ function setupIpcHandlers() {
       }
 
       const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const outPath = path.join(os.homedir(), 'Desktop', `${filename}_${ts}.pdf`);
-      fs.writeFileSync(outPath, pdfBuffer);
-      win.close();
-      return { ok: true, path: outPath };
+      // EXPORT-DESKTOP: the real Desktop, wherever Windows keeps it (utils/export-dir.js).
+      const saved = require('../utils/export-dir').writeExport(`${filename}_${ts}.pdf`, pdfBuffer, { getPath: (n) => app.getPath(n) });
+      return { ok: true, path: saved.path, place: saved.place };
     } catch (e) {
       return { ok: false, error: e.message };
+    } finally {
+      try { if (win && !win.isDestroyed()) win.close(); } catch (_) { /* already gone */ }
     }
   });
 
