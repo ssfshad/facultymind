@@ -272,10 +272,11 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.equal(r._engine, 'deterministic');
   });
 
-  test('with an OpenRouter key the cloud route is unchanged: low-confidence questions only', async () => {
-    const { calls } = await runWith(() => '{"clo_mappings":[]}', { openrouterKey: 'k' });
-    assert.equal(calls.length, 1);
-    assert.ok(calls[0].user.includes('Fourier') && !calls[0].user.includes('paging'));
+  // AI-ROUTE (2026-12-25): a passed OpenRouter key is used only when OpenRouter is the chosen provider
+  test('an OpenRouter key passed while the local model is chosen is not used: the local model answers', async () => {
+    const { calls } = await runWith(() => lean('C4'), { openrouterKey: 'k' });
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(c => c.opts.model === 'ollama' && !c.opts.preferOpenRouter && !c.opts.openrouterApiKey));
   });
 
   // Upload path (document-dropper.ingestAndMap) calls applyLocalHybrid on the rule-mapped result
@@ -298,14 +299,20 @@ describe('blooms-engine: local hybrid (rules high-conf + local model, 1 question
     assert.equal(r._engine, 'deterministic+local-hybrid');
   });
 
-  test('Claude login active + local model off: low/flag questions go to Claude (model claude-login), one per call', async () => {
-    const up = await hybridOn(() => lean('C4'), false, 'claude-login');
-    assert.equal(up.calls.length, 2);
-    assert.equal(up.calls.opts.model, 'claude-login');
-    assert.equal(up.r._model_used, 'claude-login');
-    const pasted = await runWith(() => lean('C4'), { ollamaUp: false, activeModel: 'claude-login' });
-    assert.equal(pasted.calls.length, 2);
-    assert.equal(pasted.calls[0].opts.model, 'claude-login');
+  // AI-ROUTE (2026-12-25): the chosen cloud provider first when online, all unsure questions in ONE request
+  test('Claude login chosen and online: medium, low and flag questions go to Claude in one request', async () => {
+    engine.setOnlineCheck(async () => true);
+    try {
+      const up = await hybridOn(() => lean('C4'), false, 'claude-login');
+      assert.equal(up.calls.length, 1);
+      assert.equal(up.calls.opts.model, 'claude-login');
+      for (const q of ['paging', 'recursion', 'Fourier']) assert.ok(up.calls[0].includes(q), q);
+      for (const q of ['deadlock', 'electronics', '4-bit']) assert.ok(!up.calls[0].includes(q), q);
+      assert.equal(up.r._model_used, 'claude-login');
+      const pasted = await runWith(() => lean('C4'), { ollamaUp: false, activeModel: 'claude-login' });
+      assert.equal(pasted.calls.length, 1);
+      assert.equal(pasted.calls[0].opts.model, 'claude-login');
+    } finally { engine.setOnlineCheck(null); }
   });
 
   test('upload path: Ollama down or a throwing model keeps the rules\' answers and never throws', async () => {

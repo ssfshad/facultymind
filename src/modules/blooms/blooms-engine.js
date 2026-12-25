@@ -294,84 +294,192 @@ function finishDeterministic(result, note) {
   return result;
 }
 
-/** When the local model is off/down and the active model is the Claude login, use that instead of leaving rule answers. */
-async function cloudViaForHybrid(activeModel) {
-  if (await modelRouter.isOllamaAvailable()) return null;
-  return (activeModel || modelRouter.getActiveModel()) === 'claude-login' ? 'claude-login' : null;
+// ── The model pass (AI-ROUTE, 2026-12-25) ──────────────────────────────────────
+// Questions the rules rate medium or low (or flag) get one model pass:
+//   1. the chosen provider, when it is a cloud model and online.js says the PC is online: through the model
+//      router (so the PII guard applies), every such question in ONE request (the lean prompt), one time limit
+//      for the whole pass (12 s);
+//   2. otherwise, or when that fails or times out: the local model when it is reachable (one question per
+//      call, low and flag only: BUG-BL9 above);
+//   3. otherwise the rules' answers stand. result.model_pass says which happened, and why.
+// Measured (eval/COMPARISON.md): on the held-out test questions the rules are unsure of, rules alone 17/23,
+// with Claude 23/23; the dev split, which the rules were tuned on (58/58), could not show a gain.
+const CLOUD_PROVIDERS = new Set(['claude-login', 'claude', 'gpt4o', 'gemini', 'openrouter']);
+const PROVIDER_NAMES = { 'claude-login': 'Claude', claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter' };
+const PASS_ROUTED = new Set(['medium', 'low', 'flag']);
+const CLOUD_BATCH_MAX = 30;            // one request; a paper rarely has more unsure questions (the rest keep the rules')
+let passLimitMs = 12000;
+let onlineCheck = null;
+
+/** Tests: a shorter time limit for the cloud pass (default 12 s). */
+function setPassLimitMs(ms) { passLimitMs = Number(ms) > 0 ? Number(ms) : 12000; }
+/** Tests (and a host that has one): the online check to use. */
+function setOnlineCheck(fn) { onlineCheck = typeof fn === 'function' ? fn : null; }
+
+/** online.js: the OS flag first (offline answers at once), then a short TCP probe. Never throws. */
+async function isOnline() {
+  try {
+    if (!onlineCheck) {
+      if (process.env.FM_TEST === '1') return false;   // the test runner never reaches the network unless a test hands in a check
+      const { createOnlineCheck, tcpProbe } = require('../ai/online');
+      const flag = () => { try { const { net } = require('electron'); return !(net && typeof net.isOnline === 'function') || net.isOnline(); } catch (_) { return true; } };
+      // the same probe target as DASH's host (dash2-host.js onlineCheck): where Claude answers; a TCP connect, nothing sent
+      const host = require('../../dash2/companion/src/llm').CLAUDE_HOST;
+      onlineCheck = createOnlineCheck({ isOnline: flag, probe: tcpProbe({ host, port: 443 }) });
+    }
+    return (await onlineCheck()) === true;
+  } catch (_) { return false; }
 }
 
-async function resolveHybridLocal(result, routed, courseCode, step, via) {
-  const model = via ? 'Claude' : modelRouter.getOllamaModel();
-  const who = via ? 'Claude' : 'Local AI';
+/** The cloud request: every routed question in one lean prompt (the prompt eval/compare measured). */
+function cloudBatchRequest(texts, courseCode, provider, apiKey) {
+  const p = cloPrompts.bloomsCloMappingPromptLean(texts.map((t, i) => `${i + 1}. ${t}`).join('\n'), courseCode);
+  return { user: p.user, opts: { model: provider, apiKey, systemPrompt: p.system, isJson: true, maxTokens: 64 + 48 * texts.length } };
+}
+
+/** One cloud request under the pass limit → { answers, model } | { timedOut } | { error }. Never throws. */
+async function askCloud(rows, courseCode, provider, apiKey) {
+  const req = cloudBatchRequest(rows.map(m => m.clo_text), courseCode, provider, apiKey);
+  let timer;
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), passLimitMs); });
+  try {
+    const r = await Promise.race([modelRouter.send(req.user, {}, req.opts).then((resp) => ({ resp }), (error) => ({ error })), limit]);
+    if (r.timedOut) return { timedOut: true };
+    if (r.error) return { error: String((r.error && r.error.message) || r.error).slice(0, 160) };
+    const answers = parseChunkAnswers(r.resp && r.resp.text, rows.length);
+    if (!answers.some(a => a && a.bloom_level)) return { error: 'the answer could not be read' };
+    return { answers, model: (r.resp && r.resp.model) || provider };
+  } finally { clearTimeout(timer); }
+}
+
+/**
+ * What one model answer does to a row. The model agrees with the rules: the level stays, the row is no longer
+ * in doubt (model_agreed, needs_confirm false; the source stays the rules'). The model disagrees, or the rules
+ * had no level: the model's level is shown, suggested_level keeps the rules' level, needs_confirm is true and
+ * level_source is 'model' (level_model names it). Printed and verified knowledge-base levels never come here.
+ */
+function applyAnswer(result, m, ans, modelName, who) {
   const summary = result.confidence_summary || (result.confidence_summary = { high: 0, medium: 0, low: 0, flagged: 0 });
-  let resolved = 0, changed = 0;
-  for (let k = 0; k < routed.length; k++) {
-    const m = routed[k];
-    step('pass1', `${who}: question ${k + 1}/${routed.length}…`);
-    let ans = null;
-    try { ans = await resolveQuestionLocal(m.clo_text, courseCode, via); }
-    catch (e) { console.warn('[blooms-engine] Local AI failed for one question:', e.message); }
-    if (!ans || !ans.bloom_level) continue; // rules' answer stands
-    const i = result.clo_mappings.indexOf(m);
-    const lvl = ans.bloom_level;
-    const verb = ans.verb ? String(ans.verb).slice(0, 40) : null;
-    const rulesLvl = m.bloom_level || null;
-    if (m.confidence === 'medium' && rulesLvl && rulesLvl !== lvl) changed++;
-    const multi = Array.isArray(m.bloom_levels) && m.bloom_levels.length > 1;
-    const levels = multi ? [...new Set([...m.bloom_levels, lvl])].sort() : [lvl];
-    const upd = {
-      ...m,
-      bloom_level:     lvl,
-      bloom_name:      BLOOM_NAMES[lvl],
-      bloom_levels:    levels,
-      bloom_levels_display: levels.join(', '),
-      detected_verbs:  verb ? [verb] : (m.detected_verbs || []),
-      justification:   `Resolved by ${via ? 'Claude' : 'local AI'} (${model})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
-                       (rulesLvl && rulesLvl !== lvl ? ` (rule engine said ${rulesLvl}).` : '.'),
-      confidence:      'medium',
-      level_source:    'model',                                        // AI-ROUTE: what answered (was left as the rules')
-      level_model:     ans.model || (via || `ollama/${model}`),
-      _engine:         'ai-hybrid',
-      _rules_level:    rulesLvl,
-      _rules_confidence: m.confidence,
-    };
-    if ('blooms_level' in m) upd.blooms_level = lvl;
-    if (m.confidence === 'low') { summary.low--; summary.medium++; }
-    if (m.confidence === 'flag') { summary.flagged--; summary.medium++; }
-    result.clo_mappings[i] = upd;
-    resolved++;
+  const i = result.clo_mappings.indexOf(m);
+  const lvl = ans.bloom_level;
+  const rulesLvl = m.bloom_level || null;
+  const doubt = m.confidence === 'low' || m.confidence === 'flag';
+  if (doubt) { if (m.confidence === 'low') summary.low--; else summary.flagged--; summary.medium++; }
+  if (rulesLvl && rulesLvl === lvl) {
+    result.clo_mappings[i] = { ...m, confidence: doubt ? 'medium' : m.confidence, needs_confirm: false, model_agreed: true, model_checked_by: modelName };
+    return 'agreed';
   }
+  const verb = ans.verb ? String(ans.verb).slice(0, 40) : null;
+  const multi = Array.isArray(m.bloom_levels) && m.bloom_levels.length > 1;
+  const levels = multi ? [...new Set([...m.bloom_levels, lvl])].sort() : [lvl];
+  const upd = {
+    ...m,
+    bloom_level:     lvl,
+    bloom_name:      BLOOM_NAMES[lvl],
+    bloom_levels:    levels,
+    bloom_levels_display: levels.join(', '),
+    detected_verbs:  verb ? [verb] : (m.detected_verbs || []),
+    justification:   `${who} (${modelName})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
+                     (rulesLvl ? `; the rule engine said ${rulesLvl} ${BLOOM_NAMES[rulesLvl]}. Please confirm.` : '. Please confirm.'),
+    confidence:      'medium',
+    suggested_level: rulesLvl,
+    needs_confirm:   true,
+    level_source:    'model',
+    level_model:     modelName,
+    model_agreed:    false,
+    _engine:         'ai-hybrid',
+    _rules_level:    rulesLvl,
+    _rules_confidence: m.confidence,
+  };
+  if ('blooms_level' in m) upd.blooms_level = lvl;
+  result.clo_mappings[i] = upd;
+  return 'changed';
+}
+
+function finishPass(result, rows, answers, modelName, who, step, engineName) {
+  let agreed = 0, changed = 0;
+  rows.forEach((m, j) => {
+    const a = answers[j];
+    if (!a || !a.bloom_level) return;               // no answer for this question: the rules' answer stands
+    if (applyAnswer(result, m, a, modelName, who) === 'agreed') agreed++; else changed++;
+  });
   recountDistribution(result);
-  summary.ai_resolved = resolved;
-  step('pass1_done', `${who} checked ${resolved}/${routed.length} question${routed.length === 1 ? '' : 's'}` +
-                     (changed ? `, changed ${changed} rule-engine answer${changed === 1 ? '' : 's'}` : ''));
+  const summary = result.confidence_summary || (result.confidence_summary = { high: 0, medium: 0, low: 0, flagged: 0 });
+  summary.ai_resolved = agreed + changed;
+  step('pass1_done', `${who} checked ${agreed + changed}/${rows.length} question${rows.length === 1 ? '' : 's'}` +
+                     (changed ? `, suggested another level for ${changed}` : ''));
   step('done', `Analysis complete (${result.clo_mappings.length} questions)`);
-  result.verified             = true;
-  result.improvements_applied = [];
-  result.review_quality       = 'medium';
-  result._engine              = 'deterministic+local-hybrid';
-  result._model_used          = via ? 'claude-login' : `ollama/${model}`;
+  Object.assign(result, { verified: true, improvements_applied: [], review_quality: 'medium', _engine: engineName, _model_used: modelName,
+                          model_pass: agreed + changed ? 'done' : 'failed', model_pass_by: modelName });
+  return result;
+}
+
+/** The local model, one question per call (the request bloom-hybrid.js measures). */
+async function resolveHybridLocal(result, routed, courseCode, step) {
+  const answers = [];
+  for (let k = 0; k < routed.length; k++) {
+    step('pass1', `Local AI: question ${k + 1}/${routed.length}…`);
+    let ans = null;
+    try { ans = await resolveQuestionLocal(routed[k].clo_text, courseCode); }
+    catch (e) { console.warn('[blooms-engine] Local AI failed for one question:', e.message); }
+    answers.push(ans);
+  }
+  const name = (answers.find(a => a && a.model) || {}).model || `ollama/${modelRouter.getOllamaModel()}`;
+  return finishPass(result, routed, answers, name, 'Local AI', step, 'deterministic+local-hybrid');
+}
+
+/**
+ * The model pass over a rule-mapped result. Never throws; never waits longer than the pass limit for a cloud
+ * model, and not at all when the PC is offline. result.model_pass: 'done' (model_pass_by names the model) |
+ * 'timed_out' | 'failed' | 'no_model' | 'none_needed'; model_pass_note says why in plain words.
+ * opts: { activeModel (default: the router's), apiKey, openrouterApiKey (used only when OpenRouter is chosen) }.
+ */
+async function modelPass(result, courseCode, step, { activeModel, apiKey, openrouterApiKey } = {}) {
+  const rows = result.clo_mappings || [];
+  const open = (m) => m && m.level_source !== 'printed' && m.level_source !== 'kb';   // printed / verified KB levels win
+  const unsure = rows.filter(m => open(m) && PASS_ROUTED.has(m.confidence));
+  if (!unsure.length) { finishDeterministic(result); result.model_pass = 'none_needed'; return result; }
+  const chosen = activeModel || modelRouter.getActiveModel();
+  let why = '', outcome = 'no_model';
+  if (CLOUD_PROVIDERS.has(chosen)) {
+    const name = PROVIDER_NAMES[chosen] || chosen;
+    if (await isOnline()) {
+      const batch = unsure.slice(0, CLOUD_BATCH_MAX);
+      step('pass1', `${name}: checking ${batch.length} question${batch.length === 1 ? '' : 's'}…`);
+      const key = chosen === 'openrouter' ? (openrouterApiKey || apiKey) : apiKey;   // OpenRouter only when it is the chosen provider
+      const r = await askCloud(batch, courseCode, chosen, key);
+      if (r.answers) return finishPass(result, batch, r.answers, r.model, name, step, 'deterministic+cloud-hybrid');
+      outcome = r.timedOut ? 'timed_out' : 'failed';
+      why = r.timedOut ? `${name} did not answer within ${Math.round(passLimitMs / 1000)} s` : `${name} could not answer (${r.error})`;
+    } else {
+      why = 'This PC is offline';
+    }
+  }
+  const local = rows.filter(m => open(m) && isRoutedLocal(m.confidence));
+  if (local.length && await modelRouter.isOllamaAvailable()) {
+    const res = await resolveHybridLocal(result, local, courseCode, step);
+    if (why) res.model_pass_note = `${why}; the local model answered.`;
+    return res;
+  }
+  // Nothing low for the local model (it is never asked about medium answers): say that, not "no model".
+  const note = local.length ? `${why || 'No model was available'}; the rule engine's levels stand.`
+    : `${why ? `${why}; m` : 'M'}edium answers stay with the rule engine (the local model is not asked about them).`;
+  finishDeterministic(result, note);
+  result.model_pass = !local.length && outcome === 'no_model' && !why ? 'none_needed' : outcome;
+  result.model_pass_note = note;
+  step('done', `Analysis complete (${rows.length} questions): ${note}`);
   return result;
 }
 
 /**
- * Local hybrid on an already rule-mapped result (used by the upload path, document-dropper).
- * Medium/low/flag questions go to the local model; if Ollama is down or nothing is routed,
- * the rules' answers stand. Never throws.
+ * The model pass on an already rule-mapped result (the upload path, document-dropper). Never throws.
  */
-async function applyLocalHybrid(result, courseCode, onStep) {
+async function applyLocalHybrid(result, courseCode, onStep, opts = {}) {
   const step = (s, d = '') => { try { if (onStep) onStep(s, d); } catch (_) {} };
   try {
-    const routed = (result.clo_mappings || []).filter(m => isRoutedLocal(m.confidence));
-    if (routed.length === 0) return finishDeterministic(result);
-    const via = await cloudViaForHybrid();
-    if (via) return await resolveHybridLocal(result, routed, courseCode, step, via);
-    if (!(await modelRouter.isOllamaAvailable())) {
-      return finishDeterministic(result, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');
-    }
-    return await resolveHybridLocal(result, routed, courseCode, step);
+    return await modelPass(result, courseCode, step, opts);
   } catch (e) {
-    console.warn('[blooms-engine] applyLocalHybrid failed, keeping rule answers:', e.message);
+    console.warn('[blooms-engine] model pass failed, keeping rule answers:', e.message);
     return result;
   }
 }
@@ -385,6 +493,10 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
 
   // Truncate to 20000 chars (raised from 12000 — Fix 3)
   const truncatedText = cloText.substring(0, 20000);
+
+  // AI-ROUTE: the caller may pass the stored OpenRouter key whatever the chosen provider; it is used only when
+  // OpenRouter IS the chosen provider (as Syllabus Doctor's S12).
+  if (activeModel !== 'openrouter') openrouterApiKey = null;
 
   // ── Routing strategy ────────────────────────────────────────────────────────
   // OpenRouter (Llama 3.3 70B free) → primary when key exists
@@ -402,26 +514,13 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
     const conf = fastResult?.confidence_summary || {};
     step('fast_done', `Resolved ${conf.high || 0} high, ${conf.medium || 0} medium, ${conf.low || 0} low confidence`);
 
-    // ── LOCAL HYBRID (Shad, 2026-11-22) ───────────────────────────────────────
-    // No OpenRouter key: rules keep their high-confidence answers; medium, low and
-    // flag questions go to the local model, one question per call, lean prompt.
-    // Measured in eval/components/bloom-hybrid.js (test 39/41 = 95.1%). If Ollama
-    // is down no call is made and the rules' answers stand. Cloud routes below are
-    // unchanged (low confidence only).
-    if (!openrouterApiKey && (fastResult.clo_mappings || []).length > 0) {
-      const routed = fastResult.clo_mappings.filter(m => isRoutedLocal(m.confidence));
-      if (routed.length === 0) {
-        step('done', `Analysis complete via fast deterministic mapper (${fastResult.clo_mappings.length} questions)`);
-        return finishDeterministic(fastResult);
-      }
-      const ollamaUp = await modelRouter.isOllamaAvailable();
-      if (ollamaUp) return await resolveHybridLocal(fastResult, routed, courseCode, step);
-      const via = await cloudViaForHybrid(activeModel);
-      if (via) return await resolveHybridLocal(fastResult, routed, courseCode, step, via);
-      if (activeModel === 'ollama') {
-        step('done', `Local model not running: ${routed.length} question${routed.length === 1 ? '' : 's'} left at the rule engine's answer`);
-        return finishDeterministic(fastResult, 'Local model not running; medium/low-confidence questions use the rule engine\'s answer.');
-      }
+    // ── THE MODEL PASS (AI-ROUTE, 2026-12-25; see modelPass) ──────────────────
+    // Rules keep their high-confidence, printed and verified knowledge-base answers. Medium, low and flag
+    // questions: the chosen cloud provider (online, one request, 12 s for the pass), else the local model
+    // (low and flag, one per call), else the rules' answers. It replaces the local hybrid of 2026-11-22 and
+    // the low-confidence AI fallback, which sent low questions to OpenRouter whenever a key was passed.
+    if ((fastResult.clo_mappings || []).length > 0) {
+      return await modelPass(fastResult, courseCode, step, { activeModel, apiKey, openrouterApiKey });
     }
 
     // All questions resolved with high/medium confidence — skip LLM entirely
@@ -707,4 +806,9 @@ module.exports = {
   applyLocalHybrid,
   leanRequest,
   parseChunkAnswers,
+  // AI-ROUTE: the model pass, its cloud request (eval/compare measures it) and test hooks
+  modelPass,
+  cloudBatchRequest,
+  setOnlineCheck,
+  setPassLimitMs,
 };
