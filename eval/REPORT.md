@@ -1,14 +1,14 @@
 # FacultyMind eval report
 
-Commit: `4523666` (+ uncommitted changes) · Run: 2026-11-27T18:52:05.421Z
+Commit: `43f2a8c` (+ uncommitted changes) · Run: 2026-12-22T12:02:45.939Z
 
 | Component | Metric | Result | Target | n | Status |
 |---|---|---|---|---|---|
-| ShadSync attainment math _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
-| Marks-sheet import (cell-exact) _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
-| Question extraction (synthetic papers) _(last run 2026-11-27 on bbe3f58 (+ uncommitted changes))_ | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
-| Bloom's level per question (rule engine) _(last run 2026-11-27 on 4523666 (+ uncommitted changes))_ | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
-| Bloom's level, hybrid (rules high-conf + local model) | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
+| ShadSync attainment math | checks matching hand-computed reference (±0.1%) | 100.0% | 100.0% | 63 checks | PASS |
+| Marks-sheet import (cell-exact) | cells (marks, blanks, column maxima) identical after import | 100.0% | 100.0% | 858 cells | PASS |
+| Question extraction (synthetic papers) | questions correctly split (id + text; spurious extras count against) | 99.2% | 98.0% | 126 questions (test) | PASS |
+| Bloom's level per question (rule engine) | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
+| Bloom's level, hybrid (rules high-conf + local model) _(last run 2026-11-27 on 4523666 (+ uncommitted changes))_ | exact level agreement (test split, unambiguous items) | 85.4% | 90.0% | 41 questions (test) | FAIL |
 | Intent router (rules + local model) _(last run 2026-11-11 on e862d98 (+ uncommitted changes))_ | agreement with intended intent (ambiguous excluded) | 99.1% | 90.0% | 328 commands (test) | PASS |
 
 ## Details
