@@ -833,8 +833,8 @@ Week 3: Thevenin's theorem, Norton's theorem
           const html = buildCloHtml();
           const res = await window.api.blooms.exportPdf(html);
           if (!res || !res.ok) throw new Error((res && res.error) || 'Export failed');
-          pdfBtn.textContent = '✓ Saved to Desktop';
-          showExportNotice(container, res.path);
+          pdfBtn.textContent = savedLabel(res);
+          showExportNotice(container, res.path || res.filePath);
           setTimeout(() => { pdfBtn.textContent = orig; pdfBtn.disabled = false; }, 2000);
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
@@ -880,16 +880,25 @@ Week 3: Thevenin's theorem, Norton's theorem
     }, 600);
   }
 
-  function showExportNotice(container, filePath) {
+  // EXPORT-PLACE: the button says where the PDF went, from the main process's reply (utils/export-dir.js:
+  // the real Desktop, else Documents, else the home folder). It said "Saved to Desktop" whatever happened.
+  // A reply without a place names no folder.
+  function savedLabel(res) {
+    const place = res && res.place;
+    if (!place) return 'Saved';
+    return `Saved to ${place === 'home folder' ? 'your home folder' : place}`;
+  }
+
+  function showExportNotice(container, filePath, id = 'clo-export-notice') {
     if (!container || !filePath) return;
-    let note = container.querySelector('#clo-export-notice');
+    let note = container.querySelector('#' + id);
     if (!note) {
       note = document.createElement('div');
-      note.id = 'clo-export-notice';
+      note.id = id;
       note.style.cssText = 'margin-top:10px; font-size:12px; color:var(--text-dim); word-break:break-all;';
       container.appendChild(note);
     }
-    note.textContent = '📄 PDF saved: ' + filePath;
+    note.textContent = 'PDF saved: ' + filePath;
   }
 
   async function loadSavedAnalyses() {
@@ -1460,7 +1469,8 @@ Week 3: Thevenin's theorem, Norton's theorem
           const html = buildSyllabusHtml(result);
           const res = await window.api.blooms.exportPdf(html);
           if (!res || !res.ok) throw new Error((res && res.error) || 'Export failed');
-          pdfBtn.textContent = '✓ Saved to Desktop';
+          pdfBtn.textContent = savedLabel(res);
+          showExportNotice(container, res.path || res.filePath, 'syllabus-export-notice');
           setTimeout(() => { pdfBtn.textContent = orig; pdfBtn.disabled = false; }, 2000);
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
@@ -2419,6 +2429,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     renderSyllabusResult, buildSyllabusMarkdown, buildSyllabusHtml,
     renderCloMappingResult, wireCloEditHandlers, buildEditedResult, getCurrentCloMappings,
     buildCloMarkdown, buildCloHtml, renderShadowEditor, renderPlan,
+    wireCloExportHandlers, wireSyllabusExportHandlers,
   };
 
   return { init, ..._shadowPublic, _testing };})();
