@@ -2203,11 +2203,12 @@ function setupIpcHandlers() {
         mainWindow?.webContents.send('blooms:ocr-progress', { page, total });
       };
 
-      // FIX 2: Fetch OpenRouter key for preferred cloud routing
+      // PROVIDER-CHOICE (2026-12-25): the OpenRouter key is handed on only when OpenRouter is the provider the
+      // teacher chose. A stored key used to send course material there whatever the choice.
       let openrouterApiKey = null;
       try {
         const activeKeystore = keychain || portableConfig;
-        if (activeKeystore) {
+        if (activeKeystore && aiRouter && aiRouter.getActiveModel() === 'openrouter') {
           openrouterApiKey = await Promise.resolve(activeKeystore.getKey('openrouter'));
         }
       } catch (_) {}
@@ -2296,14 +2297,13 @@ function setupIpcHandlers() {
         apiKey = await require('../modules/ai/api-key').getApiKey(keychain || portableConfig, activeModel);
       }
 
-      // Always try to fetch the OpenRouter key separately — even when active
-      // model is Ollama or Claude. The CLO Mapper prefers OpenRouter when
-      // available because it's 50-100x faster than Ollama on CPU and far more
-      // accurate. Falls back to whatever active model can provide.
+      // PROVIDER-CHOICE (2026-12-25): the OpenRouter key is fetched only when OpenRouter is the provider the
+      // teacher chose. It used to be fetched "even when the active model is Ollama or Claude", so with the
+      // local model down, the questions the rules were unsure of went to OpenRouter whatever the choice.
       let openrouterApiKey = null;
       try {
         const activeKeystore = keychain || portableConfig;
-        if (activeKeystore) {
+        if (activeKeystore && activeModel === 'openrouter') {
           openrouterApiKey = await Promise.resolve(activeKeystore.getKey('openrouter'));
         }
       } catch (_) {}
@@ -2311,15 +2311,13 @@ function setupIpcHandlers() {
       // Local-first (Shad, 2026-11-25): when Ollama is running, the local hybrid handles
       // the paper and the OpenRouter key is not used. The key is only the fallback.
       let localFirst = false;
-      if (openrouterApiKey) {
-        try {
-          if (await require('../modules/ai/model-router').isOllamaAvailable()) { openrouterApiKey = null; localFirst = true; }
-        } catch (_) {}
-      }
+      try {
+        if (await require('../modules/ai/model-router').isOllamaAvailable()) { openrouterApiKey = null; localFirst = true; }
+      } catch (_) {}
 
-      // Need at least one usable path: active-model key, OpenRouter key, or Ollama
+      // Need at least one usable path: the chosen provider's key, or the local model
       if (!apiKey && !openrouterApiKey && !localFirst && activeModel !== 'ollama' && activeModel !== 'claude-login') {
-        return { ok: false, error: 'No API key available. Set one in Settings (OpenRouter recommended for fast CLO mapping).' };
+        return { ok: false, error: 'The AI you chose has no key yet, and the local AI is not running. Add the key in Settings, choose Claude (my login), or start the local AI.' };
       }
 
       const result = await bloomsEngine.mapCLOsToBlooms(
@@ -2481,7 +2479,9 @@ function setupIpcHandlers() {
                   apiKey, model: activeModel, systemPrompt: prompt.system,
                   isJson: true, maxTokens: 1000, preferLocal: true,
                 });
-                const one = JSON.parse(String(resp.text || '').replace(/```json\n?|```/g, '').trim());
+                // KB-JSON (audit D18, 2026-12-25): a model's JSON often comes with a sentence in front or after it;
+                // strict JSON.parse then threw and that page's questions were lost.
+                const one = require('../utils/json-loose').parseJsonLoose(String(resp.text || ''));
                 for (const q of (one.parsed_questions || [])) parsed.parsed_questions.push({ ...q, source_page: units[u].label });
                 if (one.parse_notes) notes.push(`${units[u].label}: ${one.parse_notes}`);
               } catch (e) {

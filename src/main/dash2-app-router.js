@@ -411,7 +411,9 @@ function createAppRouter(deps = {}) {
       }
       const which = d.course ? `**${d.course}**` : 'the course open in ShadSync';
       return { result: { ok: true, intent: 'BAETE_EXPORT', branch: 'chat',
-        text: `Exporting the BAETE report for ${which}. ShadSync is loading the attainment; the PDF is saved to your Desktop.`, data: null },
+        // Said before the export runs, so it promises no place: the PDF goes to the real Desktop, or to
+        // Documents when there is none (EXPORT-DESKTOP), and ShadSync's own message names the folder.
+        text: `Exporting the BAETE report for ${which}. ShadSync is loading the attainment; it will say where the PDF was saved.`, data: null },
         voice: { shadsync: true, course: d.course || null, exportBaete: true } };
     }
     if (d.kind === 'lastPaper') {

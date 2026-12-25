@@ -23,6 +23,10 @@ const path   = require('path');
 // FM_ROOT: run against an installed app (resources/app.asar) — used by the laptop test kit
 const ROOT = process.env.FM_ROOT || path.join(__dirname, '..', '..');
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-test-'));
+// TEST-TEMP-LEAK (2026-12-25): every test process left this folder behind, a seeded database copy in each;
+// one busy day of runs came to about 3,000 folders and 6 GB in %TEMP%. It is removed when the process ends.
+// A file still held open (a database nobody closed) just stays: never an error.
+process.on('exit', () => { try { fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 1 }); } catch (_) { /* left behind */ } });
 
 // ── Fake keytar ──────────────────────────────────────────────────────────────
 const keyStore = new Map();
