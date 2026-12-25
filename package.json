@@ -14,6 +14,8 @@
     "test": "node tests/run.js",
     "bench": "node bench/run.js",
     "eval": "node eval/run.js",
+    "bench:dash": "node bench/dash-live.js",
+    "ui-check": "node tests/ui/crawl.js",
     "compare": "node eval/compare.js",
     "laptop-check:full": "node eval/tools/laptop-check-full.js"
   },
