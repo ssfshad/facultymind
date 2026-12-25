@@ -88,7 +88,8 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 | `npm run compare`: Claude and the local model on the same tasks; `docs/AI-COMPARISON.md` is the page for the supervisor. The Claude half is measured (151 calls, no failures). **The local half needs a PC with Ollama: `npm run compare -- --only local`** | done / owner |
 | `node bench/dash-live.js`: DASH in the real app through 22 asks, checked automatically; `docs/DASH-BENCH.md`. With Claude: **22 of 22 right, median 2.9 s** (two runs, both 22 of 22). **A local-model run needs a PC with Ollama: `--source local`** | done / owner |
 | Start-up on the office PC, this branch against `v1.0.0-rc1`: window shown after 0.92 s (RC1: 0.91 s) on a warm start, 6.1 s (RC1: 5.3 s) on the very first launch, which creates and seeds the database | measured |
-| `npm run eval`: question extraction 126 of 126 on held-out papers; Bloom's level by rules 35 of 41 (85.4%, target 90%); Syllabus gaps 88.2% precision, 93.8% recall (target 90%) | measured, two targets not met |
+| `npm run eval`: question extraction 126 of 126 on held-out papers; Bloom's level by rules alone 35 of 41 (85.4%, target 90%); Syllabus gaps 88.2% precision, 93.8% recall (target 90%) | measured, two targets not met |
+| Bloom's level with Claude checking the unsure questions (the default when online): 41 of 41 on the same held-out set (`node eval/tools/bloom-batched.js`: the 23 unsure ones 23 of 23, rules alone 17). Synthetic questions; nothing is claimed about real papers | measured |
 
 ### Look
 

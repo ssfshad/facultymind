@@ -32,3 +32,35 @@ See `docs/SECURITY-STATEMENT.md`: DASH cloud calls and Hands screenshots are not
 
 ## Validation
 - No real-teacher pilot result is recorded in the repository. Validation claims must be limited to what `docs/PILOT-RESULTS.md` will show; none exists yet.
+
+---
+
+# On branch `fable/dec25` (after 1.0.0-rc1; written 2026-12-25; NOT the rehearsed build)
+
+Everything above describes `v1.0.0-rc1`. On `fable/dec25` this is what changed and what is still true.
+Details: `docs/PRODUCTION-PLAN.md`; every item: `.claude/BUGLOG.md` ("2026-12-25 onward").
+
+## No longer limitations on this branch
+- BUG-SY2: Syllabus Doctor checks every outcome against every week.
+- Offline: DASH and the typed chat answer at once (the local model when it runs, otherwise one sentence); neither waits 45 seconds.
+- DASH says when it cannot do something and offers "Teach me" and "Add to my list".
+- DASH's cloud calls pass the student guard; a screenshot that shows a student record is held back; email classification is local.
+- PDF exports go to the real Desktop wherever Windows keeps it.
+
+## Accuracy on this branch (measured 25 Dec, office PC)
+- Question extraction 100% (n=126), through upload and paste alike.
+- Bloom's level by rules alone: still 85.4% (n=41), target 90%. With Claude checking the questions the rules are unsure of (the default when online): 41 of 41 on the same held-out set (the 23 unsure ones: 23 of 23; rules alone 17). Synthetic questions written by the developer; no teacher-labelled set exists, so nothing is claimed about real papers.
+- Syllabus Doctor gaps: 88.2% precision, 93.8% recall on invented profiles (n=16 labelled gaps), target 90%: not met. Findings say how sure they are; the firm ones were right 7 of 7.
+- DASH in the real app: 22 of 22 scripted asks right, median 2.9 s (`docs/DASH-BENCH.md`). The asks were chosen by the developer.
+
+## Still true, or new
+- **Email has never been run against a real Gmail account on this branch.** All of its tests use a fake Gmail.
+- Nothing on this branch has been seen on the demo laptop or with the local model (the office PC has none): the offline answers, the explanation by the model and the local halves of both comparisons are untested there.
+- No installer was built from this branch.
+- The Bloom's check by Claude sends question text (never marks or names) to the chosen cloud provider when online; see the security statement.
+- DASH's screenshot shield judges by the text Windows reports for a window: a record that exists only as pixels (a scanned sheet) is not seen.
+- DASH does not yet ask a clarifying question when an ask has two meanings.
+- Cc and reply-all, quiet hours for mail alerts and threads are not built.
+- Typed "export the BAETE report" in the main chat is not wired (it works through DASH's own box and by voice).
+- Some emoji remain in the Knowledge Base screen and in chat action text.
+- Everything under "Platform and setup" above still holds, except the Gmail note: sign-in now returns to a page on 127.0.0.1 and suits a Desktop OAuth client.
