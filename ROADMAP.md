@@ -6,6 +6,16 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-25, evening (Fable, office PC, branch `fable/dec25`; the congress build is still the tag `v1.0.0-rc1`).** One long session on the owner's asks of today: production level for the whole product, Claude as the default with the local model as backup and numbers for both, a dark-first look. What was done, measured and decided is in [docs/PRODUCTION-PLAN.md](docs/PRODUCTION-PLAN.md); every item is in `.claude/BUGLOG.md` ("2026-12-25 onward"); the timeline is GitHub issue #8.
+- [x] DASH as an agent (acts without the screen, on another program's window, and on FacultyMind itself; "I cannot" leads to Teach me), its privacy shield, offline answer. Driven in the real app: `node bench/dash-live.js` → `docs/DASH-BENCH.md`.
+- [x] Bloom's question-paper engine and Syllabus Doctor engine rewritten against the 25 Dec audits, with their screens and exports; BUG-SY2 closed. `npm run eval`: question extraction 126/126, Bloom's rules 35/41 (85.4%, target 90%: not met), Syllabus gaps 88.2% precision / 93.8% recall (target 90%: not met).
+- [x] The hero flow with the demo files gives the rehearsed numbers again and is pinned by `tests/integration/hero-demo.test.js` (compared with `v1.0.0-rc1`: no difference). Run by the screen in the real app on the office PC: upload → result → marks import → attainment → explanation, no page errors.
+- [x] Email (sync, connection, decoding, drafting, sending, rules, headers), chat privacy, start-up / shutdown / database recovery, every other screen crawled (`tests/ui/crawl.js`), the first pass of the redesign (`src/renderer/styles/design.css`).
+- [x] `npm run compare` → `docs/AI-COMPARISON.md`: the Claude half measured (151 calls).
+- [ ] **Second PC, in this order** (the numbered list at the end of docs/PRODUCTION-PLAN.md): `npm ci && npm test`, the DASH suite, `node bench/dash-live.js` (and `--source local`), `npm run compare -- --only local`, `npm run laptop-check:full`, then the hand checks. **Email has never met a real Gmail account: that check comes before anything else is believed about it.**
+- [ ] **Owner decisions:** which build is shown on the 26th (RC1 is rehearsed; `fable/dec25` is not); the default strictness of DASH's screenshot shield; whether "Claude first" for the unsure Bloom's questions stays on for the stage (offline behaviour is unchanged either way); the Gmail OAuth client type (the new sign-in suits a Desktop client).
+- [ ] After the 26th: a teacher-labelled Bloom's benchmark (nothing can be claimed about real papers without it); Cc and reply-all, quiet hours, threads; typed chat falling back to the local model when Claude is unreachable (issue #6 OFFLINE-1); DASH offering choices when unsure; code signing and an Electron upgrade.
+
 **2026-12-25 (Claude, home PC).** Everything pushed so work can continue on another machine: start with [docs/HANDOVER-2026-12-25.md](docs/HANDOVER-2026-12-25.md). New code goes on `fable/dec25`; the congress build stays `v1.0.0-rc1`.
 - [x] Installer hash re-checked; the copy installed on the home PC has the same app code as RC1 (its features were not tested).
 - [ ] Competition laptop install + timing, two rehearsals, backup video, printing: still open.
