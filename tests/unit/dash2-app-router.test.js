@@ -383,3 +383,48 @@ describe('DASH-W8: course codes from the database are matched literally', () => 
     assert.equal(R.decide('baete report for qxa101', { db }).course, null, '"." is not a wildcard');
   });
 });
+
+// DASH-FILES (2026-12-25), from the live benchmark: asks about a file or folder on the PC were taken by
+// FacultyMind because they also held one of its words ("quiz", "class", "syllabus"), and DASH said nothing.
+describe('DASH-FILES: a file or folder on the PC is DASH\'s, whatever else the ask mentions', () => {
+  test('a file named by its extension, or one of the PC\'s own folders', () => {
+    for (const ask of [
+      'create a text file called todo.txt in the DASH bench folder in my documents that says mark the quiz papers',
+      'what does class list.csv in the DASH bench folder in my documents say',
+      'summarize syllabus.pdf in my downloads folder',
+      'move marks.xlsx from downloads to documents',
+      'rename lesson plan.docx to week 5 plan.docx',
+      'create a folder called Question Papers',
+      'what is in my downloads folder',
+      'read "CLO mapping.xlsx" and tell me what it says',
+    ]) assert.equal(R.decide(ask).handled, false, ask);
+  });
+
+  test('FacultyMind keeps its own: the vault, screens, the hero phrases, and asks that name no file', () => {
+    assert.equal(R.decide('save quiz notes.txt to the vault').handled, true, 'the vault is FacultyMind\'s store');
+    assert.equal(R.decide('find the syllabus in my vault').handled, true);
+    assert.deepEqual([R.decide('open the vault').kind, R.decide('open the vault').view], ['nav', 'vault']);
+    assert.equal(R.decide('export the BAETE report for ICE301 as a pdf to my desktop').kind, 'baete');
+    assert.equal(R.decide('show the weak CLOs for ICE301').handled, true);
+    assert.equal(R.decide('what classes do I have today').handled, true);
+    assert.equal(R.decide('add a reminder to mark the quiz papers tomorrow').handled, true);
+    assert.equal(R.decide('what documents do I need for BAETE accreditation').handled, true, 'no folder is named');
+  });
+});
+
+// Seen in the live benchmark: asked from another app, FacultyMind's window stayed behind it.
+describe('DASH-FILES: FacultyMind comes to the front when DASH hands it an ask', () => {
+  test('a window that is not in front is raised for a moment, then focused; its own always-on-top state is kept', async () => {
+    const calls = [];
+    const win = { webContents: { executeJavaScript: async () => true, send() {} }, isDestroyed: () => false, isMinimized: () => true, restore: () => calls.push('restore'),
+      show: () => calls.push('show'), isFocused: () => false, isAlwaysOnTop: () => false, setAlwaysOnTop: (v) => calls.push('top:' + v), moveTop: () => calls.push('moveTop'), focus: () => calls.push('focus') };
+    const r = R.createAppRouter({ handleAiSend: async () => ({ ok: true, text: 'ok' }), getWindow: () => win, host: { say() {} } });
+    assert.equal(await r.route('open the vault', { source: 'typed' }), true);
+    await r.idle();
+    assert.deepEqual(calls, ['restore', 'show', 'top:true', 'moveTop', 'top:false', 'focus']);
+    // Already in front: nothing is raised.
+    calls.length = 0; win.isFocused = () => true; win.isMinimized = () => false;
+    await r.route('open settings', { source: 'typed' }); await r.idle();
+    assert.deepEqual(calls, ['show', 'focus']);
+  });
+});

@@ -57,6 +57,9 @@ const PC_VERB = /^(click|double click|right click|tap|press|hit|scroll|type|sele
 const DASH_HOME = /\b(dashboard|home (screen|window|page))\b/;
 
 const DEPT_CODE = /\b(ice|cse|eee|swe|cis|ete|mct|nfe|mat|math|phy|chem|che|eng|bba|ged|txe|law|pha|ece|cs|it|te|ce|me)[\s-]?(\d{3,4}[a-z]?)\b/i;
+// A file on the PC ("notes.txt", "Week Plan.docx") or one of its own folders ("in my documents", "a folder called X").
+const PC_FILE = /(?:^|[\s"'“(])[\w][\w.()&,+-]{0,80}\.(?:pdf|docx?|xlsx?|xlsm|pptx?|txt|csv|md|json|png|jpe?g|gif|webp|zip|html?)(?=$|[\s"'”),.?!])/i;
+const PC_FOLDER = /\b(?:in|inside|into|from|on|to|under) (?:my |the )?(?:downloads?|documents|desktop|pictures|photos|music|videos|recycle bin)\b|\b(?:my|the) (?:downloads?|documents|desktop|pictures) folder\b|\b(?:folder|file) (?:called|named)\b|\b(?:a|the|this|that|another) (?:new )?folder\b/i;
 // Strong FacultyMind words: the ask is FacultyMind's even when no rule matched it.
 const FM_TERM = /\b(clos?|plos?|course outcomes?|program outcomes?|co\s?\d|po\s?\d|bloom'?s?|blooms|baete|shad ?sync|obe|attainment|syllabus|question papers?|marks? sheets?|lesson plans?|lesson log|vault|reminders?|facultymind|faculty mind|teachers? portal|diu portal|blc)\b|\bmy (class|classes|lectures?|e-?mails?|inbox|marks|attendance|schedule|routine|timetable|students?|courses?|sections?)\b/;
 
@@ -159,6 +162,12 @@ function decide(text, { db = null } = {}) {
   // 2. DASH's things
   if (OTHER_APP.test(t) && !/\bvault\b/.test(t)) return no('another app');
   if (DASH_HOME.test(t) && !/\bportal\b/.test(t)) return no("DASH's dashboard");
+  // DASH-FILES (2026-12-25): a file named by its extension, or one of the PC's own folders, is the PC's. DASH
+  // reads, writes, moves and opens files; FacultyMind's chat cannot reach a path. Seen in the live benchmark:
+  // "create a text file called todo.txt ... that says mark the quiz papers" was taken as a Bloom's request and
+  // "what does class list.csv ... say" as a timetable question, and DASH then said nothing at all.
+  // The vault is FacultyMind's own store, so an ask that names it stays.
+  if ((PC_FILE.test(words) || PC_FOLDER.test(t)) && !/\bvault\b/.test(t)) return no('a file or folder on the PC');
 
   // 3. FacultyMind's screens
   const nav = NAV_EN.exec(t) || NAV_BN.exec(t);
@@ -352,7 +361,18 @@ function createAppRouter(deps = {}) {
   function front() {
     const w = liveWindow();
     if (!w) return;
-    try { if (w.isMinimized && w.isMinimized()) w.restore(); if (w.show) w.show(); if (w.focus) w.focus(); } catch (_) { /* window closing */ }
+    try {
+      if (w.isMinimized && w.isMinimized()) w.restore();
+      if (w.show) w.show();
+      // Windows does not let a program that is not in front take the focus: asked from another app ("open the
+      // schedule" while in Chrome), FacultyMind stayed behind it and only flashed in the taskbar. Being raised
+      // above the others for a moment is allowed, and puts it in front (seen in the live benchmark, 2026-12-25).
+      if (w.setAlwaysOnTop && w.isFocused && !w.isFocused()) {
+        const pinned = Boolean(w.isAlwaysOnTop && w.isAlwaysOnTop());
+        w.setAlwaysOnTop(true); if (w.moveTop) w.moveTop(); w.setAlwaysOnTop(pinned);
+      }
+      if (w.focus) w.focus();
+    } catch (_) { /* window closing */ }
   }
 
   function overlay(line, source, ms) {
