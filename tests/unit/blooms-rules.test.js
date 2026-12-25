@@ -70,6 +70,15 @@ describe('BLOOM-P5: wording the rules used to misread', () => {
     assert.equal(one('Define a deadlock.').confidence, 'high', 'an unambiguous verb still is');
   });
 
+  // HERO-SAME (2026-12-25): question 5 of the demo paper. Its context is settled in the sentence itself, and it
+  // was "high" in the rehearsed build; as "medium" it would be sent to the local model, whose answer can differ.
+  test('a context-dependent verb is high again when the same sentence settles its sense', () => {
+    const q5 = one('Evaluate the two class hierarchies proposed for a university library system and recommend one, justifying your choice.');
+    assert.equal(q5.bloom_level, 'C5'); assert.equal(q5.confidence, 'high');
+    assert.equal(one('Evaluate the merits and drawbacks of microservices for this system.').confidence, 'high');
+    assert.notEqual(one('Evaluate the integral of x squared from 0 to 2.').confidence, 'high', 'an integral is not settled by anything in the sentence');
+  });
+
   test('several imperatives (or a wh-question and an imperative) at different levels give medium, never high', () => {
     const m = one('State the pumping lemma. Use it to prove that L = {a^n b^n} is not regular.');
     assert.equal(m.confidence, 'medium');

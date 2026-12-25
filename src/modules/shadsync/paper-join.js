@@ -14,7 +14,12 @@ const analyses = require('../../database/queries/blooms-analyses');
 
 const LEVEL = (b) => { const m = /C([1-6])/.exec(String(b || '')); return m ? Number(m[1]) : null; };
 const STOP = new Set(('the and for with that this from into using use its their each when which what how will able students student course understand apply ' +
-  'such every given following below above figure example examples suitable briefly detail question marks').split(' '));
+  'such every given following below above figure example examples suitable briefly detail question marks ' +
+  // HERO-SAME (2026-12-25): the language or tool a question is set in is its setting, not its topic. With topic
+  // words ranked first (BLOOM-P8), "Explain … overloading and overriding in Java" went to the CLO that says
+  // "implement Java programs" instead of the concepts CLO at its own level, and the demo course's CLO1 and
+  // CLO2 attainment changed from the rehearsed build's.
+  'java python javascript typescript kotlin swift matlab verilog vhdl assembly arduino linux windows excel').split(' '));
 const words = (s) => new Set(String(s || '').toLowerCase().match(/[a-z]{4,}/g)?.filter(w => !STOP.has(w)) || []);
 // BLOOM-P8: task verbs say how a question is asked, not what it is about, so they are not shared topic words
 const TASK_VERBS = new Set(('define describe explain discuss illustrate identify list state outline summarize summarise ' +

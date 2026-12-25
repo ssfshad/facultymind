@@ -97,6 +97,10 @@ const VERB_INDEX = (() => {
 const CONTEXT_DEPENDENT = new Set(['find', 'draw', 'write', 'convert', 'trace', 'prove', 'perform', 'measure',
   'differentiate', 'integrate', 'evaluate', 'determine', 'show']);
 const MEDIUM_ONLY  = new Set([...CONTEXT_DEPENDENT, ...Object.keys(EXAM_VERBS)]);
+// Words in the same sentence that settle which sense a context-dependent verb has (see the confidence rule).
+const SETTLED_BY = {
+  evaluate: /\b(?:recommend\w*|justif\w*|better|best|prefer\w*|merits?|drawbacks?|trade-?offs?)\b/i,
+};
 const LEADING_ONLY = new Set(Object.keys(EXAM_VERBS));
 // "Give" carries no task of its own ("Give examples.", "Give reasons."): next to a real imperative it
 // adds no level; alone it is a weak C1.
@@ -1436,7 +1440,10 @@ function classifyQuestion(question) {
   const winner = resolved[0];
   // A verb found mid-sentence is a weak signal: never report it as high confidence. BLOOM-P5: neither is a
   // verb whose level depends on the task (find, draw, prove, …) or an added exam verb (derive, plot, …).
-  const confidence = (fromScan || resolved.length > 1 || winner.source === 'disambig' || MEDIUM_ONLY.has(winner.verb)) ? 'medium' : 'high';
+  // HERO-SAME (2026-12-25): unless the sentence itself settles that context. "Evaluate the two class hierarchies
+  // … and recommend one, justifying your choice" is a judgement, not an integral: as sure as before BLOOM-P5.
+  const settled = SETTLED_BY[winner.verb] && SETTLED_BY[winner.verb].test(cleaned);
+  const confidence = (fromScan || resolved.length > 1 || winner.source === 'disambig' || (MEDIUM_ONLY.has(winner.verb) && !settled)) ? 'medium' : 'high';
 
   return {
     confidence,
