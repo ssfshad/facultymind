@@ -242,7 +242,7 @@ async function sendCloud(sender, userMessage, context, options) {
   // Fail closed: if the redactor can't be built or throws, nothing is sent
   let guard, message, history, system;
   try {
-    guard   = piiGuard.createRedactor();
+    guard   = piiGuard.createRedactor({ shapes: true });   // PRIV-PATTERNS: addresses, phone numbers, roll numbers too
     history = (options.history || []).map((e) => {
       if (e && e.keepLocal) return { role: e.role, content: KEEP_LOCAL_TEXT[e.keepLocal] || KEEP_LOCAL_TEXT.student };
       const { imageBase64, ...rest } = e || {};

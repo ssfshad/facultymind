@@ -12,6 +12,7 @@
 //   5. PRIV-ATTACH: a student file in the floating chat is read by the local model only.
 //   6. PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture.
 //   7. PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statistics.
+//   8. PRIV-PATTERNS: email addresses, phone numbers and roll numbers never reach a cloud model.
 
 const h = require('../helpers/harness');
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -518,5 +519,25 @@ describe('PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statisti
       assert.match(body, /LIVE CONTEXT/);
       for (const re of STATS) assert.match(body, re);
     } finally { aiRouter.setActiveModel('claude'); }
+  });
+});
+
+// ── 8. PRIV-PATTERNS: through ai:send, for every cloud provider ──────────────
+describe('PRIV-PATTERNS: addresses, phone numbers and roll numbers are placeholders in every cloud request', () => {
+  const SHAPES = ['rahim.uddin.cse@gmail.com', '01712-345678', '0242310005101234', '+44 20 7946 0958', 'tanvir@s.diu.edu.bd'];
+  test('typed message and history: none reaches the cloud; the reply gets them back; marks and dates stay', async () => {
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      sent.length = 0;
+      replyFor = () => 'Write to [EMAIL_1] and [EMAIL_2], call [PHONE_1] or [PHONE_2], about roll [ROLL_1].';
+      const r = await h.invoke('ai:send', { message: 'Noted his details: rahim.uddin.cse@gmail.com, 01712-345678, roll 0242310005101234. Mid 22/25 on 25.12.2026 at 10:30. What should I say?',
+        context: {}, options: { history: [{ role: 'user', content: 'The office is +44 20 7946 0958; my TA is tanvir@s.diu.edu.bd.' }, { role: 'assistant', content: 'OK' }] } });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(leaks(SHAPES), [], provider);
+      const body = cloudSent().map(x => x.body).join('\n');
+      assert.match(body, /\[EMAIL_\d\]/); assert.match(body, /\[PHONE_\d\]/); assert.match(body, /\[ROLL_1\]/);
+      assert.match(body, /Mid 22\/25 on 25\.12\.2026 at 10:30/, `${provider}: ordinary numbers survive`);
+      for (const v of SHAPES) assert.ok(r.text.includes(v), `${provider}: ${v} put back in the reply: ${r.text}`);
+    }
   });
 });

@@ -13,8 +13,12 @@
  *   - anything shaped like a DIU student ID (e.g. 201-15-1234)
  *   - a capitalised name written right after "student"/"named"/"name:"
  *     (catches students that aren't in the DB yet: "add student Karim Hossain")
+ *   - PRIV-PATTERNS (createRedactor({ shapes: true }), which sendCloud uses for every
+ *     cloud request): email addresses ([EMAIL_1]), phone numbers, Bangladeshi and
+ *     international ([PHONE_1]), and numbers that are clearly roll or registration
+ *     numbers ([ROLL_1]). Marks, years, course codes, amounts, times and dates stay.
  * Matching is whole-word and case-insensitive, and works for Bangla script.
- * Each value becomes a placeholder ([STUDENT_1], [SID_1], [ENR_1]) and the
+ * Each value becomes a placeholder ([STUDENT_1], [SID_1], [ENR_1], ...) and the
  * response is mapped back locally. The mapping lives only for that request.
  *
  * Fail closed: if the student list can't be read or decrypted, knownIdentifiers()
@@ -117,12 +121,14 @@ function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
  * A redactor for one request. redact() can be called on several strings; the
  * same value always gets the same placeholder. restore() maps placeholders in
  * the response back to the real values.
+ * shapes: email addresses, phone numbers and roll numbers too (PRIV-PATTERNS). sendCloud turns it on for
+ * every cloud request; off, the redactor behaves exactly as before (local checks, existing callers).
  */
-function createRedactor({ db, identifiers } = {}) {
+function createRedactor({ db, identifiers, shapes = false } = {}) {
   const known = identifiers || knownIdentifiers(db);
   const toToken = new Map();          // lower-cased value → placeholder
   const toValue = new Map();          // placeholder → real value
-  const counters = { STUDENT: 0, SID: 0, ENR: 0 };
+  const counters = { STUDENT: 0, SID: 0, ENR: 0, EMAIL: 0, PHONE: 0, ROLL: 0 };
 
   const tokenFor = (value, kind) => {
     const key = value.toLowerCase();
@@ -143,6 +149,10 @@ function createRedactor({ db, identifiers } = {}) {
   function redact(text) {
     if (typeof text !== 'string' || !text) return text;
     let out = text;
+    // PRIV-PATTERNS: email addresses come out first, as markers no name pattern can touch (a student's name
+    // inside an address does not split it); they get their placeholder at the end
+    const emails = [];
+    if (shapes) out = out.replace(EMAIL_RE, (m) => emailMarker(emails.push(m) - 1));
     for (const p of patterns) out = out.replace(p.re, () => tokenFor(p.value, p.kind));
     out = out.replace(DIU_ID, m => tokenFor(m, 'SID'));
     out = out.replace(NAME_AFTER, (m, name) => {
@@ -152,6 +162,7 @@ function createRedactor({ db, identifiers } = {}) {
       const real = words.join(' ');
       return m.slice(0, m.length - name.length) + name.replace(real, () => tokenFor(real, 'STUDENT'));
     });
+    if (shapes) out = redactShapes(out, tokenFor, emails);
     return out;
   }
 
@@ -263,19 +274,42 @@ function imageKey(dataUrl) {
   return digest(s.slice(s.indexOf(',') + 1));
 }
 
-// ─── Roll / registration numbers ──────────────────────────────────────────────
-// Clearly a roll or registration number: a number after "roll", "reg(istration)", "enrolment", "student no/ID"
-// (3+ digits, dashes or slashes allowed: "Roll: 101", "Reg. No 2019-1-60-001"), or a run of 10-20 digits
-// standing alone ("0242310005101234"). Not: a phone number, an amount ("Tk 1500000000"), an ISBN, a decimal.
+// ─── Shapes: email addresses, phone numbers, roll numbers (PRIV-PATTERNS) ─────
+// Replaced in everything sent to a cloud model, whoever the person is: the text may be about a student who is
+// not in the student table yet. Ordinary numbers stay: marks, years, course codes, amounts, times, dates, rooms.
 const DIG = '[0-9০-৯]';   // ASCII and Bangla digits
+const SEP = '[ .\\-]?';   // one optional separator inside a phone number
+const digitCount = (s) => (String(s).match(/[0-9০-৯]/g) || []).length;
+const toAscii = (s) => s.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09E6));
+const DATE_LIKE = /^\d{1,4}[.\-/]\d{1,2}[.\-/]\d{1,4}$/;
+
+const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[A-Za-z0-9](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9_%+-])?@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}(?![\p{L}\p{N}@])/gu;
+// Bangladeshi mobile: 01[3-9] and 8 digits, in its usual spellings, with or without +88 / 0088 / 88
+const BD_MOBILE = new RegExp(String.raw`(?<![\p{L}\p{N}+])(?:(?:\+|00)?(?:88|৮৮)${SEP}[0০]?${SEP}|[0০])[1১][3-9৩-৯](?:${SEP}${DIG}){8}(?![\p{N}])`, 'gu');
+// International: a + country code, then groups (8 to 15 digits in all, checked when replacing)
+const INTL_PHONE = new RegExp(String.raw`(?<![\p{L}\p{N}])\+${DIG}{1,3}(?:[ .\-]?(?:\(${DIG}{1,4}\)|${DIG}{1,4})){2,6}(?![\p{N}])`, 'gu');
+// North American spelling without a country code: (415) 555-2671, 415-555-2671
+const NANP_PHONE = /(?<![\p{L}\p{N}])(?:\([2-9]\d{2}\)[ .\-]?|[2-9]\d{2}[ .\-])\d{3}[ .\-]\d{4}(?![\p{N}])/gu;
+// Any number after a phone word: "phone: 9123456", "Tel 02-9123456", "call me at ..."
+const PHONE_KEY = new RegExp(String.raw`(\b(?:phone|mobile|mob|cell|cellphone|tel|telephone|contact(?:[ \t]+(?:no|number))?|whats[ \t]?app|call[ \t]+me[ \t]+(?:at|on))\b|ফোন|মোবাইল)`
+  + String.raw`(\.?[ \t]*(?:no\.?|number|num|#)?[ \t]*[:#.-]?[ \t]*)(\+?\(?${DIG}[0-9০-৯ \-().]{5,20}${DIG}\)?)`, 'giu');
+// Clearly a roll or registration number: a number after "roll", "reg(istration) no", "enrolment no", "student ID/no"
+// (3+ digits, dashes or slashes allowed: "Roll: 101", "Reg. No 2019-1-60-001"; after a bare "registration" or
+// "enrolment", 6+ digits, since "enrolment 120" is a head count), or 10-20 digits standing alone
+// ("0242310005101234"). Not: a phone number, an amount ("Tk 1500000000"), an ISBN, a decimal, a date.
 const ROLL_KEY = new RegExp(String.raw`(\b(?:roll|reg(?:istration)?|enrol(?:l)?ment|student[ \t]*(?:id|no|number)|matric(?:ulation)?)\b|রোল|রেজিস্ট্রেশন|রেজি)`
-  + String.raw`(\.?[ \t]*(?:no\.?|number|num|#)?[ \t]*[:#.-]?[ \t]*)`
+  + String.raw`(\.?[ \t]*(no\.?|number|num|#|id)?[ \t]*[:#.-]?[ \t]*)`
   + String.raw`([A-Za-z]{0,4}[-/]?${DIG}[0-9০-৯/-]{1,24}${DIG}(?![\p{L}\p{N}])|${DIG}{3,}(?![\p{L}\p{N}]))`, 'giu');
 const ROLL_LONG = new RegExp(String.raw`(?<![\p{L}\p{N}.,/+-])${DIG}{10,20}(?![\p{L}\p{N}]|[.,/-]${DIG})`, 'gu');
 const MONEY_BEFORE = /(?:tk|bdt|taka|usd|inr|rs|eur|gbp|[$৳€£₹]|isbn(?:-1[03])?)\.?[ \t:]*$/i;
-const toAscii = (s) => s.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09E6));
-const digitCount = (s) => (String(s).match(/[0-9০-৯]/g) || []).length;
 const BD_MOBILE_DIGITS = /^(?:0088|88)?0?1[3-9]\d{8}$/;
+
+/** A number after a roll / registration word that really is one. */
+function isRollValue(key, noTok, value) {
+  const n = digitCount(value);
+  if (n < 3 || DATE_LIKE.test(toAscii(value))) return false;
+  return !(/^(?:registration|enrol)/i.test(key) && !noTok) || n >= 6;
+}
 
 /** A context-free long number that is not an amount, an ISBN or a Bangladeshi mobile number. */
 function isLongRoll(match, offset, text) {
@@ -286,9 +320,27 @@ function isLongRoll(match, offset, text) {
 /** Does the text hold a roll or registration number? */
 function hasRollNumber(text) {
   const t = String(text || '');
-  for (const m of t.matchAll(ROLL_KEY)) if (digitCount(m[3]) >= 3) return true;
+  for (const m of t.matchAll(ROLL_KEY)) if (isRollValue(m[1], m[3], m[4])) return true;
   for (const m of t.matchAll(ROLL_LONG)) if (isLongRoll(m[0], m.index, t)) return true;
   return false;
+}
+
+// Email addresses wait in the text as markers made of private-use characters (no letter, digit or mark, so no
+// name or ID pattern can match inside one) until the other patterns have run.
+const MARK_OPEN = String.fromCharCode(0xE000), MARK_CLOSE = String.fromCharCode(0xE001), MARK_DIGIT0 = 0xE010;
+const EMAIL_MARK = new RegExp(`${MARK_OPEN}([${String.fromCharCode(MARK_DIGIT0)}-${String.fromCharCode(MARK_DIGIT0 + 9)}]+)${MARK_CLOSE}`, 'gu');
+const emailMarker = (i) => MARK_OPEN + [...String(i)].map(d => String.fromCharCode(MARK_DIGIT0 + Number(d))).join('') + MARK_CLOSE;
+const markerIndex = (code) => Number([...code].map(c => c.charCodeAt(0) - MARK_DIGIT0).join(''));
+
+/** Phones, then roll numbers, then the held email addresses, as placeholders (tokenFor from the redactor). */
+function redactShapes(text, tokenFor, emails) {
+  let out = text.replace(BD_MOBILE, m => tokenFor(m, 'PHONE'));
+  out = out.replace(INTL_PHONE, (m) => { const n = digitCount(m); return n >= 8 && n <= 15 ? tokenFor(m, 'PHONE') : m; });
+  out = out.replace(PHONE_KEY, (m, key, gap, value) => (digitCount(value) >= 7 && !DATE_LIKE.test(toAscii(value).trim()) ? key + gap + tokenFor(value, 'PHONE') : m));
+  out = out.replace(NANP_PHONE, m => tokenFor(m, 'PHONE'));
+  out = out.replace(ROLL_KEY, (m, key, gap, noTok, value) => (isRollValue(key, noTok, value) ? key + gap + tokenFor(value, 'ROLL') : m));
+  out = out.replace(ROLL_LONG, (m, offset, str) => (isLongRoll(m, offset, str) ? tokenFor(m, 'ROLL') : m));
+  return out.replace(EMAIL_MARK, (m, code) => { const v = emails[markerIndex(code)]; return v ? tokenFor(v, 'EMAIL') : m; });
 }
 
 // ─── Student files in a chat turn (PRIV-ATTACH) ───────────────────────────────

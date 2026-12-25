@@ -113,6 +113,86 @@ describe('pii-guard: names as they really appear', () => {
   });
 });
 
+describe('pii-guard: email addresses, phone numbers and roll numbers (PRIV-PATTERNS)', () => {
+  // the redactor as sendCloud builds it for every cloud request
+  const only = (s, ids = []) => { const g = guard.createRedactor({ identifiers: ids, shapes: true }); return { g, out: g.redact(s) }; };
+
+  test('email addresses become [EMAIL_n], whole even when a known name is inside, and come back exactly', () => {
+    for (const a of ['rahim.uddin.cse@gmail.com', 'Rahim.Uddin@S.DIU.EDU.BD', 'x_y+tag@sub.example.co.uk', 'karim@daffodilvarsity.edu.bd']) {
+      const s = `Write to <${a}>, today.`;
+      const { g, out } = only(s, [{ value: 'Rahim', kind: 'STUDENT' }, { value: 'Karim', kind: 'STUDENT' }]);
+      assert.equal(out, 'Write to <[EMAIL_1]>, today.', a);
+      assert.equal(g.restore(out), s);
+    }
+  });
+
+  test('Bangladeshi phone numbers in their usual spellings, with or without the country code, Bangla digits too', () => {
+    for (const p of ['01712345678', '01712-345678', '01712 345 678', '017-1234-5678', '+8801712345678', '+880 1712-345678', '+88 01712 345678',
+                     '8801712345678', '00880 1712 345678', '০১৭১২৩৪৫৬৭৮']) {
+      const s = `My phone is ${p}. Thanks.`;
+      const { g, out } = only(s);
+      assert.equal(out, 'My phone is [PHONE_1]. Thanks.', p);
+      assert.equal(g.restore(out), s);
+    }
+  });
+
+  test('international numbers, North American numbers, and any number after a phone word', () => {
+    for (const [s, want] of [
+      ['Call +1 (415) 555-2671 now', 'Call [PHONE_1] now'], ['UK office +44 20 7946 0958.', 'UK office [PHONE_1].'],
+      ['India: +91 98765 43210', 'India: [PHONE_1]'], ['Sydney +61 2 9876 5432', 'Sydney [PHONE_1]'],
+      ['US desk (415) 555-2671 or 415-555-2671', 'US desk [PHONE_1] or [PHONE_2]'],
+      ['phone: 9123456', 'phone: [PHONE_1]'], ['Tel 02-9123456', 'Tel [PHONE_1]'], ['মোবাইল ০২ ৯১২৩৪৫৬', 'মোবাইল [PHONE_1]'],
+    ]) assert.equal(only(s).out, want, s);
+  });
+
+  test('numbers that are clearly roll or registration numbers', () => {
+    for (const [s, want] of [
+      ['Tanvir Hasan, 0242310005101234, 7', 'Tanvir Hasan, [ROLL_1], 7'], ['roll 0242310005101234 is absent', 'roll [ROLL_1] is absent'],
+      ['Roll: 101', 'Roll: [ROLL_1]'], ['Reg. No: 2019-1-60-001', 'Reg. No: [ROLL_1]'], ['registration number 1012345678', 'registration number [ROLL_1]'],
+      ['student id 2215154821', 'student id [ROLL_1]'], ['Enrolment no 120', 'Enrolment no [ROLL_1]'], ['রোল ১০১', 'রোল [ROLL_1]'],
+      ['IDs 0242310005101234 and 0242310005101235', 'IDs [ROLL_1] and [ROLL_2]'],
+    ]) assert.equal(only(s).out, want, s);
+  });
+
+  test('ordinary numbers and codes come through untouched', () => {
+    const ordinary = ['45/50', '12.5', 'CT1 13, CT2 14, Mid 22, Final 35', '92%', 'CGPA 3.75', '2026', '2025-26', 'Spring 2026', '2025-2026',
+      'ICE301', 'CSE-499', 'CSE 499', 'ICE-4101', 'CLO1', 'PO12', 'Tk 5,000', 'BDT 1,50,000', '$1,250.50', '5000 taka', '৳ 12,500',
+      'Tk 1500000000', '10:30', '10:30-11:45', '2:00 PM', '08:00–09:30', '25/12/2026', '2026-12-25', '25.12.2026', 'Dec 25, 2026',
+      'Room 701', 'AB4-702', 'ISBN 978-0-306-40615-7', 'ISBN 9780306406157', 'Roll 15', 'take roll call at 10:30', 'enrolment 120 students',
+      'Course registration: 45', 'Registration: 2026-01-05', 'contact: 2026-12-25', '35 students', '1234567', 'version 2.10.3', '3:1',
+      'A+ = 80–100 (GPA 4.00)', 'section 61-A', 'Zoom ID 845 1234 5678', 'invoice 2026-001', 'temp 36.6', '1,000,000', 'see you @ 10',
+      'user@localhost', 'π = 3.14159265358979', 'ICE301 lab, room 702, 10:30-12:00, 40 marks'];
+    for (const s of ordinary) {
+      const { g, out } = only(s);
+      assert.equal(out, s, s);
+      assert.equal(g.size, 0, s);
+    }
+  });
+
+  test('restore puts every value back, also when the reply repeats or reorders placeholders', () => {
+    const { g, out } = only('Rahim: rahim@x.com, 01712345678, roll 0242310005101234', [{ value: 'Rahim', kind: 'STUDENT' }]);
+    assert.equal(out, '[STUDENT_1]: [EMAIL_1], [PHONE_1], roll [ROLL_1]');
+    assert.equal(g.restore('Reply to [EMAIL_1] ([STUDENT_1]); call [PHONE_1]. Again: [EMAIL_1], [ROLL_1], [PHONE_1].'),
+      'Reply to rahim@x.com (Rahim); call 01712345678. Again: rahim@x.com, 0242310005101234, 01712345678.');
+    assert.equal(g.redact('rahim@x.com'), '[EMAIL_1]', 'same value, same placeholder across texts');
+  });
+
+  test('existing placeholders and behaviour are unchanged; an address or phone alone is not "student data"', () => {
+    const { out } = only('Nusrat Jahan Mim (221-15-4821, ENR-2022-0417) and nusrat again', ids);
+    assert.equal(out, '[STUDENT_1] ([SID_1], [ENR_1]) and [STUDENT_2] again');
+    assert.equal(guard.hasStudentIdentifier('Please call 01712345678 or write to office@x.edu', { identifiers: [] }), false);
+    assert.equal(guard.isStudentDataText('Plan my week, office@x.edu, 01712345678', { identifiers: [] }), false);
+    const plain = guard.createRedactor({ identifiers: [] });
+    assert.equal(plain.redact('rahim@x.com 01712345678'), 'rahim@x.com 01712345678', 'without shapes the redactor is the old one');
+  });
+
+  test('sendCloud asks for the shapes on every cloud request', () => {
+    const src = require('fs').readFileSync(require('path').join(h.ROOT, 'src/modules/ai/model-router.js'), 'utf8');
+    const body = src.slice(src.indexOf('async function sendCloud('), src.indexOf('function localOnlyError('));
+    assert.match(body, /piiGuard\.createRedactor\(\{ shapes: true \}\)/);
+  });
+});
+
 describe('pii-guard: turns that stay on this computer (PRIV-EMAIL-HISTORY)', () => {
   const REPLY = '**CT2 retake request**\nFrom: Rahim Uddin <rahim.uddin.cse@gmail.com>\n\nI missed the CT2 because of fever.\nNo action needed';
   test('a recorded reply is recognised whole, re-wrapped, or cut to its first lines; other text is not', () => {
