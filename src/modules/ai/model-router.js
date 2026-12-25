@@ -211,21 +211,42 @@ async function send(userMessage, context = {}, options = {}) {
  * from the provider actually used.
  * PRIV-EMAIL-HISTORY: a history entry main.js marked keepLocal (it came out of an
  * email) goes as a placeholder; its text never leaves the computer.
+ * PRIV-IMAGE: a picture goes only when the teacher said yes to that picture for this
+ * provider (options[piiGuard.IMAGE_CONSENT], set by main.js). The current picture
+ * without it is refused; an earlier picture in the history without it is left out.
  */
 const KEEP_LOCAL_TEXT = {
   email:   '[Email content was shown to the teacher here. It stays on this computer and is not shared with cloud AI.]',
   student: '[A file with student records was shared here. It stays on this computer and is not shared with cloud AI.]',
+  picture: '[The local AI described a picture here. The description stays on this computer and is not shared with cloud AI.]',
 };
 
+function cloudProviderOf(sender) {
+  return sender === sendClaudeLogin ? 'claude-login' : sender === sendClaude ? 'claude' : sender === sendGPT4o ? 'gpt4o'
+    : sender === sendGemini ? 'gemini' : sender === sendOpenRouter ? 'openrouter' : 'cloud';
+}
+
+function pictureConsentError() {
+  const e = new Error('A picture goes to a cloud AI only after you say yes to that picture. Nothing was sent.');
+  e.code = 'PICTURE_CONSENT_REQUIRED';
+  return e;
+}
+
 async function sendCloud(sender, userMessage, context, options) {
+  const consent = typeof options[piiGuard.IMAGE_CONSENT] === 'function' ? options[piiGuard.IMAGE_CONSENT] : null;
+  const provider = cloudProviderOf(sender);
+  const pictureAllowed = (img) => { try { return !!consent && consent(piiGuard.imageKey(img), provider) === true; } catch (_) { return false; } };
+  if (options.imageBase64 && !pictureAllowed(options.imageBase64)) throw pictureConsentError();
   const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
   // Fail closed: if the redactor can't be built or throws, nothing is sent
   let guard, message, history, system;
   try {
     guard   = piiGuard.createRedactor();
-    history = (options.history || []).map(e => (e && e.keepLocal)
-      ? { role: e.role, content: KEEP_LOCAL_TEXT[e.keepLocal] || KEEP_LOCAL_TEXT.student }
-      : { ...e, content: guard.redact(e.content) });
+    history = (options.history || []).map((e) => {
+      if (e && e.keepLocal) return { role: e.role, content: KEEP_LOCAL_TEXT[e.keepLocal] || KEEP_LOCAL_TEXT.student };
+      const { imageBase64, ...rest } = e || {};
+      return { ...rest, ...(imageBase64 && pictureAllowed(imageBase64) ? { imageBase64 } : {}), content: guard.redact(rest.content) };
+    });
     message = guard.redact(userMessage);
     system  = guard.redact(systemPrompt);
   } catch (e) {
@@ -456,7 +477,10 @@ async function sendOllama(userMessage, context, options) {
   // modern local models (Qwen 2.5, Llama 3) can easily handle 4k-32k context windows.
   // This allows Local AI to answer data queries (schedule, etc.) correctly.
   const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
-  const messages = buildOpenAIMessages(systemPrompt, options.history, userMessage, null);
+  // PRIV-IMAGE: Ollama takes a picture as base64 `images` on a turn. Only the current picture goes, and only to the
+  // local vision model the caller chose (localVision); earlier pictures in the history are left out (text kept).
+  const messages = buildOpenAIMessages(systemPrompt, (options.history || []).map(e => (e && e.imageBase64 ? { role: e.role, content: e.content } : e)), userMessage, null);
+  if (options.localVision && options.imageBase64) messages[messages.length - 1].images = [String(options.imageBase64).split(',').pop()];
   const model = options.ollamaModel || _ollamaModel;
 
   // think: false — root-level Ollama API parameter for reasoning models (deepseek-r1, qwen3).

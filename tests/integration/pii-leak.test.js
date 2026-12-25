@@ -10,6 +10,7 @@
 //   3. Fail closed: no DB, no key, or a redactor error blocks the cloud call.
 //   4. Bangla-script, ALL-CAPS and first-name-only mentions are caught.
 //   5. PRIV-ATTACH: a student file in the floating chat is read by the local model only.
+//   6. PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture.
 
 const h = require('../helpers/harness');
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -358,5 +359,121 @@ describe('PRIV-ATTACH: a student file is answered by the local model only', () =
     const r = await h.invoke('ai:send', { message: attachMessage('week1-notes.txt', 'Week 1: Sampling theorem. The Nyquist rate is twice the bandwidth.'), context: {}, options: { history: [] } });
     assert.equal(r.ok, true, r.error);
     assert.ok(cloudSent().length >= 1, 'answered by the cloud model');
+  });
+});
+
+// ── 6. PRIV-IMAGE: a picture in the floating chat ────────────────────────────
+const PIC_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PIC_B = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mNk+M9QzwAEjDAGNzYAFw0B/6V0VJYAAAAASUVORK5CYII=';
+const PIC_C = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AP//Z';
+const b64of = (p) => p.slice(p.indexOf(',') + 1);
+const pictureTurn = (imageBase64, history = []) => h.invoke('ai:send', { message: 'Describe everything you can see in this image in detail.', context: {}, options: { imageBase64, history } });
+
+describe('PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture', () => {
+  // Ollama's model list (GET /api/tags) as this test wants it; the stubs above answer everything else
+  let tags = null;
+  let stubGet;
+  before(() => {
+    stubGet = http.get;
+    http.get = function (url, opts, cb) {
+      if (tags && ollamaUp && String(url).includes('11434/api/tags')) {
+        const req = new EventEmitter(); req.destroy = () => {};
+        setImmediate(() => { const res = new EventEmitter(); res.statusCode = 200; res.resume = () => {}; (cb || opts)(res); res.emit('data', JSON.stringify({ models: tags.map(name => ({ name })) })); res.emit('end'); });
+        return req;
+      }
+      return stubGet.apply(this, arguments);
+    };
+  });
+  after(() => { http.get = stubGet; });
+  beforeEach(() => { tags = null; h.messageBoxes.length = 0; h.dialogQueue.message.length = 0; });
+
+  test('cloud active: a native question first (provider named, warning); a no is kept for that picture only; a yes sends it', async () => {
+    aiRouter.setActiveModel('claude');
+    h.dialogQueue.message.push({ response: 1 });                       // "Don't send"
+    const no = await pictureTurn(PIC_A);
+    assert.equal(no.ok, false);
+    assert.match(no.error, /not sent/i);
+    assert.equal(h.messageBoxes.length, 1, 'asked once');
+    const q = h.messageBoxes[0];
+    assert.equal(q.type, 'question');
+    assert.match(q.message, /Send this picture to Claude/);
+    assert.match(q.detail, /student names/);
+    assert.match(q.detail, /marks/);
+    assert.equal(q.buttons[q.cancelId], "Don't send", 'closing the question is a no');
+    assert.equal(cloudSent().length, 0, 'nothing sent without a yes');
+
+    const again = await pictureTurn(PIC_A);                             // the same picture: the no is remembered
+    assert.equal(again.ok, false);
+    assert.equal(h.messageBoxes.length, 1, 'not asked again');
+    assert.equal(cloudSent().length, 0);
+
+    // the refused picture still in the renderer's history: a later message goes without it
+    const later = await h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [
+      { role: 'user', content: 'Describe everything you can see in this image in detail.', imageBase64: PIC_A }, { role: 'assistant', content: 'OK' }] } });
+    assert.equal(later.ok, true, later.error);
+    assert.equal(cloudSent().length, 1);
+    assert.ok(!cloudSent()[0].body.includes(b64of(PIC_A)), 'the refused picture is left out of the history');
+
+    h.dialogQueue.message.push({ response: 0 });                       // a different picture: asked, "Send"
+    const yes = await pictureTurn(PIC_B);
+    assert.equal(yes.ok, true, yes.error);
+    assert.equal(h.messageBoxes.length, 2, 'a new picture is asked about');
+    assert.ok(cloudSent().some(x => x.body.includes(b64of(PIC_B))), 'sent after the yes');
+    assert.ok(!cloudSent().some(x => x.body.includes(b64of(PIC_A))), 'the refused one never went');
+  });
+
+  test('the question names each cloud provider; with no answer (closed) nothing is sent', async () => {
+    const names = { gpt4o: /GPT-4o/, gemini: /Gemini/, openrouter: /OpenRouter/ };
+    for (const [provider, re] of Object.entries(names)) {
+      aiRouter.setActiveModel(provider);
+      const r = await pictureTurn(PIC_C);                               // nothing queued: the cancel button
+      assert.equal(r.ok, false, provider);
+      assert.match(h.messageBoxes[h.messageBoxes.length - 1].message, re);
+    }
+    assert.equal(h.messageBoxes.length, 3);
+    assert.equal(cloudSent().length, 0);
+  });
+
+  test('a local vision model is installed: it reads the picture, nothing is asked, nothing goes to the cloud', async () => {
+    aiRouter.setActiveModel('claude');
+    ollamaUp = true;
+    tags = ['qwen2.5:3b-instruct', 'qwen3-vl:4b-instruct'];
+    replyFor = (provider) => (provider === 'ollama' ? 'A marks sheet with three rows.' : 'OK');
+    const r = await pictureTurn(PIC_A);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(h.messageBoxes.length, 0, 'nothing asked');
+    assert.equal(cloudSent().length, 0, 'nothing sent to the cloud');
+    const req = JSON.parse(sent.find(x => x.provider === 'ollama').body);
+    assert.equal(req.model, 'qwen3-vl:4b-instruct');
+    assert.deepEqual(req.messages[req.messages.length - 1].images, [b64of(PIC_A)]);
+    // its description stays local too
+    ollamaUp = false; aiRouter.resetOllamaCheck();
+    const next = await h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [
+      { role: 'user', content: 'Describe everything you can see in this image in detail.', imageBase64: PIC_A }, { role: 'assistant', content: r.text }] } });
+    assert.equal(next.ok, true, next.error);
+    assert.ok(!cloudSent()[0].body.includes('A marks sheet with three rows') && !cloudSent()[0].body.includes(b64of(PIC_A)));
+  });
+
+  test('Local AI chosen and no vision model: one plain sentence, nothing asked or sent', async () => {
+    aiRouter.setActiveModel('ollama');
+    ollamaUp = true;
+    tags = ['qwen2.5:3b-instruct'];
+    try {
+      const r = await pictureTurn(PIC_A);
+      assert.equal(r.ok, false);
+      assert.equal(r.code, 'NO_LOCAL_VISION');
+      assert.equal(h.messageBoxes.length, 0);
+      assert.equal(sent.length, 0);
+    } finally { aiRouter.setActiveModel('claude'); }
+  });
+
+  test('fail closed in sendCloud: a picture without the yes token is refused for every cloud provider', async () => {
+    for (const provider of CLOUD) {
+      await assert.rejects(aiRouter.send('What is in this picture?', {}, { model: provider, apiKey: `test-key-${provider}`, systemPrompt: 'x', imageBase64: PIC_A }),
+        (e) => e.code === 'PICTURE_CONSENT_REQUIRED', provider);
+      await assert.rejects(aiRouter.send('What is in this picture?', {}, { model: provider, apiKey: `test-key-${provider}`, systemPrompt: 'x', imageBase64: PIC_A,
+        imageConsent: true, [guard.IMAGE_CONSENT]: () => false }), (e) => e.code === 'PICTURE_CONSENT_REQUIRED', `${provider}: a no stays a no`);
+    }
+    assert.equal(cloudSent().length, 0);
   });
 });

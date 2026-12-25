@@ -252,6 +252,17 @@ function looksLikeStudentTable(text) {
   return idRows >= 3;
 }
 
+// ─── Pictures (PRIV-IMAGE) ────────────────────────────────────────────────────
+// A picture goes to a cloud model only after the teacher said yes to that picture (main.js asks). main.js puts
+// a function under this symbol in the send options: (pictureKey, provider) -> true when the teacher said yes.
+// A renderer cannot set it: a symbol does not survive IPC. Without it, sendCloud sends no picture.
+const IMAGE_CONSENT = Symbol('pii-guard.imageConsent');
+/** A short fingerprint of a picture (its base64 data), the same for every copy of it. */
+function imageKey(dataUrl) {
+  const s = String(dataUrl || '');
+  return digest(s.slice(s.indexOf(',') + 1));
+}
+
 // ─── Roll / registration numbers ──────────────────────────────────────────────
 // Clearly a roll or registration number: a number after "roll", "reg(istration)", "enrolment", "student no/ID"
 // (3+ digits, dashes or slashes allowed: "Roll: 101", "Reg. No 2019-1-60-001"), or a run of 10-20 digits
@@ -304,5 +315,5 @@ function isStudentFileTurn(message, meta) {
 module.exports = {
   setDbSource, knownIdentifiers, createRedactor, PiiGuardError,
   isStudentDataText, hasStudentIdentifier, looksLikeStudentTable, isSpreadsheet,
-  createTurnRegistry, hasRollNumber, isStudentFileTurn,
+  createTurnRegistry, hasRollNumber, isStudentFileTurn, IMAGE_CONSENT, imageKey,
 };

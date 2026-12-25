@@ -836,9 +836,10 @@ function setupIpcHandlers() {
   // replies (hashes only) and marks every history entry that matches, whatever the renderer kept or flagged;
   // sendCloud sends a placeholder for a marked entry. The local model still sees the text.
   // PRIV-ATTACH: the same for a student file turn and its local answer ('student').
+  // PRIV-IMAGE: and for a local vision model's description of a picture ('picture').
   const piiPolicy = require('../modules/security/pii-guard');
   const keepLocalTurns = piiPolicy.createTurnRegistry();
-  const KEEP_KINDS = new Set(['email', 'student']);
+  const KEEP_KINDS = new Set(['email', 'student', 'picture']);
   const STUDENT_FILE_REFUSAL = 'This file holds student records, so only the local AI (Ollama) may read it, and Ollama is not running: start it and send the file again.';
   function markHistory(history) {
     return history.filter(e => e && typeof e === 'object').map((e) => {
@@ -850,7 +851,7 @@ function setupIpcHandlers() {
     });
   }
   const keptKind = (history) => (Array.isArray(history)
-    ? (history.some(e => e.keepLocal === 'student') ? 'student' : history.some(e => e.keepLocal) ? 'email' : null) : null);
+    ? ['student', 'picture', 'email'].find(k => history.some(e => e.keepLocal === k)) || null : null);
   // an email handler's reply: remembered, and flagged for the renderer's own copy
   function keepEmailReply(result) {
     if (!result || !result.emailDerived) return {};
@@ -863,6 +864,65 @@ function setupIpcHandlers() {
     if (!kind || !/^ollama\b/.test(String(resp && resp.model))) return {};
     keepLocalTurns.add(resp.text, kind);
     return { keepLocal: kind };
+  }
+
+  // PRIV-IMAGE: a picture goes to a cloud model only after the teacher says yes to that picture, in a native
+  // question that names the provider. The answer is kept per picture and provider (a no stays a no for that
+  // picture only). When a local vision model is installed, it reads the picture and nothing is asked.
+  const pictureAnswers = new Map();   // `${imageKey}|${provider}` -> true / false
+  const pictureAsks = new Map();      // the same key -> the question still open
+  const pictureConsent = (key, provider) => pictureAnswers.get(`${key}|${provider}`) === true;
+  const PROVIDER_NAME = { 'claude-login': 'Claude', claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter' };
+  const PROVIDER_LONG = { 'claude-login': 'Claude (your Claude login)', claude: 'Claude (Anthropic API)', gpt4o: 'GPT-4o (OpenAI)', gemini: 'Gemini (Google)' };
+  const PICTURE_KEPT = 'The picture was not sent: it stays on this computer.';
+  const NO_LOCAL_VISION = 'The local AI cannot read pictures yet: add a vision model in DASH Settings, or pick a cloud AI in Settings and send the picture again.';
+  const VISION_MODEL = /(^|[^a-z])vl\b|vision|llava|moondream|minicpm-v/i;   // the names DASH's offline-fallback.js treats as vision models
+
+  async function askSendPicture(provider) {
+    const { dialog } = require('electron');
+    const short = PROVIDER_NAME[provider] || provider;
+    const name = provider === 'openrouter' ? `OpenRouter (${aiRouter.getOpenRouterModel()})` : (PROVIDER_LONG[provider] || short);
+    const opts = {
+      type: 'question', title: 'FacultyMind', buttons: [`Send to ${short}`, "Don't send"], defaultId: 1, cancelId: 1, noLink: true,
+      message: `Send this picture to ${name}?`,
+      detail: `${short} is a cloud AI, so the picture leaves this computer. Do not send pictures that show student names, IDs or marks. `
+        + 'FacultyMind asks again for every new picture.',
+    };
+    try {
+      const w = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const r = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts);
+      return !!r && r.response === 0;
+    } catch (_) { return false; }   // no answer is a no
+  }
+  async function pictureAllowed(picture, provider) {
+    const key = `${piiPolicy.imageKey(picture)}|${provider}`;
+    if (pictureAnswers.has(key)) return pictureAnswers.get(key);
+    if (!pictureAsks.has(key)) {
+      pictureAsks.set(key, askSendPicture(provider).then((yes) => {
+        pictureAnswers.set(key, yes);
+        while (pictureAnswers.size > 500) pictureAnswers.delete(pictureAnswers.keys().next().value);
+        return yes;
+      }).finally(() => pictureAsks.delete(key)));
+    }
+    return pictureAsks.get(key);
+  }
+  // The installed local vision model ('' when none): FacultyMind's own local model if it can see, else any installed one
+  async function localVisionModel() {
+    try {
+      if (!aiRouter.isLocalEnabled() || !(await aiRouter.isOllamaAvailable())) return '';
+      const installed = await new Promise((resolve) => {
+        const req = require('http').get('http://localhost:11434/api/tags', { timeout: 2000 }, (res) => {
+          let raw = '';
+          res.on('data', (c) => { raw += c; });
+          res.on('end', () => { try { resolve((JSON.parse(raw).models || []).map(m => String(m.name || m.model || ''))); } catch (_) { resolve([]); } });
+        });
+        req.on('error', () => resolve([]));
+        req.on('timeout', () => { req.destroy(); resolve([]); });
+      });
+      const own = String(aiRouter.getOllamaModel() || '');
+      if (VISION_MODEL.test(own) && installed.includes(own)) return own;
+      return installed.find(m => VISION_MODEL.test(m)) || '';
+    } catch (_) { return ''; }
   }
 
   // DASH2-5: the body of 'ai:send', shared with DASH's voice/typed asks (dash2-app-router.js).
@@ -884,8 +944,18 @@ function setupIpcHandlers() {
       if (Array.isArray(options?.history)) fullOpts.history = markHistory(options.history);   // PRIV-EMAIL-HISTORY
 
       // Vision fast-path: skip intent classifier, send directly to AI model with image+history
+      // PRIV-IMAGE: a local vision model first (nothing asked); else the teacher's yes for this picture and provider
       if (options?.imageBase64) {
-        const resp = await aiRouter.send(message, context || {}, fullOpts);
+        const picture = String(options.imageBase64);
+        const vision = await localVisionModel();
+        if (vision) {
+          const resp = await aiRouter.send(message, context || {}, { ...fullOpts, localOnly: true, localVision: true, ollamaModel: vision });
+          keepLocalTurns.add(resp.text, 'picture');   // its description of the picture stays local too
+          return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null, keepLocal: 'picture' };
+        }
+        if (activeModel === 'ollama') return { ok: false, code: 'NO_LOCAL_VISION', error: NO_LOCAL_VISION };
+        if (!(await pictureAllowed(picture, activeModel))) return { ok: false, code: 'PICTURE_NOT_SENT', error: PICTURE_KEPT };
+        const resp = await aiRouter.send(message, context || {}, { ...fullOpts, [piiPolicy.IMAGE_CONSENT]: pictureConsent });
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
       }
 
