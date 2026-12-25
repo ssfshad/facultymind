@@ -1054,15 +1054,15 @@ function setupIpcHandlers() {
       const emailBackend = require('../modules/email/email-backend');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error("No keystore available.");
-      const success = await emailBackend.authenticate(activeKeystore);
-      if (success) {
-        // Activate background polling now without needing a restart
-        const { setConnected } = require('../modules/email/notifications');
-        setConnected(activeKeystore, aiRouter);
-      }
-      return { ok: success };
+      // EMAIL-P2: state + PKCE, 127.0.0.1 on a free port, scopes checked; { ok, canSend, warning }
+      const r = await emailBackend.authenticate(activeKeystore);
+      _emailCache.clear();   // maybe another account: nothing opened under the previous sign-in is served
+      // Activate background polling now without needing a restart
+      const { setConnected } = require('../modules/email/notifications');
+      setConnected(activeKeystore, aiRouter);
+      return { ok: true, canSend: r.canSend !== false, warning: r.warning || null };
     } catch (e) {
-      return { ok: false, error: e.message };
+      return { ok: false, error: e.message, code: e.code };
     }
   });
 
@@ -1076,14 +1076,20 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // EMAIL-P2 (audit D10): a failure says what kind it is (offline, expired, permission, not connected), and
+  // carries the last inbox list so the screen can keep showing it while offline
   ipcMain.handle('email:profile', async () => {
+    const notif = require('../modules/email/notifications');
     try {
       const emailBackend = require('../modules/email/email-backend');
       const activeKeystore = keychain || portableConfig;
-      if (!activeKeystore) return { ok: false };
+      if (!activeKeystore) return { ok: false, code: 'NOT_CONNECTED', error: 'No keystore available.' };
       const profile = await emailBackend.fetchProfile(activeKeystore);
-      return { ok: !!profile, profile };
-    } catch (e) { return { ok: false, error: e.message }; }
+      return { ok: true, profile };
+    } catch (e) {
+      const shown = notif.visible(notif.getRecentEmails());
+      return { ok: false, code: e.code || 'UNKNOWN', error: e.message, data: shown.emails, filter: shown.filter };
+    }
   });
 
   ipcMain.handle('email:fetch', async () => {
@@ -1124,7 +1130,7 @@ function setupIpcHandlers() {
       const data = await getEmailCached(activeKeystore, id);
       try { require('../modules/email/notifications').setLastEmail(data && data.id ? data : id); } catch (_) { /* tracking only */ }
       return { ok: true, data };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
   // EMAIL-FOCUS: the Email screen re-opened an email it had cached (no email:get): it is "it" again
@@ -1144,7 +1150,7 @@ function setupIpcHandlers() {
       const buf = await require('../modules/email/email-backend').getAttachment(activeKeystore, messageId, attachmentId, partId);
       if (action === 'vault') return vaultKeep(buf, filename);
       return await deliverFile(buf, filename, action, 'facultymind-attachments', messageId);
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
   // Attachment by position in a message (DASH buttons carry only message id + index)
@@ -1160,7 +1166,7 @@ function setupIpcHandlers() {
       const buf = await backend.getAttachment(activeKeystore, messageId, att.attachmentId, att.partId);
       if (action === 'vault') return { ...vaultKeep(buf, att.filename, att.mimeType), name: att.filename };
       return { ...(await deliverFile(buf, att.filename, action, 'facultymind-attachments', messageId)), name: att.filename };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
   // FILE-OPS: save an attachment into a folder. 'pick' = the person chooses it in a folder dialog; otherwise
@@ -1192,7 +1198,7 @@ function setupIpcHandlers() {
       const res = as.saveToFolder(buf, att.filename, dir, { create });
       if (res.risky) return { ...(await deliverFile(buf, att.filename, 'save', 'facultymind-attachments', messageId)), name: att.filename, viaDialog: true };
       return { ...res, dir };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
   // DASH-5: summarise one email in the chat. Only subject + body go to the model (no
@@ -1296,13 +1302,20 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // EMAIL-P2 (audit D15): the permission is revoked at Google, and nothing of the old account stays
+  // readable or keyed to it: opened messages, the inbox snapshot, categories, "it", a pending reply draft
+  // (it belongs to the old mailbox) and the temp copies of opened attachments; the poll stops.
   ipcMain.handle('email:signout', async () => {
     try {
       const emailBackend = require('../modules/email/email-backend');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) return { ok: false };
-      await emailBackend.signOut(activeKeystore);
-      return { ok: true };
+      const r = await emailBackend.signOut(activeKeystore);
+      _emailCache.clear();
+      require('../modules/email/notifications').signOut();
+      try { require('../modules/email/email-draft').discard(); } catch (_) { /* no draft module state */ }
+      try { fs.rmSync(path.join(app.getPath('temp'), 'facultymind-attachments'), { recursive: true, force: true }); } catch (_) { /* a file still open: deleted at quit */ }
+      return { ok: true, revoked: !!(r && r.revoked), warning: (r && r.message) || null };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 

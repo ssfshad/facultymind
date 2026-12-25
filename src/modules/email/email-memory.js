@@ -328,6 +328,7 @@ function stats(db) {
     oldest: r.oldest || null, newest: r.newest || null,
     enabled: isEnabled(db), backfillDays: backfillDays(db),
     backfillDone: !!(st.in && st.in.done && st.out && st.out.done),
+    account: st.account || null,   // EMAIL-P2: the Gmail account this memory belongs to
   };
 }
 
@@ -365,6 +366,8 @@ function wipe(db, { startFresh = false, now = Date.now() } = {}) {
 // ── Markdown export (only when the person asks, to a path they pick) ───────
 
 function exportMarkdown(db, filePath, { since, direction } = {}) {
+  const who = ownerCheck(db);   // EMAIL-P2: never while another Gmail account is connected
+  if (who.other) throw new Error(`This email memory belongs to ${who.owner}. Sign in with that account to export it.`);
   const where = [], args = [];
   if (since) { where.push('sent_at>=?'); args.push(since); }
   if (direction) { where.push('direction=?'); args.push(direction); }
@@ -400,12 +403,40 @@ function syncMemory(db, gmail, opts = {}) {
   return _syncing;
 }
 
-async function runSync(db, gmail, { categoryOf, maxPerRun = 40, pageSize = 50, concurrency = 5, delayMs = 200, now = Date.now(), backend } = {}) {
+/** The connected Gmail address (lower case) or null: given, known to the backend, or asked of Gmail. */
+async function accountOf(gmail, be, given) {
+  if (given) return String(given).toLowerCase();
+  try { const a = be && typeof be.getAccount === 'function' ? be.getAccount() : null; if (a) return String(a).toLowerCase(); } catch (_) { /* unknown */ }
+  try {
+    if (gmail && gmail.users && typeof gmail.users.getProfile === 'function') {
+      const r = await gmail.users.getProfile({ userId: 'me' });
+      const a = r && r.data && r.data.emailAddress;
+      if (a) return String(a).toLowerCase();
+    }
+  } catch (_) { /* unknown: the sync goes on unkeyed */ }
+  return null;
+}
+
+/** The account this memory belongs to, and whether a different account is connected now. */
+function ownerCheck(db) {
+  const owner = readState(db).account || null;
+  let current = null;
+  try { current = require('./email-backend').getAccount() || null; } catch (_) { current = null; }
+  return { owner, current, other: !!(owner && current && owner !== current) };
+}
+
+async function runSync(db, gmail, { categoryOf, maxPerRun = 40, pageSize = 50, concurrency = 5, delayMs = 200, now = Date.now(), backend, account: givenAccount } = {}) {
+  const opts = { account: givenAccount };
   if (!db || !gmail) return { saved: 0, skipped: 'not connected' };
   if (!isEnabled(db)) return { saved: 0, skipped: 'off' };
   if (!sc.isReady()) return { saved: 0, skipped: 'key' };
   const be = backend || require('./email-backend');
   const st = readState(db);
+  // EMAIL-P2 (audit D15): the memory belongs to one Gmail account. Another account never adds to it (the
+  // mailboxes would mix); a memory from before this check belongs to the first account that syncs.
+  const account = await accountOf(gmail, be, opts.account);
+  if (account && st.account && st.account !== account) return { saved: 0, skipped: 'other account' };
+  if (account && !st.account) { st.account = account; writeState(db, st); }
   if (!st.cutoff) {
     st.cutoff = Math.floor((now - backfillDays(db) * DAY_MS) / 1000);
     st.startedAt = Math.floor(now / 1000);
@@ -512,10 +543,16 @@ async function answerAsk(db, raw, { pickPath = defaultPickPath, now = Date.now()
   if (!db) return { text: 'The database is not ready yet.' };
   const t = String(raw || '').toLowerCase().replace(/\s+/g, ' ').trim();
   const st = stats(db);
+  // EMAIL-P2: another Gmail account is connected: its owner's remembered mail is not read (deleting is allowed)
+  const who = ownerCheck(db);
+  const otherAccount = who.other
+    ? { text: `Your email memory belongs to another Gmail account (${who.owner}), so I won't search it while ${who.current} is connected. Sign in with that account again, or delete the email memory in Settings to start one for this account.` }
+    : null;
 
   // export / delete only when the memory itself is named ("did I email the download link" is a search)
   const names = /\b(e-?mail|mail) (memory|history|archive)\b|\bremembered e-?mails\b/.test(t);
   if (names && /\b(export|download|save)\b/.test(t) || /\bexport\b.*\b(e-?mails?|mails?)\b.*\b(markdown|\.?md)\b/.test(t)) {
+    if (otherAccount) return otherAccount;
     if (!st.total) return { text: 'Your email memory is empty, so there is nothing to export yet.' };
     if (!sc.isReady()) return { text: 'Your data key is not loaded, so the email memory cannot be read. Restore it in Settings first.' };
     const file = await pickPath();
@@ -531,6 +568,7 @@ async function answerAsk(db, raw, { pickPath = defaultPickPath, now = Date.now()
     }
     return { text: `This deletes all ${st.total} remembered emails (${st.incoming} received, ${st.sent} sent) from this laptop. Your Gmail is not touched. Say "yes, delete my email memory" to go ahead.`, data: { action: 'email_memory_confirm_delete', count: st.total } };
   }
+  if (otherAccount) return otherAccount;
 
   if ((names || /\bremember\b/.test(t)) && /\b(how many|stats|status|size)\b/.test(t) ||/^(what is|show) (my )?e-?mail memory$/.test(t)) {
     return { text: st.total

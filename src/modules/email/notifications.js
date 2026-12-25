@@ -265,10 +265,61 @@ const sync = {
 };
 const PENDING_MS = 30 * 60 * 1000;
 let _syncing = null;
+let _account = null;     // EMAIL-P2: the mailbox the snapshot and categories belong to
 
 function resetSync() {
   sync.seeded = false; sync.historyId = null; sync.highWater = 0; sync.known = new Set();
   sync.pendingNew = new Map(); sync.meta = new Map(); sync.incomplete = false;
+}
+
+/** Everything that belongs to the mailbox that was connected: list, categories, sync marks, "it". */
+function forgetMailbox() {
+  _cachedEmails = [];
+  _classified.clear();
+  _lastPushed = null;
+  resetSync();
+  try { focus.reset(); } catch (_) { /* focus is memory only */ }
+}
+
+// ── EMAIL-P2: connection status ─────────────────────────────────────────────
+// 'ok' | 'offline' (Gmail unreachable or failing: the last list stays) | 'rate' | 'expired' (Google ended
+// the sign-in) | 'scope' (reading not allowed) | 'signed-out' | 'error'. The Email screen gets a push
+// when the state changes; an expired sign-in also gets ONE DASH message and stops the poll (audit D11).
+const STATE_FOR_CODE = { OFFLINE: 'offline', SERVER: 'offline', RATE_LIMIT: 'rate', AUTH_EXPIRED: 'expired', SCOPE_MISSING: 'scope', NOT_CONNECTED: 'signed-out', CLIENT: 'error', SETUP: 'error' };
+let _status = { state: 'idle', message: '', lastSync: null };
+
+function setStatus(state, message = '') {
+  const prev = _status.state;
+  _status = { state, message, lastSync: state === 'ok' ? Date.now() : _status.lastSync };
+  if (prev === state) return false;
+  pushToRenderer('email:status', { state, message, lastSync: _status.lastSync });
+  return true;
+}
+
+function onSyncError(err) {
+  const c = typeof emailBackend.classifyGmailError === 'function'
+    ? emailBackend.classifyGmailError(err)
+    : { code: (err && err.code) || 'UNKNOWN', message: String((err && err.message) || err) };
+  const state = STATE_FOR_CODE[c.code] || 'error';
+  const changed = setStatus(state, c.message);
+  if (state === 'expired' || state === 'scope' || state === 'signed-out') {
+    stopPoll();   // nothing works until the person signs in again; polling would only fail every 2 minutes
+    if (changed && state !== 'signed-out') {
+      pushToRenderer('ai:proactive', {
+        text: state === 'expired'
+          ? '📭 Your Gmail sign-in has ended, so I stopped checking your email. Open the Email screen and click Reconnect.'
+          : '📭 FacultyMind is no longer allowed to read your Gmail, so I stopped checking your email. Open the Email screen and click Reconnect.',
+        buttons: [{ label: 'Open Email', action: 'nav:email' }],
+        source: 'email',
+      });
+    }
+  }
+  return c;
+}
+
+/** For DASH and the screen: how fresh the inbox snapshot is. */
+function getSyncStatus() {
+  return { state: _status.state, message: _status.message, lastSync: _status.lastSync, polling: !!pollTimer, account: _account };
 }
 
 const dateOf = (e) => Number(e && e.internal_date) || 0;
@@ -333,6 +384,8 @@ async function fetchChanges(gmail) {
     // BEFORE the list, so nothing that arrives in between is missed)
     if (typeof be.getProfileInfo === 'function') {
       const p = await be.getProfileInfo(gmail);
+      if (p.email && _account && p.email !== _account) forgetMailbox();   // EMAIL-P2: another account
+      if (p.email) _account = p.email;
       nextHistoryId = p.historyId || null;
     }
     sync.meta.clear();
@@ -360,6 +413,7 @@ async function runSync() {
       const rows = await be.fetchEmails(_keychain);
       page = rows ? { rows, order: rows.map(e => e && e.id), failed: [], added: null } : { unchanged: true };
     }
+    setStatus('ok');
     rememberInBackground();
     if (page.unchanged) return { ok: true, changed: false };
 
@@ -376,9 +430,10 @@ async function runSync() {
     }
     return { ok: true, changed };
   } catch (err) {
-    const msg = String((err && err.message) || err);
-    if (!/not connected|refresh_token/i.test(msg)) console.error('[Email Monitor] Polling error:', msg);
-    return { ok: false, error: msg, code: err && err.code };
+    // EMAIL-P2: the snapshot is kept (offline shows the last list); the screen and DASH hear the kind once
+    const c = onSyncError(err);
+    if (!['NOT_CONNECTED', 'AUTH_EXPIRED', 'OFFLINE'].includes(c.code)) console.error('[Email Monitor] Polling error:', c.code);
+    return { ok: false, error: c.message, code: c.code };
   }
 }
 
@@ -403,6 +458,22 @@ function syncNow() {
 function startPoll() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(syncEmails, POLL_INTERVAL);
+}
+function stopPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+/**
+ * EMAIL-P2 (audit D15): signed out. The poll stops and nothing of the old mailbox stays in memory: the
+ * inbox snapshot, AI categories, new-mail marks and the focus ("it"). main.js clears the message cache.
+ */
+function signOut() {
+  stopPoll();
+  _isConnected = false;
+  _account = null;
+  forgetMailbox();
+  setStatus('signed-out', '');
 }
 
 function startEmailMonitor(keychain, aiRouter, opts = {}) {
@@ -442,4 +513,5 @@ function rememberInbox(emails) { _cachedEmails = emails; }
 function getKeychain() { return _keychain; }   // EMAIL-SEARCH: the DASH search handler reuses the connected keychain
 
 module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, syncNow, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert, announceNewEmails, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories };
+  setFullLoader, emailButtons, buildAlert, announceNewEmails, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories,
+  signOut, getSyncStatus };

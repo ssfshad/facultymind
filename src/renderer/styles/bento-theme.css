@@ -1896,3 +1896,10 @@ html.theme-transitioning *::after {
 .email-filter-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--bg-tertiary); color: var(--text-secondary); font-size: 13px; }
 .email-filter-bar .email-filter-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .btn-email-filter-clear { cursor: pointer; border: 0; border-radius: 6px; padding: 4px 10px; background: var(--accent-primary); color: #fff; font-size: 12px; }
+
+/* ── Email connection banner (EMAIL-P2): offline keeps the list; reconnect asks to sign in again ── */
+.email-status-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; font-size: 13px; line-height: 1.45; border: 1px solid var(--border-primary); background: var(--bg-tertiary); color: var(--text-secondary); }
+.email-status-banner .email-status-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.email-status-banner.offline { border-color: var(--warning); }
+.email-status-banner.reconnect, .email-status-banner.error { border-color: var(--danger); color: var(--text-primary); }
+.email-status-banner.notice { border-color: var(--accent-primary); }

@@ -144,6 +144,7 @@ contextBridge.exposeInMainWorld('api', {
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),
     onOpen:          (cb) => ipcRenderer.on('email:open',         (_, data) => cb(data)),   // EMAIL-P3: a notification was clicked
+    onStatus:        (cb) => ipcRenderer.on('email:status',       (_, data) => cb(data)),   // EMAIL-P2: ok / offline / expired / scope / signed-out
   },
 
   // ShadSync

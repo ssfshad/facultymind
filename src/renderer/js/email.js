@@ -28,6 +28,11 @@ const EmailModule = (() => {
   let emptyEl = null;         // "Inbox is empty" (last child while there are no rows)
   let savedScroll = 0;        // list scroll position while the reader is open
 
+  // EMAIL-P2: what kind of trouble a failed call reports (main.js sends .code)
+  const STATE_FOR_CODE = { OFFLINE: 'offline', SERVER: 'offline', RATE_LIMIT: 'rate', AUTH_EXPIRED: 'expired', SCOPE_MISSING: 'scope', NOT_CONNECTED: 'signed-out', CLIENT: 'error', SETUP: 'error' };
+  let lastSyncAt = null;      // when the list last came from Gmail
+  let connectLabel = null;    // the Connect button's own label
+
   function esc(value) {
     return String(value ?? '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -51,6 +56,7 @@ const EmailModule = (() => {
       window.api.email.onInboxUpdate(({ emails, filter }) => {
         cachedEmails = Array.isArray(emails) ? emails : [];
         filterText = filter || '';
+        lastSyncAt = Date.now();
         renderEmails();          // keyed: only what changed; hidden while a message is open
         updateRefreshTimestamp();
       });
@@ -62,6 +68,10 @@ const EmailModule = (() => {
         setTimeout(() => { if (btn) btn.textContent = '↻ Refresh'; }, 5000);
       });
     }
+    // EMAIL-P2: the background sync's state (offline, sign-in ended, back to normal)
+    if (window.api?.email?.onStatus) {
+      window.api.email.onStatus((s) => applyStatus(s && s.state, s && s.message, s && s.lastSync));
+    }
   }
 
   function setupListeners() {
@@ -72,8 +82,9 @@ const EmailModule = (() => {
     btnSignout?.addEventListener('click', async () => {
       if (!confirm('Sign out from Gmail? You will need to reconnect to sync emails.')) return;
       btnSignout.disabled = true;
-      await window.api.email.signout();
-      showDisconnected('Signed out. Connect Gmail again to see your inbox.');
+      const res = await window.api.email.signout();
+      showDisconnected((res && res.warning) || 'Signed out. Connect Gmail again to see your inbox.');
+      showBanner(null);
       cachedEmails = [];
       fullCache.clear();
       closeReader();
@@ -81,13 +92,15 @@ const EmailModule = (() => {
       btnSignout.disabled = false;
     });
 
+    if (btnConnect) connectLabel = btnConnect.innerHTML;
     btnConnect?.addEventListener('click', async () => {
-      const label = btnConnect.innerHTML;
       btnConnect.textContent = 'Waiting for Google sign-in in your browser…';
       btnConnect.disabled = true;
+      let warning = null;
       try {
         const res = await window.api.email.authenticate();
         if (res.ok) {
+          warning = res.warning || null;   // EMAIL-P2: e.g. reading allowed, sending not
           await checkConnectionStatus();
         } else {
           showDisconnected('Could not connect: ' + (res.error || 'unknown error'));
@@ -95,8 +108,17 @@ const EmailModule = (() => {
       } catch (err) {
         showDisconnected('Could not connect: ' + err.message);
       }
-      btnConnect.innerHTML = label;
+      btnConnect.innerHTML = connectLabel;
       btnConnect.disabled = false;
+      if (warning) showBanner('notice', warning);
+    });
+
+    // the status banner's own button: Reconnect (sign in again) or Try again (sync now)
+    $('email-status-banner')?.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-email-action]') : null;
+      if (!b) return;
+      if (b.dataset.emailAction === 'reconnect') $('btn-gmail-connect')?.click();
+      else fetchEmails();
     });
 
     btnRefresh?.addEventListener('click', () => fetchEmails());
@@ -140,6 +162,9 @@ const EmailModule = (() => {
     if (nameEl) nameEl.textContent = 'Not connected';
     if (emailEl) emailEl.textContent = 'Connect Gmail to see your account';
     if (avatarEl) avatarEl.textContent = '?';
+    const btnConnect = $('btn-gmail-connect');
+    if (btnConnect && connectLabel !== null && !btnConnect.disabled) btnConnect.innerHTML = connectLabel;
+    showBanner(null);   // not connected is not "offline": no stale banner
   }
 
   // One check at a time (audit D12: two overlapping checks drew the list over an email just opened)
@@ -162,13 +187,99 @@ const EmailModule = (() => {
         updateProfileCard(res.profile.email);
         if (cachedEmails.length) renderEmails();
         await fetchEmails();
-      } else {
+      } else if (!handleTrouble(res)) {
         // BUG-EM4: say why (expired or revoked Google sign-in is the usual cause)
         showDisconnected('Gmail is not connected, or Google has ended the saved sign-in (this happens after a password change or a few days for test apps). Click Connect to sign in again.');
       }
     } catch (_) {
       showDisconnected();
     }
+  }
+
+  // ── EMAIL-P2: offline is not "disconnected" ──────────────────────────────
+
+  /** The banner above the list. kind: 'offline' | 'reconnect' | 'error' | 'notice' | null (hide). */
+  function showBanner(kind, text = '', action = null) {
+    const b = $('email-status-banner');
+    if (!b) return;
+    if (!kind) { b.className = 'email-status-banner hidden'; b.innerHTML = ''; b.dataset.kind = ''; return; }
+    b.className = `email-status-banner ${kind}`;
+    b.dataset.kind = kind;
+    const label = action === 'reconnect' ? 'Reconnect' : 'Try again';
+    b.innerHTML = `<span class="email-status-text">${esc(text)}</span>`
+      + (action ? `<button type="button" class="btn-ghost small" data-email-action="${action}">${label}</button>` : '');
+  }
+
+  function syncedLabel() {
+    if (!lastSyncAt) return 'the last list';
+    return 'the list from ' + new Date(lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /** Gmail cannot be reached (or is busy): keep the list, say so, offer Try again. */
+  function showOffline(message, state = 'offline') {
+    const badge = $('badge-gmail-status');
+    if (badge) { badge.textContent = state === 'rate' ? 'Gmail busy' : 'Offline'; badge.style.color = 'var(--warning)'; }
+    const btnRefresh = $('btn-email-refresh');
+    if (btnRefresh) btnRefresh.disabled = false;
+    $('gmail-connect-area')?.classList.add('hidden');
+    const why = state === 'rate' ? 'Gmail asked FacultyMind to slow down.'
+      : /having a problem/i.test(message || '') ? 'Gmail is having a problem right now.'
+      : 'You are offline, or Gmail cannot be reached.';
+    showBanner('offline', `${why} Showing ${syncedLabel()}; FacultyMind tries again on its own.`, 'retry');
+  }
+
+  /** Google ended the sign-in, or reading is not allowed: one clear message and a Reconnect button. */
+  function showReconnect(message, state = 'expired') {
+    const connectArea = $('gmail-connect-area');
+    connectArea?.classList.remove('hidden');
+    const hint = connectArea?.querySelector?.('.gmail-hint');
+    const text = message || (state === 'scope'
+      ? 'FacultyMind does not have permission to read your Gmail. Click Reconnect and allow it to read your email.'
+      : 'Google has ended the saved Gmail sign-in. Click Reconnect to sign in again.');
+    if (hint) hint.textContent = text;
+    const btnConnect = $('btn-gmail-connect');
+    if (btnConnect && !btnConnect.disabled) btnConnect.textContent = 'Reconnect Gmail';
+    const badge = $('badge-gmail-status');
+    if (badge) { badge.textContent = state === 'scope' ? 'Permission missing' : 'Sign-in ended'; badge.style.color = 'var(--danger)'; }
+    showBanner('reconnect', text, 'reconnect');
+  }
+
+  /** A status from the background sync (push) or a failed call (its code). */
+  function applyStatus(state, message, lastSync) {
+    if (lastSync) lastSyncAt = lastSync;
+    if (state === 'ok') {
+      const kind = $('email-status-banner')?.dataset?.kind;
+      if (kind === 'offline' || kind === 'reconnect' || kind === 'error') showBanner(null);
+      if (kind === 'reconnect') {
+        $('gmail-connect-area')?.classList.add('hidden');
+        const btnConnect = $('btn-gmail-connect');
+        if (btnConnect && connectLabel !== null) btnConnect.innerHTML = connectLabel;
+      }
+      updateRefreshTimestamp();
+    } else if (state === 'offline' || state === 'rate') showOffline(message, state);
+    else if (state === 'expired' || state === 'scope') showReconnect(message, state);
+    else if (state === 'error' && message) showBanner('error', message);
+  }
+
+  /** A failed profile/fetch answer: show its kind. false when it means "not connected". */
+  function handleTrouble(res) {
+    const state = STATE_FOR_CODE[res && res.code] || (res && res.code ? 'error' : null);
+    if (state === 'offline' || state === 'rate') {
+      // keep the list: this screen's, or main's last snapshot when the screen has none yet
+      if (!rows.size && Array.isArray(res.data) && res.data.length) {
+        cachedEmails = res.data; filterText = res.filter || ''; renderEmails();
+      }
+      if (!rows.size) showListMessage('<div class="email-loading">Waiting for Gmail…</div>');
+      applyStatus(state, res.error);
+      return true;
+    }
+    if (state === 'expired' || state === 'scope') { applyStatus(state, res.error); return true; }
+    if (state === 'error') {
+      if (!rows.size) showListMessage(`<div class="email-error">${esc(res.error || 'Gmail did not answer.')}</div>`);
+      showBanner('error', res.error || 'Gmail did not answer.');
+      return true;
+    }
+    return false;   // not connected (or an older main without codes)
   }
 
   function updateRefreshTimestamp() {
@@ -201,8 +312,9 @@ const EmailModule = (() => {
     try {
       const res = await window.api.email.fetch();
       if (!res.ok) {
-        if (/invalid_grant|No keystore|refresh_token|not connected/i.test(res.error || '')) {
-          showDisconnected('Google has ended the saved Gmail sign-in. Click Connect to sign in again.');
+        if (handleTrouble(res)) { /* offline keeps the list; an ended sign-in asks to reconnect (EMAIL-P2) */ }
+        else if (res.code === 'NOT_CONNECTED' || /invalid_grant|No keystore|refresh_token|not connected/i.test(res.error || '')) {
+          showDisconnected('Gmail is not connected. Click Connect to sign in.');
           clearList();
         } else if (!rows.size) {
           showListMessage(`<div class="email-error">Could not load emails: ${esc(res.error)}. Check the internet connection and click Refresh.</div>`);
@@ -210,8 +322,9 @@ const EmailModule = (() => {
       } else {
         cachedEmails = Array.isArray(res.data) ? res.data : [];
         filterText = res.filter || '';
+        lastSyncAt = Date.now();
         $('gmail-connect-area')?.classList.add('hidden');
-        updateRefreshTimestamp();
+        applyStatus('ok');
         renderEmails();
       }
     } catch (e) {

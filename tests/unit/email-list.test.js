@@ -14,26 +14,36 @@ const mail = (id, extra = {}) => ({ id, from_name: 'Sender ' + id, from_email: i
 function screen(apiOver = {}) {
   const dom = createDom();
   const view = dom.mount('view-email');
+  const connectArea = dom.mount('gmail-connect-area', view);
+  connectArea.classList.add('hidden');
+  const connectBtn = dom.mount('btn-gmail-connect', connectArea);
+  connectBtn.innerHTML = 'Connect Gmail Account';
+  const banner = dom.mount('email-status-banner', view);
+  banner.className = 'email-status-banner hidden';
   const list = dom.mount('email-inbox-list', view);
   const pane = dom.mount('email-reader-pane', view);
   pane.classList.add('hidden');
-  let push = null, open = null;
+  let push = null, open = null, status = null;
   const full = {};
-  const calls = { get: [], fetch: 0, profile: 0 };
+  const calls = { get: [], fetch: 0, profile: 0, authenticate: 0 };
   const api = {
-    onInboxUpdate: (cb) => { push = cb; }, onNewCount() {}, onOpen: (cb) => { open = cb; },
+    onInboxUpdate: (cb) => { push = cb; }, onNewCount() {}, onOpen: (cb) => { open = cb; }, onStatus: (cb) => { status = cb; },
     profile: async () => { calls.profile++; return { ok: false }; },
     fetch: async () => { calls.fetch++; return { ok: true, data: [] }; },
     get: async (id) => { calls.get.push(id); return full[id] ? { ok: true, data: full[id] } : { ok: false, error: 'gone' }; },
+    authenticate: async () => { calls.authenticate++; return { ok: false, error: 'closed' }; },
     focus() {}, clearFilter: async () => ({ ok: true }), signout: async () => ({ ok: true }),
     ...apiOver,
   };
   const ctx = dom.run('src/renderer/js/email.js', { api: { email: api } });
   const M = ctx.window.EmailModule;
   return {
-    dom, view, list, pane, full, calls, M,
+    dom, view, list, pane, full, calls, M, banner, connectArea, connectBtn,
     push: (emails, filter = '') => push({ emails, filter }),
+    pushStatus: (s) => status(s),
     clickNotification: (id) => open({ id }),
+    // the banner's button (its innerHTML is not parsed here): a stand-in with the same data attribute
+    clickBannerButton: () => { const b = dom.doc.createElement('button'); b.dataset.emailAction = banner.innerHTML.includes('data-email-action="reconnect"') ? 'reconnect' : 'retry'; banner.appendChild(b); return b.click(); },
     rows: () => list.children.filter(c => c.classList.contains('email-item')),
     row: (id) => list.children.find(c => c.dataset.id === id),
     // a button the reader drew (innerHTML is not parsed here): put its stand-in inside the pane, click it
@@ -145,5 +155,80 @@ describe('EMAIL-P3: the reader is never redrawn by the list', () => {
     await delay(10);
     assert.deepEqual(s.calls.get, ['zzz999']);
     assert.match(s.pane.innerHTML, /Committee meeting/);
+  });
+});
+
+describe('EMAIL-P2: offline and reconnect banners', () => {
+  const OFFLINE = { ok: false, code: 'OFFLINE', error: 'Cannot reach Gmail. Check the internet connection; FacultyMind keeps the last list and tries again.' };
+  const EXPIRED = { ok: false, code: 'AUTH_EXPIRED', error: 'Google has ended the saved Gmail sign-in. Click Reconnect on the Email screen to sign in again.' };
+
+  test('offline (audit D10): the last list stays, an offline banner with Try again, no Connect', async () => {
+    const s = screen({ profile: async () => ({ ...OFFLINE, data: [mail('aaa111'), mail('bbb222')], filter: '' }) });
+    s.M.init(); await delay(10);
+    assert.deepEqual(s.rows().map(r => r.dataset.id), ['aaa111', 'bbb222'], 'main\'s last list is shown');
+    assert.match(s.banner.className, /\boffline\b/);
+    assert.doesNotMatch(s.banner.className, /hidden/);
+    assert.match(s.banner.innerHTML, /offline, or Gmail cannot be reached/);
+    assert.match(s.banner.innerHTML, /data-email-action="retry"/);
+    assert.ok(s.connectArea.classList.contains('hidden'), 'offline is not "not connected"');
+    assert.equal(s.dom.el('badge-gmail-status').textContent, 'Offline');
+    await s.clickBannerButton();
+    assert.equal(s.calls.fetch, 1, 'Try again syncs');
+  });
+
+  test('a fetch that fails offline keeps the rows already on screen', async () => {
+    let online = true;
+    const s = screen({
+      profile: async () => ({ ok: true, profile: { email: 'teacher@example.edu' } }),
+      fetch: async () => (online ? { ok: true, data: [mail('aaa111'), mail('bbb222')] } : { ...OFFLINE, data: [] }),
+    });
+    s.M.init(); await delay(10);
+    const el = s.row('aaa111');
+    online = false;
+    await s.clickBannerButton();   // (no banner yet: the stand-in asks for a retry, like Refresh)
+    await delay(10);
+    assert.equal(s.row('aaa111'), el, 'the list is kept as it was');
+    assert.match(s.banner.className, /\boffline\b/);
+  });
+
+  test('an ended sign-in: one reconnect banner, the Connect area says Reconnect, the button signs in', async () => {
+    const s = screen({ profile: async () => EXPIRED });
+    s.M.init(); await delay(10);
+    assert.match(s.banner.className, /\breconnect\b/);
+    assert.match(s.banner.innerHTML, /ended the saved Gmail sign-in/);
+    assert.match(s.banner.innerHTML, /data-email-action="reconnect"/);
+    assert.ok(!s.connectArea.classList.contains('hidden'));
+    assert.equal(s.connectBtn.textContent, 'Reconnect Gmail');
+    assert.equal(s.dom.el('badge-gmail-status').textContent, 'Sign-in ended');
+    await s.clickBannerButton();
+    assert.equal(s.calls.authenticate, 1, 'Reconnect starts the Google sign-in');
+  });
+
+  test('the background status push switches offline and back without touching the list', async () => {
+    const s = screen({
+      profile: async () => ({ ok: true, profile: { email: 'teacher@example.edu' } }),
+      fetch: async () => ({ ok: true, data: [mail('aaa111')] }),
+    });
+    s.M.init(); await delay(10);
+    const el = s.row('aaa111');
+    const writes = el.writes;
+    s.pushStatus({ state: 'offline', message: OFFLINE.error, lastSync: Date.now() - 5 * 60e3 });
+    assert.match(s.banner.className, /\boffline\b/);
+    assert.match(s.banner.innerHTML, /Showing the list from/);
+    s.pushStatus({ state: 'expired', message: EXPIRED.error });
+    assert.match(s.banner.className, /\breconnect\b/);
+    s.pushStatus({ state: 'ok' });
+    assert.match(s.banner.className, /hidden/);
+    assert.ok(s.connectArea.classList.contains('hidden'));
+    assert.equal(s.row('aaa111'), el);
+    assert.equal(el.writes, writes, 'the row was not redrawn');
+  });
+
+  test('not connected: Connect, and no banner', async () => {
+    const s = screen({ profile: async () => ({ ok: false, code: 'NOT_CONNECTED', error: 'Gmail is not connected.' }) });
+    s.M.init(); await delay(10);
+    assert.ok(!s.connectArea.classList.contains('hidden'));
+    assert.match(s.banner.className, /hidden/);
+    assert.equal(s.dom.el('badge-gmail-status').textContent, 'Not connected');
   });
 });

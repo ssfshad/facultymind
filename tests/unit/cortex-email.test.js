@@ -149,9 +149,14 @@ describe('email monitor', () => {
     await new Promise(r => setTimeout(r, 600));       // long enough for EADDRINUSE to have surfaced
     assert.equal(retryError, null, `retry failed: ${retryError}`);
     assert.match(String(firstError), /restarted/, 'the abandoned sign-in is cancelled, not left dangling');
-    // clean up: hit the callback with an error so the live (second) server closes
-    await new Promise(r => require('http').get('http://localhost:3000/oauth2callback?error=test_cleanup', res => { res.resume(); res.on('end', r); }).on('error', r));
+    // clean up: hit the live (second) sign-in's callback with an error so its server closes.
+    // EMAIL-P2: the listener is on 127.0.0.1 at a free port and needs this sign-in's state.
+    const authUrl = new URL(h.openedExternal.at(-1));
+    const cb = new URL(authUrl.searchParams.get('redirect_uri'));
+    cb.searchParams.set('error', 'test_cleanup');
+    cb.searchParams.set('state', authUrl.searchParams.get('state'));
+    await new Promise(r => require('http').get(cb.href, res => { res.resume(); res.on('end', r); }).on('error', r));
     await retry; await first;
-    assert.match(String(retryError), /test_cleanup/, 'the retry owned port 3000');
+    assert.match(String(retryError), /test_cleanup/, 'the retry owned the live listener');
   });
 });
