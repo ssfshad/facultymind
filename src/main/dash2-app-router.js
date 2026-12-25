@@ -63,6 +63,28 @@ const PC_FOLDER = /\b(?:in|inside|into|from|on|to|under) (?:my |the )?(?:downloa
 // Strong FacultyMind words: the ask is FacultyMind's even when no rule matched it.
 const FM_TERM = /\b(clos?|plos?|course outcomes?|program outcomes?|co\s?\d|po\s?\d|bloom'?s?|blooms|baete|shad ?sync|obe|attainment|syllabus|question papers?|marks? sheets?|lesson plans?|lesson log|vault|reminders?|facultymind|faculty mind|teachers? portal|diu portal|blc)\b|\bmy (class|classes|lectures?|e-?mails?|inbox|marks|attendance|schedule|routine|timetable|students?|courses?|sections?)\b/;
 
+// ── SHELL-P6: a hero phrase typed into FacultyMind's own chat ──
+// The hero rules were made for a few spoken words. In the chat people write whole sentences ("write a
+// paragraph about the BAETE report for my dean", "my last paper on signal processing got accepted"), and those
+// must stay chat. Typed there, a hero phrase is taken only when the sentence is an order for that very thing:
+// it starts with a verb of that kind (after "please", "can you" and the like), is short, and does not ask for
+// writing about it. The bare name is an order too ("BAETE report for ICE301").
+const TYPED_LEAD = /^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:dash[,\s]+)?(?:please[,\s]+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|i\s+(?:want|need|would\s+like)\s+(?:you\s+)?to\s+|i'd\s+like\s+(?:you\s+)?to\s+)?/i;
+const TYPED_VERB = {
+  baete: /^(?:export|download|print|generate|create|make|produce|prepare|save|get|give\s+me|build)\b|^(?:(?:the|my)\s+)?baete\s+(?:report|pdf|export)\b/i,
+  lastPaper: /^(?:open|show(?:\s+me)?|bring\s+up|view|display|load|pull\s+up|go\s+to|see)\b/i,
+};
+const TYPED_WRITING = /\b(?:about|summary|summari[sz]e|paragraph|e-?mail|letter|essay|explain|describe|draft|write|compare)\b/i;
+const TYPED_NOT_A_PAPER = /\b(?:attainment|marks?|grades?|results?|shad ?sync|cgpa)\b/i;
+/** Is this typed sentence an order for the hero phrase `kind` ('baete' | 'lastPaper')? */
+function typedOrder(text, kind) {
+  const t = String(text || '').trim().replace(TYPED_LEAD, '');
+  if (!TYPED_VERB[kind] || !TYPED_VERB[kind].test(t)) return false;
+  if (t.split(/\s+/).length > 14 || TYPED_WRITING.test(t)) return false;
+  if (kind === 'lastPaper' && TYPED_NOT_A_PAPER.test(t)) return false;
+  return true;
+}
+
 // ── DASH2-5c: how offline speech-to-text writes FacultyMind's words (voice asks only) ──
 const DIGIT = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
 const DTOK = '(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\\d)';
@@ -265,23 +287,27 @@ function applyTurn(phase, p) {
     W.__fmVoiceTurns[p.id] = { th: cs.appendThinking(), busy: busy };
     return true;
   }
-  var turn = W.__fmVoiceTurns[p.id];
-  delete W.__fmVoiceTurns[p.id];
-  if (turn) cs.removeThinking(turn.th);
-  else { cs.appendUserMsg(p.user); hist.push({ role: 'user', content: p.user }); }   // the window reloaded mid-turn
   var r = p.result || {};
-  if (r.ok === false) {
-    for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].role === 'user' && hist[i].content === p.user) { hist.splice(i, 1); break; } }
-    cs.appendAiMsg('⚠️ ' + (r.error || 'DASH could not answer.'));
-  } else {
-    // PRIV-EMAIL-HISTORY: an email reply is flagged; main also recognises it without the flag
-    var entry = { role: 'assistant', content: r.text };
-    if (r.keepLocal) entry.keepLocal = r.keepLocal;
-    hist.push(entry);
-    if (DA && DA.showResult) DA.showResult(r); else cs.appendAiMsg(r.text, (r.data && r.data.buttons) || []);
+  // SHELL-P6: 'act' is a hero phrase typed into the chat itself. The chat has shown the words and shows the
+  // reply, so only the screen work below runs: neither may appear a second time.
+  if (phase !== 'act') {
+    var turn = W.__fmVoiceTurns[p.id];
+    delete W.__fmVoiceTurns[p.id];
+    if (turn) cs.removeThinking(turn.th);
+    else { cs.appendUserMsg(p.user); hist.push({ role: 'user', content: p.user }); }   // the window reloaded mid-turn
+    if (r.ok === false) {
+      for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].role === 'user' && hist[i].content === p.user) { hist.splice(i, 1); break; } }
+      cs.appendAiMsg('⚠️ ' + (r.error || 'DASH could not answer.'));
+    } else {
+      // PRIV-EMAIL-HISTORY: an email reply is flagged; main also recognises it without the flag
+      var entry = { role: 'assistant', content: r.text };
+      if (r.keepLocal) entry.keepLocal = r.keepLocal;
+      hist.push(entry);
+      if (DA && DA.showResult) DA.showResult(r); else cs.appendAiMsg(r.text, (r.data && r.data.buttons) || []);
+    }
+    while (hist.length > 30) hist.shift();
+    try { if (turn && turn.busy) turn.busy.done(r.branch); } catch (_) { /* the brain screen never breaks a turn */ }
   }
-  while (hist.length > 30) hist.shift();
-  try { if (turn && turn.busy) turn.busy.done(r.branch); } catch (_) { /* the brain screen never breaks a turn */ }
 
   var v = p.voice || {};
   var byId = function (id) { return document.getElementById(id); };
@@ -345,6 +371,7 @@ function rendererScript(phase, payload) {
  *   getWindow() -> BrowserWindow     FacultyMind's main window
  *   getDb() -> better-sqlite3 handle
  *   log(line)                        never given the person's words (they can hold student names)
+ *   actDelayMs                       heroTurn: how long the screen work waits for the reply to show (tests: 0)
  */
 function createAppRouter(deps = {}) {
   const handleAiSend = deps.handleAiSend;
@@ -353,6 +380,7 @@ function createAppRouter(deps = {}) {
   const getWindow = deps.getWindow || (() => null);
   const getDb = deps.getDb || (() => null);
   const log = deps.log || (() => {});
+  const actDelayMs = Number.isFinite(deps.actDelayMs) ? deps.actDelayMs : 250;
   const pending = new Set();
   let seq = 0;
 
@@ -477,10 +505,41 @@ function createAppRouter(deps = {}) {
     return true;
   }
 
+  /**
+   * SHELL-P6: a hero phrase typed into FacultyMind's own chat ("export the BAETE report for ICE301", "open my
+   * last question paper") does what it does when said to DASH. ai:send asks this first, with the words as typed.
+   * Returns the chat's reply, or null (not a hero phrase, locked, or anything failed): the chat then handles the
+   * message as before. Rules and a button press only: no model call. The chat shows the words and this reply;
+   * the screen work runs a moment later (phase 'act'), once the reply is on screen.
+   */
+  async function heroTurn(text) {
+    try {
+      if (typeof text !== 'string' || isLocked()) return null;
+      const d = decide(text, { db: getDb() });
+      if (!d.handled || (d.kind !== 'baete' && d.kind !== 'lastPaper')) return null;
+      if (!typedOrder(text, d.kind)) return null;   // a sentence that only mentions it stays chat
+      const out = await resultFor(d);
+      if (!out || !out.result) return null;
+      const voice = out.voice || {};
+      if (Object.keys(voice).length) {
+        const p = new Promise((res) => setTimeout(res, actDelayMs))
+          .then(() => inRenderer('act', { result: out.result, voice }))
+          .catch((e) => { log('[dash2-router] act: ' + e.message); return false; });
+        pending.add(p);
+        p.finally(() => pending.delete(p));
+      }
+      log(`[dash2-router] chat -> ${d.kind}: ${out.result.ok === false ? 'error' : 'ok'}`);
+      return out.result;
+    } catch (e) {
+      log('[dash2-router] hero: ' + e.message);
+      return null;
+    }
+  }
+
   /** Tests / live checks: wait for every turn in flight. */
   route.idle = () => Promise.all([...pending]);
   route.decide = (text) => decide(text, { db: getDb() });
-  return { route, decide: route.decide, runTurn, idle: route.idle };
+  return { route, decide: route.decide, runTurn, heroTurn, idle: route.idle };
 }
 
-module.exports = { createAppRouter, decide, vaultHas, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS };
+module.exports = { createAppRouter, decide, vaultHas, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS, typedOrder };

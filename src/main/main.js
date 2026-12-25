@@ -1359,9 +1359,14 @@ function setupIpcHandlers() {
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   }
   // CHAT-ROUTE: a typed PC ask (browser, URL, file on the PC) goes to DASH's Hands, not the chat's vault search.
-  ipcMain.handle('ai:send', (_, payload) => {
+  // SHELL-P6: before that, a hero phrase ("export the BAETE report for ICE301", "open my last question paper")
+  // does what it does when said to DASH: ShadSync exports / the CLO Mapper opens. Rules only, no model call.
+  let appRouter = null;
+  ipcMain.handle('ai:send', async (_, payload) => {
     try {
       if (!payload?.options?.imageBase64 && typeof payload?.message === 'string') {
+        const hero = appRouter ? await appRouter.heroTurn(payload.message) : null;
+        if (hero) return hero;
         const hit = require('../modules/ai/pc-ask').pcAsk(payload.message, { vaultHas: (x) => require('./dash2-app-router').vaultHas(dbHandle, x) });
         if (hit) {
           const ok = require('./dash2-host').handToDash(payload.message);
@@ -1376,12 +1381,13 @@ function setupIpcHandlers() {
   // schedule, reminders, email. Same handlers and replies as the chat; the turn lands in both chats.
   try {
     const host = require('./dash2-host');
-    host.setAppRouter(require('./dash2-app-router').createAppRouter({
+    appRouter = require('./dash2-app-router').createAppRouter({
       handleAiSend, isLocked, host,
       getWindow: () => mainWindow,
       getDb: () => dbHandle,
       log: appLog,
-    }).route);
+    });
+    host.setAppRouter(appRouter.route);
   } catch (e) { appLog(`[dash2] app router: ${e.message}`); }
 
   // DASH-UI2: which brain branch a message will use: rules only, instant, never calls a model.
@@ -1495,7 +1501,8 @@ function setupIpcHandlers() {
       const emailBackend = require('../modules/email/email-backend');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error("No keystore available.");
-      // EMAIL-P2: state + PKCE, 127.0.0.1 on a free port, scopes checked; { ok, canSend, warning }
+      // EMAIL-P2: state + PKCE, scopes checked; { ok, canSend, warning }. EMAIL-REDIRECT: Google returns to
+      // localhost:3000 (this PC only), or to 127.0.0.1 on a free port when 3000 is taken.
       const r = await emailBackend.authenticate(activeKeystore);
       _emailCache.clear();   // maybe another account: nothing opened under the previous sign-in is served
       // Activate background polling now without needing a restart

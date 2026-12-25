@@ -133,11 +133,14 @@ function rig({ locked = false, reply } = {}) {
     isLocked: () => locked,
     host: { say: (t) => said.push(t), speak: (t) => spoken.push(t) },
     getWindow: () => win, getDb: () => db,
+    actDelayMs: 0,
   });
   return { r, calls, scripts, said, spoken, sent, win, db };
 }
 // the payload JSON a renderer script carries
-const payloadOf = (s) => JSON.parse(s.slice(s.lastIndexOf(')(') + 2).replace(/^"(start|end)",/, '').replace(/\)$/, ''));
+const payloadOf = (s) => JSON.parse(s.slice(s.lastIndexOf(')(') + 2).replace(/^"(start|end|act)",/, '').replace(/\)$/, ''));
+// the phase a renderer script runs ('start' | 'end' | 'act')
+const phaseOf = (s) => (/\)\("(start|end|act)",\{[^]*$/.exec(s) || [])[1];
 
 describe('DASH2-5: route() runs the turn like the chat', () => {
   test('a DASH ask returns false and touches nothing', async () => {
@@ -245,6 +248,110 @@ describe('DASH2-5: route() runs the turn like the chat', () => {
   });
 });
 
+// SHELL-P6: the hero phrases typed into FacultyMind's own chat do what they do when said to DASH.
+describe('SHELL-P6: heroTurn — a hero phrase typed in the chat acts, with no model call', () => {
+  test('BAETE export: the BAETE_EXPORT reply, then exactly one script, phase "act" (never "start" or "end")', async () => {
+    const x = rig();
+    const r = await x.r.heroTurn('export the BAETE report for ICE301');
+    assert.equal(r.intent, 'BAETE_EXPORT');
+    assert.equal(r.ok, true);
+    assert.match(r.text, /Exporting the BAETE report for \*\*ICE301\*\*/);
+    assert.equal(x.scripts.length, 0, 'the reply is returned before the screen work runs');
+    await x.r.idle();
+    assert.equal(x.scripts.length, 1);
+    assert.equal(phaseOf(x.scripts[0]), 'act');
+    assert.deepEqual(payloadOf(x.scripts[0]).voice, { shadsync: true, course: 'ICE301', exportBaete: true });
+    assert.equal(x.calls.length, 0, 'no handleAiSend, so no classifier and no model');
+    assert.equal(x.said.length + x.spoken.length, 0, "DASH's overlay is not used: the chat shows the reply");
+  });
+
+  test('a course that is not in the database: the "couldn\'t find" reply and no script', async () => {
+    const x = rig();
+    const r = await x.r.heroTurn('export the BAETE report for CSE999');
+    assert.equal(r.intent, 'BAETE_EXPORT');
+    assert.match(r.text, /couldn't find \*\*CSE999\*\*/);
+    await x.r.idle();
+    assert.equal(x.scripts.length, 0);
+  });
+
+  test('the last question paper: the reply navigates itself; the "act" script opens the CLO Mapper', async () => {
+    const x = rig();
+    const r = await x.r.heroTurn('open my last question paper');
+    assert.equal(r.intent, 'BLOOM_LAST');
+    assert.deepEqual(r.data, { action: 'navigate', view: 'blooms' });
+    await x.r.idle();
+    assert.deepEqual(x.scripts.map(phaseOf), ['act']);
+    assert.equal(payloadOf(x.scripts[0]).voice.mode, 'btn-mode-clo');
+  });
+
+  test('not a hero phrase -> null and nothing runs: "what is BAETE?", "open the schedule"', async () => {
+    const x = rig();
+    assert.equal(await x.r.heroTurn('what is BAETE?'), null);
+    assert.equal(await x.r.heroTurn('open the schedule'), null);
+    assert.equal(await x.r.heroTurn('what are my reminders'), null, 'the other intents stay with the chat');
+    await x.r.idle();
+    assert.equal(x.scripts.length + x.calls.length, 0);
+  });
+
+  // In the chat people write whole sentences; the hero rules were made for a few spoken words.
+  test('a typed sentence that only mentions a hero phrase stays chat: null, nothing runs', async () => {
+    const x = rig();
+    for (const s of [
+      'write a paragraph about the BAETE report for my dean',
+      'make a summary of the OBE attainment report for the dean',
+      'my last paper on signal processing got accepted',
+      'show the latest analysis of CLO attainment for ICE301',
+      'the BAETE visit is next month and the report is not ready, should I print it at the office or outside',
+      'export the BAETE report and email it to the dean',
+    ]) {
+      assert.equal(R.decide(s).handled, true, 'the spoken rules would take it: ' + s);
+      assert.equal(await x.r.heroTurn(s), null, s);
+    }
+    await x.r.idle();
+    assert.equal(x.scripts.length + x.calls.length, 0);
+  });
+
+  test('a typed order is taken: polite forms, another verb, the bare name', async () => {
+    for (const s of ['Export the BAETE report for ICE301', 'please export the BAETE report', 'can you export the BAETE report for ICE301?',
+      'Dash, print the attainment report', 'BAETE report for ICE301', 'get me the BAETE report', 'export the BAETE report to my desktop']) {
+      assert.equal(R.typedOrder(s, 'baete'), true, s);
+    }
+    for (const s of ['open my last question paper', 'show me the last paper I analysed', 'could you open the latest question paper']) {
+      assert.equal(R.typedOrder(s, 'lastPaper'), true, s);
+    }
+    const x = rig();
+    const r = await x.r.heroTurn('can you export the BAETE report for ICE301?');
+    assert.equal(r && r.intent, 'BAETE_EXPORT');
+    const p = await x.r.heroTurn('could you open the latest question paper');
+    assert.equal(p && p.intent, 'BLOOM_LAST');
+    await x.r.idle();
+    assert.deepEqual(x.scripts.map(phaseOf), ['act', 'act']);
+  });
+
+  test('locked -> null, nothing runs', async () => {
+    const x = rig({ locked: true });
+    assert.equal(await x.r.heroTurn('export the BAETE report for ICE301'), null);
+    await x.r.idle();
+    assert.equal(x.scripts.length, 0);
+  });
+
+  test('resultFor throwing -> null (the chat then handles the message), never a throw', async () => {
+    const { db } = h.freshDb();
+    const scripts = [];
+    let n = 0;
+    const r = R.createAppRouter({
+      getDb: () => { if (++n > 1) throw new Error('database gone'); return db; },   // decide() reads it, resultFor() throws
+      getWindow: () => ({ isDestroyed: () => false, webContents: { executeJavaScript: async (s) => { scripts.push(s); return true; } } }),
+      actDelayMs: 0,
+    });
+    assert.equal(await r.heroTurn('export the BAETE report for ICE301'), null);
+    assert.equal(n, 2, 'it got as far as resultFor');
+    assert.equal(await r.heroTurn(null), null);
+    await r.idle();
+    assert.equal(scripts.length, 0);
+  });
+});
+
 // ── the renderer half, against a tiny fake page ─────────────────────────────
 describe('DASH2-5: the turn in FacultyMind window (both chats, shared history, showResult)', () => {
   function page() {
@@ -286,6 +393,39 @@ describe('DASH2-5: the turn in FacultyMind window (both chats, shared history, s
     const nasty = 'find "a"\'); alert(1); //</script>';
     vm.runInContext(R.rendererScript('end', { id: 'c', user: nasty, result: { ok: true, text: 'ok' }, voice: {} }), p.ctx);
     assert.equal(p.log[0][1], nasty);
+  });
+  test('SHELL-P6: "act" does only the screen work: no chat row, no history entry, no second navigation', () => {
+    const p = page();
+    const before = JSON.stringify(p.window.sharedHistory);
+    vm.runInContext(R.rendererScript('act', { result: { ok: true, text: 'Opening it.', data: { action: 'navigate', view: 'blooms' } }, voice: { view: 'blooms' } }), p.ctx);
+    assert.deepEqual(p.navClicks, [], 'the reply navigated already (showResult)');
+    vm.runInContext(R.rendererScript('act', { result: { ok: true, text: 'x', data: null }, voice: { view: 'vault' } }), p.ctx);
+    assert.deepEqual(p.navClicks, ['vault']);
+    assert.deepEqual(p.log, [], 'the chat shows the words and the reply itself');
+    assert.equal(JSON.stringify(p.window.sharedHistory), before);
+  });
+  test('SHELL-P6: "act" for the BAETE export opens ShadSync, chooses the course and presses the export button once', async () => {
+    const p = page();
+    const did = [];
+    const opts = [];
+    const option = (value) => ({ value, remove() { const i = opts.indexOf(this); if (i >= 0) opts.splice(i, 1); } });
+    opts.push(option('ICE301'), option('ICE401'));
+    const sel = { value: 'ICE301', options: opts, appendChild: (o) => opts.push(o), dispatchEvent: () => did.push('change:' + sel.value),
+      querySelector: (q) => opts.find((o) => q === 'option[value="' + o.value + '"]') || null };
+    const els = { 'shadsync-course-sel': sel, 'shadsync-loading': { classList: { contains: () => true } },
+      'btn-shadsync-report': { disabled: false, click: () => did.push('export') } };
+    p.ctx.document = {
+      getElementById: (id) => els[id] || null,
+      createElement: () => option(''),
+      // ShadSync's init (run by the nav click) rebuilds the course list: the marker option goes
+      querySelector: (q) => { const m = /data-view="([^"]+)"/.exec(q); return m ? { click: () => { did.push('nav:' + m[1]); for (const o of opts.filter((x) => x.value === '__fm_voice')) o.remove(); } } : null; },
+    };
+    p.ctx.setTimeout = (fn, ms) => { const t = setTimeout(fn, ms); if (ms > 1000) t.unref(); return t; };
+    vm.runInContext(R.rendererScript('act', { result: { ok: true, intent: 'BAETE_EXPORT', text: 'Exporting.', data: null },
+      voice: { shadsync: true, course: 'ICE401', exportBaete: true } }), p.ctx);
+    for (let i = 0; i < 40 && !did.includes('export'); i++) await new Promise((res) => setTimeout(res, 50));
+    assert.deepEqual(did, ['nav:shadsync', 'change:ICE401', 'export']);
+    assert.deepEqual(p.log, [], 'no chat row');
   });
 });
 
@@ -409,6 +549,66 @@ describe('DASH-FILES: a file or folder on the PC is DASH\'s, whatever else the a
     assert.equal(R.decide('what classes do I have today').handled, true);
     assert.equal(R.decide('add a reminder to mark the quiz papers tomorrow').handled, true);
     assert.equal(R.decide('what documents do I need for BAETE accreditation').handled, true, 'no folder is named');
+  });
+});
+
+// SHELL-P6, through the real ai:send handler: the hero phrases are taken before the chat's classifier and
+// before the PC-ask check that hands "... to my desktop" to DASH's Hands.
+describe('SHELL-P6: ai:send — typed hero phrases act like the spoken ones', () => {
+  async function withSpies(fn) {
+    await h.bootMain();
+    const ai = h.src('modules/ai/model-router');
+    const host = h.src('main/dash2-host');
+    const spy = { model: [], handed: [], scripts: [] };
+    const orig = { send: ai.send, classifyIntent: ai.classifyIntent, isOllamaAvailable: ai.isOllamaAvailable, handToDash: host.handToDash };
+    ai.send = async () => { spy.model.push('send'); return { text: 'A general answer.' }; };
+    ai.classifyIntent = async (m) => { spy.model.push('classify'); return { intent: 'GENERAL_CHAT', confidence: 1, entities: {}, raw_query: m }; };
+    ai.isOllamaAvailable = async () => false;
+    host.handToDash = (t) => { spy.handed.push(t); return true; };
+    const wins = require('electron').BrowserWindow.getAllWindows();
+    const before = wins.map((w) => w.webContents.executeJavaScript);
+    for (const w of wins) w.webContents.executeJavaScript = async (s) => { spy.scripts.push(s); return true; };
+    try { await fn(spy); } finally {
+      Object.assign(ai, { send: orig.send, classifyIntent: orig.classifyIntent, isOllamaAvailable: orig.isOllamaAvailable });
+      host.handToDash = orig.handToDash;
+      wins.forEach((w, i) => { w.webContents.executeJavaScript = before[i]; });
+    }
+  }
+  const settle = () => new Promise((res) => setTimeout(res, 600));   // the 'act' script runs 250 ms after the reply
+
+  test('"export the BAETE report for ICE301" and "... to my desktop": BAETE_EXPORT, no model call, not handed to DASH', async () => {
+    await withSpies(async (spy) => {
+      for (const message of ['export the BAETE report for ICE301', 'export the BAETE report to my desktop']) {
+        const r = await h.invoke('ai:send', { message, context: {}, options: { history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }] } });
+        assert.notEqual(r.locked, true, 'the test app is unlocked');
+        assert.equal(r.intent, 'BAETE_EXPORT', message + ' -> ' + JSON.stringify(r).slice(0, 200));
+        assert.equal(r.ok, true);
+      }
+      assert.deepEqual(spy.model, [], 'no model call');
+      assert.deepEqual(spy.handed, [], "not handed to DASH's Hands");
+      await settle();
+      assert.deepEqual(spy.scripts.map(phaseOf), ['act', 'act'], 'one screen-work script per ask, no chat rows');
+      assert.deepEqual(payloadOf(spy.scripts[0]).voice, { shadsync: true, course: 'ICE301', exportBaete: true });
+      assert.deepEqual(payloadOf(spy.scripts[1]).voice, { shadsync: true, course: null, exportBaete: true });
+    });
+  });
+
+  test('an ordinary question still reaches the classifier; a picture message is not looked at', async () => {
+    await withSpies(async (spy) => {
+      const r = await h.invoke('ai:send', { message: 'what is recursion', context: {}, options: {} });
+      assert.notEqual(r.locked, true);
+      assert.equal(r.intent, 'GENERAL_CHAT', JSON.stringify(r).slice(0, 200));
+      assert.ok(spy.model.includes('classify'), 'the chat classified it');
+      spy.model.length = 0;
+      const about = await h.invoke('ai:send', { message: 'write a paragraph about the BAETE report for my dean', context: {}, options: {} });
+      assert.notEqual(about.intent, 'BAETE_EXPORT', 'a sentence about the report is not an order to export it');
+      assert.ok(spy.model.length > 0, 'it went to the chat');
+      const pic = await h.invoke('ai:send', { message: 'export the BAETE report for ICE301', context: {}, options: { imageBase64: 'iVBORw0KGgoAAAANSUhEUg==' } });
+      assert.notEqual(pic.intent, 'BAETE_EXPORT', JSON.stringify(pic).slice(0, 200));
+      await settle();
+      assert.deepEqual(spy.scripts, [], 'no screen work');
+      assert.deepEqual(spy.handed, []);
+    });
   });
 });
 
