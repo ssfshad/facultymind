@@ -160,6 +160,18 @@ const ChatModule = (() => {
   function setupModelBadge() {
     if (!window.api) return;
     window.api.ai.getActiveModel().then(model => updateModelBadge(model));
+    // SWEEP-CHIP: the AI chip in DASH's top bar looks like a button (pointer, hover) but did nothing.
+    // It opens Settings at "AI & keys", where the AI is chosen.
+    const chip = document.getElementById('model-badge');
+    if (chip && !chip.dataset.wired) {
+      chip.dataset.wired = '1';
+      chip.setAttribute('role', 'button');
+      chip.title = 'Choose the AI in Settings';
+      chip.addEventListener('click', () => {
+        document.querySelector('.nav-item[data-view="settings"]')?.click();
+        setTimeout(() => document.querySelector('#settings-nav a[data-target="set-ai"]')?.click(), 300);
+      });
+    }
   }
 
   function updateModelBadge(model) {
