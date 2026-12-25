@@ -53,9 +53,10 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 | An uploaded question paper is read like a pasted one; printed levels and CLO tags are read; "Or" alternatives are one question; the CLO is suggested by topic first | done | hero-flow test |
 | The demo paper and marks sheet give the rehearsed result, pinned by a test (`tests/integration/hero-demo.test.js`) | done | compared with `v1.0.0-rc1` |
 | Syllabus Doctor checks every outcome against every week and says how sure it is ("no week covers this" only when nothing of the outcome is in the plan; otherwise "please check") | done | not seen live |
-| The screens and both exports show the new results: source of each level, "Please confirm" with a dropdown, "Not taught in any week" / "Please check", saved-to place | done | not seen live |
+| The screens and both exports show the new results: source of each level, "Please confirm" with a dropdown (low confidence or a disagreement only), "Not taught in any week" / "Please check", saved-to place | done | seen in the real app (screenshots) |
 | A teacher's correction is reused on the next similar question; the knowledge-base import reads a model's JSON tolerantly | done | not seen live |
-| Claude first for the questions the rules are unsure of, the local model as backup (AI-ROUTE) | doing | |
+| Claude first for the questions the rules are unsure of (one request, 12 s limit, through the privacy guard), the local model as backup; offline unchanged (AI-ROUTE) | done | hero flow by the screen: 3 questions checked, 2.6 s |
+| The whole hero flow by the screen (upload, result, marks import, join preview, attainment, explanation) with the demo files | done | script-driven in the real app: 9.9 s, no page errors |
 | A teacher-labelled Bloom's benchmark (BLOOM-P1). Without it nothing can be claimed about real papers | owner | |
 
 ### Email
@@ -71,7 +72,7 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 
 | What | State | Live |
 |---|---|---|
-| Every other menu and button (Schedule, Vault, both portals, ShadSync screens, Settings, chat, onboarding): crawled in the real app, 137 controls, 0 faults at the end (`tests/ui/crawl.js`) | done | crawl |
+| Every other menu and button (Schedule, Vault, both portals, ShadSync screens, Settings, chat, onboarding): crawled in the real app, 133 controls on the final build, 0 faults (`tests/ui/crawl.js`) | done | crawl |
 | Switching screens no longer depends on an animation ending (it stuck when the window was covered) | done | re-check with the benchmark |
 | Chat privacy: no email text as cloud history; student files stay local; a picture only after a yes; no grade statistics, email addresses, phone numbers or roll numbers in cloud prompts | done | not seen live |
 | Start-up and shutdown: a damaged database gets a recovery screen and backups; quitting is quick and makes no model call; a frozen window can be got out of; a crash log that holds no personal text | done | not seen live |
@@ -85,7 +86,7 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 | What | State |
 |---|---|
 | `npm run compare`: Claude and the local model on the same tasks; `docs/AI-COMPARISON.md` is the page for the supervisor. The Claude half is measured (151 calls, no failures). **The local half needs a PC with Ollama: `npm run compare -- --only local`** | done / owner |
-| `node bench/dash-live.js`: DASH in the real app through 22 asks, checked automatically; `docs/DASH-BENCH.md`. **A local-model run needs a PC with Ollama: `--source local`** | done / owner |
+| `node bench/dash-live.js`: DASH in the real app through 22 asks, checked automatically; `docs/DASH-BENCH.md`. With Claude: **22 of 22 right, median 2.9 s** (two runs, both 22 of 22). **A local-model run needs a PC with Ollama: `--source local`** | done / owner |
 | `npm run eval`: question extraction 126 of 126 on held-out papers; Bloom's level by rules 35 of 41 (85.4%, target 90%); Syllabus gaps 88.2% precision, 93.8% recall (target 90%) | measured, two targets not met |
 
 ### Look
@@ -93,7 +94,8 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 | What | State |
 |---|---|
 | A dark-first design layer (`src/renderer/styles/design.css`): tokens, the shell, ShadSync, Bloom's, Syllabus Doctor, Email, Vault, Schedule, onboarding, PIN, recovery; light theme kept correct; contrast checked | done |
-| Second pass: emoji and inline styles in text the code writes, Settings rows, both portals, the chat screens | doing |
+| Second pass: line icons or words instead of emoji in most text the code writes, Settings rows, recovery, both portals, the chat screens, the Bloom's result table | done |
+| Left over: about 60 emoji lines in the Knowledge Base and Syllabus buttons and 26 in chat action text; the floating DASH panel has not been looked at | next |
 
 ## Decisions taken by default
 

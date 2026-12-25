@@ -1402,6 +1402,9 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
 #recovery-card .key-field { display: flex; flex-direction: column; gap: 8px; margin: 0 !important; }
 #recovery-card .key-field.hidden, #recovery-card .hidden { display: none !important; }
 
+/* DASH chat screen: the sub-tab bar floats over the top left (dash-tabs.css), and the intro began under it:
+   "Meet DASH" was hidden behind the bar and the heading touched it. The intro starts below the bar. */
+#view-chat .db-intro { padding-top: 60px !important; }
 /* DASH chat screen: the intro in the app's type, sentence case, quiet suggestion chips */
 #view-chat .db-kicker { color: var(--ui-accent) !important; font-size: var(--ui-fs-sm) !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important; }
 #view-chat .db-intro h1 { font-family: var(--ui-font) !important; font-size: var(--ui-fs-3xl) !important; font-weight: 600 !important; letter-spacing: -0.02em; color: var(--ui-text) !important; }

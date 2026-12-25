@@ -52,3 +52,14 @@ test('ShadSync shows a plain next step, not a raw error, when attainment fails',
   assert.doesNotMatch(SS, /Error: \$\{res\.error\}/);
   assert.match(SS, /could not be worked out\. Check that the course has students and marks \(Manage Data\), then press Refresh Data\./);
 });
+
+// PORTAL-EMPTY (2026-12-25): the DIU Teachers Portal dashboard on a fresh profile read "Passing 0, At Risk 35,
+// Class Avg 0" because nobody has entered marks in the portal's own sheet yet. Seen in the real app.
+test('PORTAL-EMPTY: with no marks entered the portal dashboard says so, and raises no alarm', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'js', 'diu-portal.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /const hasMarks = totals\.some\(t => Number\(t\) > 0\);/);
+  assert.match(src, /noneSub = 'No marks entered yet'/);
+  for (const v of ['passing', 'at_risk', 'avg']) assert.ok(src.includes('${hasMarks ? ' + v + ' : none}'), v + ' is shown as a number even when there are no marks');
+});

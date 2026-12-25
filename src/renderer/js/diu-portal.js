@@ -108,6 +108,11 @@ async function renderDiuDashboard() {
   });
 
   const avg = totals.length ? Math.round(totals.reduce((a,b)=>a+b,0)/totals.length * 10)/10 : 0;
+  // PORTAL-EMPTY (2026-12-25): with no marks entered in the portal's own sheet every total is 0, and the tiles read
+  // "Passing 0, At Risk 35, Class Avg 0": an alarm about nothing (seen on a fresh demo profile). No marks yet is
+  // said as that.
+  const hasMarks = totals.some(t => Number(t) > 0);
+  const none = '—', noneSub = 'No marks entered yet';
   const passing = totals.filter(t => t >= 40).length;
   const at_risk = totals.filter(t => t < 40).length;
   const avgAtt  = attData.students.length
@@ -125,18 +130,18 @@ async function renderDiuDashboard() {
       </div>
       <div class="diu-stat-card green">
         <div class="stat-label">Passing</div>
-        <div class="stat-value">${passing}</div>
-        <div class="stat-sub">Grand Total ≥ 40</div>
+        <div class="stat-value">${hasMarks ? passing : none}</div>
+        <div class="stat-sub">${hasMarks ? 'Grand Total ≥ 40' : noneSub}</div>
       </div>
       <div class="diu-stat-card red">
         <div class="stat-label">At Risk</div>
-        <div class="stat-value">${at_risk}</div>
-        <div class="stat-sub">Grand Total &lt; 40</div>
+        <div class="stat-value">${hasMarks ? at_risk : none}</div>
+        <div class="stat-sub">${hasMarks ? 'Grand Total &lt; 40' : noneSub}</div>
       </div>
       <div class="diu-stat-card orange">
         <div class="stat-label">Class Avg</div>
-        <div class="stat-value">${avg}</div>
-        <div class="stat-sub">Out of 100</div>
+        <div class="stat-value">${hasMarks ? avg : none}</div>
+        <div class="stat-sub">${hasMarks ? 'Out of 100' : noneSub}</div>
       </div>
       <div class="diu-stat-card">
         <div class="stat-label">Avg Attendance</div>
