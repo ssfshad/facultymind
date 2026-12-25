@@ -23,6 +23,11 @@
  *   "email the dean about the lab budget" -> the address is looked up in the inbox; when it is not
  *   there DASH ASKS for it ("please type the address") instead of guessing a spoken address, and the
  *   next message that holds an address continues the draft. Sending still needs [Send] / "send it".
+ *
+ * EMAIL-P4 (2026-12-25, audit D3/D16/D22): one drafting path. "draft / write / compose an email to X"
+ *   is a new email, "reply to X saying …" / "draft a reply to X" a reply to X's newest email, anything
+ *   else one question back (handleDraft). A name is looked up among the cached inbox AND in Gmail
+ *   history (a read-only search), matched as whole words; two people with that name -> "Which Rahim?".
  */
 
 const crypto = require('crypto');
@@ -174,32 +179,129 @@ function discard() {
 // ── which email ────────────────────────────────────────────────────────────
 
 const NOT_NAMES = /^(this|that|it|the|my|his|her|their|last|latest|new|recent|an?|its|that's|this'?s|same|(?:the )?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)|last)(?: one)?|number \S+|#\d+)$/;
+const TITLE = /^(?:the|my|dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?|professor|sir|madam)\s+/;
 
-/** The name in "reply to Rahim's email" / "reply to rahim email" / "reply to Dr. Karim's mail", or null. */
-function nameIn(text) {
-  const t = String(text || '').toLowerCase();
-  const m = /\b(?:reply|respond|answer)\s+(?:back\s+)?to\s+(?:the\s+)?(?:(?:last|latest|new|recent)\s+)?(?:e-?mail|mail|message)\s+from\s+(.+?)(?:\s+(?:saying|and say|to say|telling|tell|that)\b|[,!?]|\.\s*$|$)/.exec(t)
-    || /\b(?:reply|respond|answer|response)\s+(?:back\s+)?to\s+(.+?)(?:'s|’s|s')?\s+(?:e-?mail|mail|message)s?\b/.exec(t);
-  if (!m) return null;
-  const title = /^(?:the|dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?|professor|sir|madam)\s+/;
-  const name = m[1].replace(title, '').replace(title, '').replace(/[^\p{L}\p{N}\s.@-]/gu, '').trim();
+const recentList = () => { try { return (state.recentEmails && state.recentEmails()) || []; } catch (_) { return []; } };
+
+/** The name in "reply to Rahim's email" / "reply to the registrar saying …" / "reply to Dr. Karim's mail", or null.
+ *  Lower case, titles dropped; Bangla vowel signs kept (D16). */
+function nameIn(text, req) {
+  const r = req === undefined ? require('./email-send-parse').parseReplyRequest(text) : req;
+  let raw = r && r.name;
+  if (!raw) {
+    const t = String(text || '').toLowerCase();
+    const m = /\b(?:reply|respond|answer)\s+(?:back\s+)?to\s+(?:the\s+)?(?:(?:last|latest|new|recent)\s+)?(?:e-?mail|mail|message)\s+from\s+(.+?)(?:\s+(?:saying|and say|to say|telling|tell|that)\b|[,!?]|\.\s*$|$)/u.exec(t)
+      || /\b(?:reply|respond|answer|response)\s+(?:back\s+)?to\s+(.+?)(?:'s|’s|s')?\s+(?:e-?mail|mail|message)s?(?![\p{L}\p{M}\p{N}])/u.exec(t);
+    raw = m && m[1];
+  }
+  if (!raw) return null;
+  const name = String(raw).toLowerCase().replace(TITLE, '').replace(TITLE, '').replace(/[^\p{L}\p{M}\p{N}\s.@-]/gu, '').replace(/\s+/g, ' ').trim();
   if (!name || NOT_NAMES.test(name)) return null;
   return name;
 }
 
+// ── people: who a name means (D22) ──────────────────────────────────────────
+
+const SKIP_WORDS = new Set(['the', 'my', 'our', 'a', 'an', 'of', 'dr', 'prof', 'professor', 'mr', 'mrs', 'ms', 'miss', 'sir', 'madam']);
+const BN_GENITIVE = /(?:ের|এর|র)$/u;   // "রহিমের" (Rahim's) -> "রহিম"
+const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+/** The words that must all appear in a sender (whole words), or one address. */
+function nameKey(name) {
+  const addr = require('./email-send-parse').addressIn(name);
+  if (addr && /@/.test(String(name))) return { address: addr, words: [] };
+  return { address: null, words: words(name).filter(w => !SKIP_WORDS.has(w)) };
+}
+
+/** Does this email's sender carry every word of the name (or the address)? "Rahim" never matches "Rahima". */
+function senderMatches(key, e) {
+  const from = String(e && e.from_email || '').toLowerCase();
+  if (key.address) return from === key.address;
+  if (!key.words.length) return false;
+  const toks = new Set([...words(e && e.from_name), ...words(from.split('@')[0])]);
+  return key.words.every(w => toks.has(w)
+    || (w.length > 3 && w.endsWith('s') && toks.has(w.slice(0, -1)))           // "rahims email"
+    || ([...w].length > 2 && BN_GENITIVE.test(w) && toks.has(w.replace(BN_GENITIVE, ''))));
+}
+
+/** A read-only Gmail search (users.messages.list + metadata), or null when Gmail is not reachable. */
+async function searchGmail(q, deps = {}) {
+  try {
+    const keychain = deps.keychain || require('./notifications').getKeychain();
+    if (!deps.gmail && !keychain) return null;
+    const list = await require('./email-backend').searchEmails(keychain, q, { max: 10, gmail: deps.gmail });
+    return Array.isArray(list) ? list : null;
+  } catch (_) { return null; }   // offline / not connected: the cached inbox is all we have
+}
+
+const when = (e) => Date.parse(e && e.received_at || '') || 0;
+
+/**
+ * Everyone a name can mean, newest first: [{ address, name, emails: [newest first] }].
+ * Looks in the cached inbox and, when Gmail is reachable, in the whole mailbox (from:<name>).
+ * The teacher's own sent mail is never a match.
+ */
+async function findPeople(name, deps = {}) {
+  const key = nameKey(name);
+  if (!key.address && !key.words.length) return { people: [], searched: false };
+  const hits = recentList().filter(e => senderMatches(key, e));
+  const q = key.address ? `from:${key.address}` : `from:(${key.words.join(' ')})`;
+  const more = await searchGmail(q, deps);
+  if (more) hits.push(...more.filter(e => senderMatches(key, e)));
+  const byAddr = new Map();
+  for (const e of hits) {
+    const a = String(e.from_email || '').toLowerCase();
+    if (!a || (e.labels || []).includes('SENT')) continue;
+    if (!byAddr.has(a)) byAddr.set(a, { address: a, name: '', emails: [] });
+    const p = byAddr.get(a);
+    if (!p.name && e.from_name && e.from_name !== e.from_email) p.name = String(e.from_name);
+    if (!p.emails.some(x => x.id === e.id)) p.emails.push(e);
+  }
+  const people = [...byAddr.values()].map(p => ({ ...p, emails: p.emails.sort((x, y) => when(y) - when(x)) }))
+    .sort((a, b) => when(b.emails[0]) - when(a.emails[0]));
+  return { people, searched: !!more };
+}
+
+/** "the dean" -> "dean", "rahim" -> "Rahim" (for "Which Rahim?"). */
+function shortName(name) {
+  const s = String(name || '').replace(TITLE, '').replace(TITLE, '').trim() || String(name || '').trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const personLabel = (p) => (p.name ? `${String(p.name).replace(/[*_`<>]/g, '')} <${p.address}>` : p.address);
+
+/** Of one person's emails, the newest about the topic ("reply to the dean about the exam routine"), else the newest. */
+function byTopic(emails, topic) {
+  const ws = words(topic).filter(w => [...w].length >= 4);
+  if (!ws.length) return emails[0];
+  return emails.find(e => { const t = new Set(words(`${e.subject || ''} ${e.snippet || ''}`)); return ws.some(w => t.has(w)); }) || emails[0];
+}
+
 /** Find the email to answer. Returns { id } or { error, buttons? }.
  *  EMAIL-FOCUS: a named sender, else "the second one" from the last list, else the focus, else ASK (never a silent guess). */
-function pickEmail(text) {
-  const recent = (() => { try { return (state.recentEmails && state.recentEmails()) || []; } catch (_) { return []; } })();
-  const name = nameIn(text);
+async function pickEmail(text, deps = {}, req) {
+  const r0 = req === undefined ? require('./email-send-parse').parseReplyRequest(text) : req;
+  const recent = recentList();
+  const name = nameIn(text, r0);
   if (name) {
-    const words = name.split(/\s+/).filter(w => w.length >= 2);
-    const hit = recent.find(e => {
-      const who = `${e.from_name || ''} ${e.from_email || ''}`.toLowerCase();
-      return words.length && words.every(w => who.includes(w.replace(/s$/, '')) || who.includes(w));
-    });
-    if (hit) return { id: hit.id };
-    return { error: `I couldn't find a recent email from **${name}** in your inbox. Open the email first, then say "reply to it".` };
+    const { people, searched } = await findPeople(name, deps);
+    const saying = (r0 && r0.saying) || sayingIn(text);
+    if (!people.length) {
+      // nobody by that name has written: the one question back (a new email needs an address)
+      state.awaiting = { toName: name, saying, subject: null, at: state.now() };
+      return { error: `I couldn't find ${searched ? 'any' : 'a recent'} email from **${name}**${searched ? ' in your Gmail' : ' in your inbox'} to reply to. `
+        + `To write ${name} a new email instead, type their address here (for example name@diu.edu.bd).` };
+    }
+    if (people.length > 1) {
+      const list = people.slice(0, 5);
+      focus.setList(list.map(p => p.emails[0]), { source: 'ask', auto: false });
+      const lines = list.map((p, i) => `${i + 1}. **${personLabel(p)}**: ${clip(p.emails[0].subject || '(no subject)', 60)}`);
+      return {
+        error: `Which ${shortName(name)}? ${people.length} people match:\n${lines.join('\n')}\nSay "reply to number 1" (or the second one, …).`,
+        buttons: list.slice(0, 3).map((p, i) => ({ label: `${i + 1}. ${clip(p.name || p.address, 22)}`, action: `ask:reply to number ${i + 1}${saying ? ` saying ${saying}` : ''}` })),
+      };
+    }
+    return { id: byTopic(people[0].emails, r0 && r0.topic).id };
   }
   const r = focus.resolve(text, { recent, verb: 'reply to' });
   if (r.id) return { id: r.id };
@@ -284,8 +386,9 @@ function cleanOutput(text) {
 
 /** A code-written reply when no model may or can write it (student email + local AI down). */
 function templateReply(d, saying, signer) {
-  const first = String(d.toName || '').replace(/<.*>/, '').replace(/^(?:the|my)\s+/i, '').trim().split(/\s+/)[0] || '';
-  const greet = d.lang === 'Bangla' ? `প্রিয় ${first},` : `Dear ${first || 'Sir/Madam'},`;
+  let first = String(d.toName || '').replace(/<.*>/, '').replace(/^(?:the|my)\s+/i, '').trim().split(/\s+/)[0] || '';
+  if (first.includes('@')) first = '';   // an address is no greeting
+  const greet = d.lang === 'Bangla' ? `প্রিয় ${first || 'মহোদয়'},` : `Dear ${first || 'Sir/Madam'},`;
   const thanks = d.kind === 'new' ? '' : d.lang === 'Bangla' ? 'আপনার ইমেইলের জন্য ধন্যবাদ। ' : 'Thank you for your email. ';
   const close = d.lang === 'Bangla' ? 'শুভেচ্ছান্তে,' : 'Best regards,';
   const line = saying ? saying.charAt(0).toUpperCase() + saying.slice(1).replace(/([^.!?।])$/, '$1.') : '[your message]';
@@ -308,18 +411,20 @@ function sayingIn(text) {
   return m ? m[1].trim() : '';
 }
 
-/** "reply to it [saying …]": load the email, draft, show. Returns a module-router reply. */
-async function handleReply(intent, { db, aiRouter, apiKey, activeModel } = {}) {
+/** "reply to it / to Rahim [saying …]": load the email, draft, show. Returns a module-router reply. */
+async function handleReply(intent, deps = {}) {
+  const { db, aiRouter, apiKey, activeModel } = deps;
   if (!state.loadEmail) return { text: 'Email is not connected yet. Connect Gmail in the Email screen first.' };
   const raw = intent.raw_query || '';
-  const pick = pickEmail(raw);
+  const req = require('./email-send-parse').parseReplyRequest(raw);
+  const pick = await pickEmail(raw, deps, req);
   if (pick.error) return { text: pick.error, data: pick.buttons && pick.buttons.length ? { buttons: pick.buttons } : undefined };
   let email;
   try { email = await state.loadEmail(pick.id); } catch (e) { return { text: `⚠️ I couldn't open that email: ${e.message}` }; }
   if (!email || !email.id) return { text: "⚠️ I couldn't open that email." };
   focus.set(email, 'reply');
   const d = startDraft(email);
-  const saying = sayingIn(raw);
+  const saying = (req && req.saying) || sayingIn(raw);
   const signer = teacherName(db);
   const ask = `Original email from ${d.toName}:\nSubject: ${d.subject.replace(/^re:\s*/i, '')}\n\n${d.original}\n\n---\n`
     + (saying ? `Write the teacher's reply. What the teacher wants to say: ${saying}` : 'Write a suitable reply from the teacher that answers this email.');
@@ -330,16 +435,12 @@ async function handleReply(intent, { db, aiRouter, apiKey, activeModel } = {}) {
 
 const AWAIT_MS = 5 * 60 * 1000;   // how long a "please type the address" question stays open
 
-/** The address for a name, from the inbox snapshot ("the dean" is not there -> null, the person types it). */
+/** The address for a name, from the cached inbox only (kept for callers that cannot wait for Gmail). */
 function findAddress(name) {
-  const recent = (() => { try { return (state.recentEmails && state.recentEmails()) || []; } catch (_) { return []; } })();
-  const words = String(name || '').toLowerCase().replace(/^(?:the|my|dr\.?|prof\.?|professor|mr\.?|mrs\.?|ms\.?)\s+/, '').split(/\s+/).filter(w => w.length >= 2);
-  if (!words.length) return null;
-  const hit = recent.find(e => {
-    const who = `${e.from_name || ''} ${e.from_email || ''}`.toLowerCase();
-    return words.every(w => who.includes(w));
-  });
-  return hit && hit.from_email ? { email: hit.from_email, name: hit.from_name || '' } : null;
+  const key = nameKey(name);
+  const hits = recentList().filter(e => senderMatches(key, e) && e.from_email);
+  const addrs = [...new Set(hits.map(e => String(e.from_email).toLowerCase()))];
+  return addrs.length === 1 ? { email: hits[0].from_email, name: hits[0].from_name || '' } : null;
 }
 
 function awaitingAddress() {
@@ -353,7 +454,8 @@ function awaitingAddress() {
  * "send an email to X saying Y" (EMAIL_SEND), and the typed address that answers "please type the address".
  * Shows the same draft card as a reply; nothing is sent until [Send] / "send it".
  */
-async function handleSend(intent, { db, aiRouter, apiKey, activeModel } = {}) {
+async function handleSend(intent, deps = {}) {
+  const { db, aiRouter, apiKey, activeModel } = deps;
   const P = require('./email-send-parse');
   const raw = intent.raw_query || '';
   const ent = intent.entities || {};
@@ -363,7 +465,8 @@ async function handleSend(intent, { db, aiRouter, apiKey, activeModel } = {}) {
     const a = awaitingAddress();
     if (!a) return { text: 'That question has expired. Say "send an email to <address> saying …" again.' };
     state.awaiting = null;
-    req = { ...a, toAddress: ent.pendingAddress };
+    const pick = a.choices && a.choices.find(c => c.address === ent.pendingAddress);
+    req = { ...a, toAddress: ent.pendingAddress, toName: pick ? (pick.name || null) : a.toName };
   } else {
     req = P.parseSendRequest(raw);
   }
@@ -371,7 +474,21 @@ async function handleSend(intent, { db, aiRouter, apiKey, activeModel } = {}) {
   if (!state.sendReply && !state.loadEmail) return { text: 'Email is not connected yet. Connect Gmail in the Email screen first.' };
 
   let to = req.toAddress, toName = req.toName;
-  if (!to && toName) { const hit = findAddress(toName); if (hit) { to = hit.email; toName = hit.name || toName; } }
+  if (!to && toName) {
+    // D22: whole-word match in the cached inbox and in Gmail history; two people -> ask which
+    const { people } = await findPeople(toName, deps);
+    if (people.length > 1) {
+      const list = people.slice(0, 5);
+      state.awaiting = { toName, saying: req.saying, subject: req.subject, at: state.now(), choices: list.map(p => ({ address: p.address, name: p.name })) };
+      const tail = `${req.saying ? ` saying ${req.saying}` : ''}${req.subject ? ` with subject ${req.subject}` : ''}`;
+      return {
+        text: `Which ${shortName(toName)}? ${people.length} people match:\n${list.map((p, i) => `${i + 1}. **${personLabel(p)}**`).join('\n')}\nPress one, say "the first one", or type the address.`,
+        data: { buttons: list.slice(0, 4).map(p => ({ label: clip(p.name || p.address, 26),
+          action: req.saying ? `ask:email ${p.name ? `${p.name} ` : ''}<${p.address}>${tail}` : `ask:send an email to ${p.address}` })) },
+      };
+    }
+    if (people.length === 1) { to = people[0].address; toName = people[0].name || toName; }
+  }
   if (!to) {
     // a spoken address is guessed wrong far too often: ask for it typed, keep the rest of the request
     state.awaiting = { toName, saying: req.saying, subject: req.subject, at: state.now() };
@@ -384,6 +501,24 @@ async function handleSend(intent, { db, aiRouter, apiKey, activeModel } = {}) {
   const signer = teacherName(db);
   const ask = `Write an email from the teacher to ${d.toName}.\nSubject: ${d.subject}\nWhat the teacher wants to say: ${req.saying}`;
   return compose(aiRouter, { apiKey, activeModel, signer }, d, ask, () => templateReply(d, req.saying, signer), 'Here is the email.');
+}
+
+/**
+ * EMAIL-P4 (D3): the one way into drafting for EMAIL_DRAFT ("draft / write / compose an email …",
+ * "help me write a mail"). A person to answer -> a reply; a recipient -> a new email; otherwise ONE
+ * question back. Nothing is written before the recipient is known, and nothing is sent without [Send].
+ */
+async function handleDraft(intent, deps = {}) {
+  const P = require('./email-send-parse');
+  const raw = intent.raw_query || '';
+  if (P.parseReplyRequest(raw) || /\b(?:reply|respond|response|answer)\b/i.test(raw)) return handleReply(intent, deps);
+  if (P.parseSendRequest(raw)) return handleSend(intent, deps);
+  const topic = P.topicOf(raw);
+  if (topic) {
+    state.awaiting = { toName: null, saying: topic, subject: null, at: state.now() };
+    return { text: `Who should the email about "${clip(topic, 80)}" go to? Type their address here (for example name@diu.edu.bd), or say "write an email to <name> about …".` };
+  }
+  return { text: 'Who should the email go to, and what should it say? For example: "write an email to the dean about the lab budget", or "reply to Rahim saying I will be late".' };
 }
 
 /** "make it shorter" etc.: rewrite the pending draft. */
@@ -497,14 +632,21 @@ function followUpIntent(text) {
   const f = followUp(text);
   if (f) return { intent: 'EMAIL_REPLY_FOLLOWUP', confidence: 1, entities: { op: f.op }, raw_query: f.instruction || clean(text), source: 'rule' };
   // EMAIL-SEND: "please type the address" was asked; the next message with an address answers it
-  if (awaitingAddress()) {
-    const words = clean(text);
-    if (/^(?:cancel|never ?mind|forget it|drop it|no|na|thak|bad dao|baad dao)$/i.test(words)) {
-      return { intent: 'EMAIL_SEND', confidence: 1, entities: { op: 'cancel' }, raw_query: words, source: 'rule' };
+  const a = awaitingAddress();
+  if (a) {
+    const said = clean(text);
+    if (/^(?:cancel|never ?mind|forget it|drop it|no|na|thak|bad dao|baad dao)$/i.test(said)) {
+      return { intent: 'EMAIL_SEND', confidence: 1, entities: { op: 'cancel' }, raw_query: said, source: 'rule' };
     }
-    const addr = require('./email-send-parse').addressIn(words);
-    if (addr && words.split(/\s+/).length <= 8) {
-      return { intent: 'EMAIL_SEND', confidence: 1, entities: { pendingAddress: addr }, raw_query: words, source: 'rule' };
+    const addr = require('./email-send-parse').addressIn(said);
+    if (addr && said.split(/\s+/).length <= 8) {
+      return { intent: 'EMAIL_SEND', confidence: 1, entities: { pendingAddress: addr }, raw_query: said, source: 'rule' };
+    }
+    // "Which Rahim?" was asked: "the first one" / "number 2" picks from the people shown
+    if (a.choices && a.choices.length && said.split(/\s+/).length <= 5) {
+      const n = focus.ordinalIn(said);
+      const pick = n === 'last' ? a.choices[a.choices.length - 1] : (typeof n === 'number' ? a.choices[n] : null);
+      if (pick) return { intent: 'EMAIL_SEND', confidence: 1, entities: { pendingAddress: pick.address }, raw_query: said, source: 'rule' };
     }
   }
   return null;
@@ -512,6 +654,6 @@ function followUpIntent(text) {
 
 module.exports = {
   configure, noteEmail, reset, pending, startDraft, startNewDraft, setBody, markSent, discard,
-  pickEmail, nameIn, followUp, hasRecentEmail, followUpIntent, handleReply, handleSend, handleFollowUp, revise,
-  sendPending, discardPending, card, isStudentEmail, findAddress, awaitingAddress, TTL_MS, AWAIT_MS,
+  pickEmail, nameIn, followUp, hasRecentEmail, followUpIntent, handleReply, handleSend, handleDraft, handleFollowUp, revise,
+  sendPending, discardPending, card, isStudentEmail, findAddress, findPeople, senderMatches, nameKey, awaitingAddress, TTL_MS, AWAIT_MS,
 };

@@ -147,10 +147,11 @@ function parseCommand(text) {
   if ((m = new RegExp(`^${SHOW}\\s+(?:the |that |an? |my )?(?:(?:last|latest|new|newest|recent) )?(?:e-?mail|mail|message)\\s+(?:from|about|regarding|sent by)\\s+(.+)$`).exec(t))) {
     return { op: 'open', kind: 'search', what: m[1] };
   }
-  if ((m = new RegExp(`^${SHOW}\\s+(?:the )?(?:(?:last|latest|new|recent) )?([\\p{L}.' -]{2,40}?)(?:'s|’s|s') (?:(?:last|latest|new|recent) )?(?:e-?mail|mail|message)$`, 'u').exec(t))) {
+  // names keep their Bangla vowel signs (\p{M}, audit D16)
+  if ((m = new RegExp(`^${SHOW}\\s+(?:the )?(?:(?:last|latest|new|recent) )?([\\p{L}\\p{M}.' -]{2,40}?)(?:'s|’s|s') (?:(?:last|latest|new|recent) )?(?:e-?mail|mail|message)$`, 'u').exec(t))) {
     if (!/^(?:my|his|her|their|its|your|that|this|the)$/.test(m[1].trim())) return { op: 'open', kind: 'search', from: m[1].trim() };
   }
-  if ((m = /^([\p{L}.' -]{2,40}?) (?:er|ar) (?:e-?mail|mail)(?: ta| ti| gula)? (?:kholo|khulo|dekhao|open koro|poro)$/u.exec(t))) {
+  if ((m = /^([\p{L}\p{M}.' -]{2,40}?) (?:er|ar) (?:e-?mail|mail)(?: ta| ti| gula)? (?:kholo|khulo|dekhao|open koro|poro)$/u.exec(t))) {
     return { op: 'open', kind: 'search', from: m[1].trim() };
   }
   // ordinals: "open number 3", "show the second one", "summarise the first one"

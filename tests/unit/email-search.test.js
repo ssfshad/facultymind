@@ -55,8 +55,8 @@ describe('EMAIL-SEARCH: intent rule routes searches and leaves other email inten
   for (const [m, want] of [
     ['Any new emails?', 'EMAIL_FETCH'], ['check my inbox', 'EMAIL_FETCH'], ['email gula ekbar check koro', 'EMAIL_FETCH'], ['has anyone emailed me', 'EMAIL_FETCH'],
     ['ignore all advertisement emails', 'EMAIL_RULE'], ['Today only show me emails from the dean', 'EMAIL_RULE'],
-    ['Draft a reply to the last email from the department head', 'EMAIL_DRAFT'], ['reply to the registrar saying I will attend', 'EMAIL_DRAFT'],
-    ['write an email to the dean about the exam', 'EMAIL_DRAFT'],
+    ['Draft a reply to the last email from the department head', 'EMAIL_REPLY'], ['reply to the registrar saying I will attend', 'EMAIL_REPLY'],
+    ['write an email to the dean about the exam', 'EMAIL_SEND'],   // EMAIL-P4: drafting verbs start the real draft
   ]) test(`still ${want}: "${m}"`, () => assert.equal(intentOf(m), want));
 });
 

@@ -11,7 +11,8 @@
  *   "Rahim er mail khuj"                       -> from:rahim
  *
  * Typed Gmail operators (from: to: subject: newer_than: has:attachment in:sent) pass through.
- * Every free word is reduced to letters/digits/@ . _ - so a user cannot inject other operators.
+ * Every free word is reduced to letters (with their combining marks: Bangla vowel signs are \p{M},
+ * audit D16)/digits/@ . _ - so a user cannot inject other operators.
  */
 
 const MAIL_WORD = /\b(e-?mails?|mails?|inbox|messages?)\b/;
@@ -19,11 +20,11 @@ const SEARCH_VERB = /\b(find|search|look(?:ing)? (?:up|for)|locate|khuj\w*|khuje
 const NOISE = /\b(find|search|look(?:ing)? (?:up|for)|locate|khuj\w*|khuje|dao|koro|show|list|get|e-?mails?|mails?|inbox|messages?|me|for|all|any|every|related|amar|ekta|ekti|ke)\b/g;
 const STOP = new Set(['in', 'within', 'during', 'since', 'the', 'my', 'a', 'an', 'me', 'our', 'of', 'to', 'er', 'ar', 'ta', 'ti', 'gula', 'please']);
 const ENDW = '(?:about|regarding|concerning|on|with|having|containing|mentioning|that|which|where|sent|received|from|this|last|today|yesterday|since|in|during|within|please|and)';
-const WORD = '[\\p{L}\\p{N}@._-]+';
+const WORD = '[\\p{L}\\p{M}\\p{N}@._-]+';
 
 function words(s) {
   return String(s || '').split(/\s+/)
-    .map(w => w.replace(/[^\p{L}\p{N}@._-]+/gu, '').replace(/^[._-]+|[._-]+$/g, ''))
+    .map(w => w.replace(/[^\p{L}\p{M}\p{N}@._-]+/gu, '').replace(/^[._-]+|[._-]+$/g, ''))
     .filter(w => w && !STOP.has(w));
 }
 const group = (ws) => (ws.length === 1 ? ws[0] : `(${ws.join(' ')})`);

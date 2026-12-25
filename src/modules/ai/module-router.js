@@ -669,17 +669,11 @@ async function handleEmailRule(intent, { aiRouter, apiKey, activeModel }) {
   return { text: resultText };
 }
 
-async function handleEmailDraft(intent, { aiRouter, apiKey, activeModel }) {
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
-    return { text: 'AI is not available. Please set your API key in Settings to draft emails.' };
-  }
-  const prompt = `Write a professional faculty email reply based on this intent/request: "${intent.raw_query}". Output ONLY the email body without any markdown wrap.`;
-  const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel });
-  
-  return { 
-    text: `Here's a draft based on your request:\n\n${resp.text}\n\n(I've loaded this into the Email generator.)`,
-    data: { action: 'open_email', draft: resp.text }
-  };
+// EMAIL-P4 (audit D3): "draft / write / compose an email …" goes to the one drafting path in email-draft.js
+// (a reply when a person is named, a new email when a recipient is named, otherwise one question back).
+// The draft card has [Send]; nothing is sent without it. The old stub here wrote unsendable text.
+function handleEmailDraft(intent, deps = {}) {
+  return require('../email/email-draft').handleDraft(intent, deps);
 }
 
 function stubHandler(message) {

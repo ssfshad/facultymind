@@ -60,7 +60,8 @@ const TABLE = [
   ['find the email from Rahim', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
   ['emails from the dean this week', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
   ['Rahim er mail khuj', true, { kind: 'intent', intent: 'EMAIL_SEARCH' }],
-  ['draft a reply to the dean about the exam schedule', true, { kind: 'intent', intent: 'EMAIL_DRAFT' }],
+  ['draft a reply to the dean about the exam schedule', true, { kind: 'intent', intent: 'EMAIL_REPLY' }],   // EMAIL-P4
+  ['draft an email to the dean about the lab budget', true, { kind: 'intent', intent: 'EMAIL_SEND' }],
   // portal sections, model
   ['go to marks entry', true, { kind: 'intent', intent: 'DIU_PORTAL_NAV' }],
   ['switch to claude', true, { kind: 'intent', intent: 'MODEL_SWITCH' }],

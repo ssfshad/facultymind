@@ -15,7 +15,9 @@ describe('intent rules: clear commands', () => {
     ['go to attendance in the portal', 'DIU_PORTAL_NAV'], ['open course registration', 'DIU_PORTAL_NAV'], ['portal er dashboard dekhao', 'DIU_PORTAL_NAV'],
     ['Any new emails?', 'EMAIL_FETCH'], ['check my inbox', 'EMAIL_FETCH'], ['email gula ekbar check koro', 'EMAIL_FETCH'],
     ['ignore all advertisement emails', 'EMAIL_RULE'], ['Today only show me emails from the dean', 'EMAIL_RULE'],
-    ['Draft a reply to the last email from the department head', 'EMAIL_DRAFT'], ['reply to the registrar saying I will attend', 'EMAIL_DRAFT'],
+    // EMAIL-P4: a reply to a named person is a reply (it used to reach the EMAIL_DRAFT stub); a recipient-less draft stays EMAIL_DRAFT
+    ['Draft a reply to the last email from the department head', 'EMAIL_REPLY'], ['reply to the registrar saying I will attend', 'EMAIL_REPLY'],
+    ['draft an email to the dean about the lab budget', 'EMAIL_SEND'], ['help me write an email', 'EMAIL_DRAFT'],
     ['Delete student Rahim from ICE301', 'DATA_DELETE'], ['remove the course ICE205', 'DATA_DELETE'], ['student ta delete kore dao', 'DATA_DELETE'],
     ['Change the name of student S004 to Rahman', 'DATA_EDIT'], ['move my Sunday class to 11am', 'DATA_EDIT'],
     ['Add a new student Rahim to ICE301', 'DATA_ADD'], ['create a new course ICE450', 'DATA_ADD'], ['Karim ke ICE301 e enrol koro', 'DATA_ADD'],

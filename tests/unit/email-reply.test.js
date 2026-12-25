@@ -308,8 +308,10 @@ describe('EMAIL-REPLY: routing', () => {
       assert.equal(d.handled, true, s);
       assert.equal(d.intent, 'EMAIL_REPLY', s);
     }
-    // writing a new email (no email to answer) stays EMAIL_DRAFT
-    assert.equal(rules.classifyByRules('reply to the registrar saying I will attend')?.intent, 'EMAIL_DRAFT');
-    assert.equal(rules.classifyByRules('Draft a reply to the last email from the department head')?.intent, 'EMAIL_DRAFT');
+    // EMAIL-P4: a reply to a named person is a reply too (email-draft finds that person's newest email)
+    assert.equal(rules.classifyByRules('reply to the registrar saying I will attend')?.intent, 'EMAIL_REPLY');
+    assert.equal(rules.classifyByRules('Draft a reply to the last email from the department head')?.intent, 'EMAIL_REPLY');
+    // "respond to the student's question about CLO2" names a thing, not a sender: not taken as an email reply
+    assert.notEqual(rules.classifyByRules("respond to the student's question about CLO2")?.intent, 'EMAIL_REPLY');
   });
 });
