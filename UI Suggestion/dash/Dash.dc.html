@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DASH — the AI brain</title>
+<script src="./vendor/react.js"></script>
+<script src="./vendor/react-dom.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0b12}
+a{color:#5eead4}a:hover{color:#99f6e4}
+@keyframes dashPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+@keyframes dashTw{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes dashSpin{to{transform:rotate(360deg)}}
+@keyframes dashFlow{0%{stroke-dashoffset:420}100%{stroke-dashoffset:0}}
+@keyframes dashGlow{0%,100%{opacity:.12}50%{opacity:.4}}
+.core,.halo{transform-box:fill-box;transform-origin:center;animation:dashPulse 2.4s ease-in-out infinite}
+.tw{animation:dashTw 3s ease-in-out infinite}
+.ring1{transform-box:fill-box;transform-origin:center;animation:dashSpin 14s linear infinite}
+.ring2{transform-box:fill-box;transform-origin:center;animation:dashSpin 22s linear infinite reverse}
+.flow{stroke-dasharray:18 402;animation:dashFlow 2.8s linear infinite}
+.hubglow{animation:dashGlow 2.6s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.core,.halo,.tw,.ring1,.ring2,.flow,.hubglow{animation:none}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; position: relative; overflow: hidden; background: radial-gradient(900px 600px at 50% 52%, #1a1206 0%, #0b0b12 60%); color: #f1f5f9; font-family: Inter, sans-serif">
+<svg role="img" aria-label="DASH, the AI core, connected to seven skill clusters: Bloom’s Engine, ShadSync, Syllabus Doctor, Email, Vault, Schedule, Chat and Voice" width="1440" height="900" viewBox="0 0 1440 900" style="position: absolute; left: 0; top: 0">
+<defs><radialGradient id="core"><stop offset="0" stop-color="#fff7ed"></stop><stop offset="0.25" stop-color="#fdba74"></stop><stop offset="0.6" stop-color="#f97316" stop-opacity="0.35"></stop><stop offset="1" stop-color="#f97316" stop-opacity="0"></stop></radialGradient></defs>
+<circle class="halo" cx="760" cy="470" r="110" fill="url(#core)"></circle>
+<path d="M760,470 Q821,368 811,254" stroke="#60a5fa" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -0.0s" d="M760,470 Q821,368 811,254" stroke="#60a5fa" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M811,254 Q802,193 824,143" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.40s" cx="824" cy="143" r="4.4" fill="#60a5fa"></circle>
+<path d="M811,254 Q808,190 838,141" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.54s" cx="838" cy="141" r="2.3" fill="#60a5fa"></circle>
+<path d="M811,254 Q824,177 880,125" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.91s" cx="880" cy="125" r="2.1" fill="#60a5fa"></circle>
+<path d="M811,254 Q754,199 719,133" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.13s" cx="719" cy="133" r="3.7" fill="#60a5fa"></circle>
+<path d="M811,254 Q876,191 983,173" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.85s" cx="983" cy="173" r="3.6" fill="#60a5fa"></circle>
+<path d="M811,254 Q797,235 790,215" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.18s" cx="790" cy="215" r="3.3" fill="#60a5fa"></circle>
+<path d="M811,254 Q788,222 779,188" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.39s" cx="779" cy="188" r="1.9" fill="#60a5fa"></circle>
+<path d="M811,254 Q797,173 825,107" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.92s" cx="825" cy="107" r="3.3" fill="#60a5fa"></circle>
+<path d="M811,254 Q807,185 839,132" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.83s" cx="839" cy="132" r="3.1" fill="#60a5fa"></circle>
+<path d="M811,254 Q879,191 990,175" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.12s" cx="990" cy="175" r="4.2" fill="#60a5fa"></circle>
+<path d="M811,254 Q796,218 799,185" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.21s" cx="799" cy="185" r="2.6" fill="#60a5fa"></circle>
+<path d="M811,254 Q832,207 880,182" stroke="#60a5fa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.16s" cx="880" cy="182" r="4.2" fill="#60a5fa"></circle>
+<circle class="hubglow" style="animation-delay: -0.0s" cx="811" cy="254" r="24" fill="#60a5fa" opacity="0.2"></circle>
+<circle cx="811" cy="254" r="10" fill="#60a5fa" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q904,450 1013,366" stroke="#2dd4bf" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -0.4s" d="M760,470 Q904,450 1013,366" stroke="#2dd4bf" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M1013,366 Q1095,372 1183,414" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.63s" cx="1183" cy="414" r="1.8" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1069,366 1131,390" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.19s" cx="1131" cy="390" r="4.5" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1017,299 1058,252" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.81s" cx="1058" cy="252" r="4.0" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1017,320 1046,288" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.27s" cx="1046" cy="288" r="4.5" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1019,326 1046,300" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.18s" cx="1046" cy="300" r="2.1" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1047,359 1090,368" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.34s" cx="1090" cy="368" r="3.4" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1033,295 1094,251" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.93s" cx="1094" cy="251" r="2.2" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1020,314 1056,279" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.81s" cx="1056" cy="279" r="2.4" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1092,374 1176,415" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.65s" cx="1176" cy="415" r="2.7" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1028,318 1071,289" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.93s" cx="1071" cy="289" r="4.2" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1023,275 1084,211" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.77s" cx="1084" cy="211" r="2.4" fill="#2dd4bf"></circle>
+<path d="M1013,366 Q1057,354 1113,366" stroke="#2dd4bf" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.22s" cx="1113" cy="366" r="2.6" fill="#2dd4bf"></circle>
+<circle class="hubglow" style="animation-delay: -0.5s" cx="1013" cy="366" r="24" fill="#2dd4bf" opacity="0.2"></circle>
+<circle cx="1013" cy="366" r="10" fill="#2dd4bf" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q878,546 1024,557" stroke="#a3e635" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -0.8s" d="M760,470 Q878,546 1024,557" stroke="#a3e635" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M1024,557 Q1077,522 1156,519" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.80s" cx="1156" cy="519" r="2.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1078,552 1142,573" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.45s" cx="1142" cy="573" r="4.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1104,580 1181,633" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.46s" cx="1181" cy="633" r="2.3" fill="#a3e635"></circle>
+<path d="M1024,557 Q1075,619 1098,687" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.57s" cx="1098" cy="687" r="2.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1098,605 1155,674" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.85s" cx="1155" cy="674" r="2.4" fill="#a3e635"></circle>
+<path d="M1024,557 Q1067,605 1090,660" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.31s" cx="1090" cy="660" r="3.0" fill="#a3e635"></circle>
+<path d="M1024,557 Q1094,500 1204,490" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.11s" cx="1204" cy="490" r="2.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1101,534 1201,552" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.88s" cx="1201" cy="552" r="3.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1091,526 1182,533" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.69s" cx="1182" cy="533" r="2.0" fill="#a3e635"></circle>
+<path d="M1024,557 Q1104,578 1182,629" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.84s" cx="1182" cy="629" r="3.5" fill="#a3e635"></circle>
+<path d="M1024,557 Q1047,586 1057,617" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.81s" cx="1057" cy="617" r="1.8" fill="#a3e635"></circle>
+<path d="M1024,557 Q1051,558 1080,571" stroke="#a3e635" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.11s" cx="1080" cy="571" r="2.3" fill="#a3e635"></circle>
+<circle class="hubglow" style="animation-delay: -1.0s" cx="1024" cy="557" r="24" fill="#a3e635" opacity="0.2"></circle>
+<circle cx="1024" cy="557" r="10" fill="#a3e635" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q763,586 836,682" stroke="#fb7185" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -1.2s" d="M760,470 Q763,586 836,682" stroke="#fb7185" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M836,682 Q848,711 846,739" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.67s" cx="846" cy="739" r="2.8" fill="#fb7185"></circle>
+<path d="M836,682 Q813,747 752,784" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.75s" cx="752" cy="784" r="3.7" fill="#fb7185"></circle>
+<path d="M836,682 Q859,692 880,709" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.73s" cx="880" cy="709" r="1.9" fill="#fb7185"></circle>
+<path d="M836,682 Q850,771 818,843" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.91s" cx="818" cy="843" r="1.9" fill="#fb7185"></circle>
+<path d="M836,682 Q875,745 884,809" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -3.00s" cx="884" cy="809" r="2.7" fill="#fb7185"></circle>
+<path d="M836,682 Q895,699 951,738" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.70s" cx="951" cy="738" r="3.9" fill="#fb7185"></circle>
+<path d="M836,682 Q843,754 812,810" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.75s" cx="812" cy="810" r="4.0" fill="#fb7185"></circle>
+<path d="M836,682 Q886,732 915,791" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.61s" cx="915" cy="791" r="4.3" fill="#fb7185"></circle>
+<path d="M836,682 Q885,743 906,810" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.72s" cx="906" cy="810" r="4.2" fill="#fb7185"></circle>
+<path d="M836,682 Q851,729 841,771" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.83s" cx="841" cy="771" r="3.4" fill="#fb7185"></circle>
+<path d="M836,682 Q901,702 963,745" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.64s" cx="963" cy="745" r="4.6" fill="#fb7185"></circle>
+<path d="M836,682 Q842,732 821,771" stroke="#fb7185" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.74s" cx="821" cy="771" r="3.9" fill="#fb7185"></circle>
+<circle class="hubglow" style="animation-delay: -1.5s" cx="836" cy="682" r="24" fill="#fb7185" opacity="0.2"></circle>
+<circle cx="836" cy="682" r="10" fill="#fb7185" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q646,538 591,648" stroke="#a78bfa" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -1.6s" d="M760,470 Q646,538 591,648" stroke="#a78bfa" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M591,648 Q569,726 502,775" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.25s" cx="502" cy="775" r="2.0" fill="#a78bfa"></circle>
+<path d="M591,648 Q620,706 622,761" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.69s" cx="622" cy="761" r="3.1" fill="#a78bfa"></circle>
+<path d="M591,648 Q552,690 486,705" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.76s" cx="486" cy="705" r="3.5" fill="#a78bfa"></circle>
+<path d="M591,648 Q592,671 581,689" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.03s" cx="581" cy="689" r="2.6" fill="#a78bfa"></circle>
+<path d="M591,648 Q596,682 584,710" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.98s" cx="584" cy="710" r="4.3" fill="#a78bfa"></circle>
+<path d="M591,648 Q568,730 497,780" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.00s" cx="497" cy="780" r="2.7" fill="#a78bfa"></circle>
+<path d="M591,648 Q599,700 581,742" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.74s" cx="581" cy="742" r="4.1" fill="#a78bfa"></circle>
+<path d="M591,648 Q548,672 486,671" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.95s" cx="486" cy="671" r="3.4" fill="#a78bfa"></circle>
+<path d="M591,648 Q607,703 594,751" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.55s" cx="594" cy="751" r="4.1" fill="#a78bfa"></circle>
+<path d="M591,648 Q530,712 425,733" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.51s" cx="425" cy="733" r="2.6" fill="#a78bfa"></circle>
+<path d="M591,648 Q579,688 544,712" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.24s" cx="544" cy="712" r="2.4" fill="#a78bfa"></circle>
+<path d="M591,648 Q558,695 496,715" stroke="#a78bfa" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.52s" cx="496" cy="715" r="2.7" fill="#a78bfa"></circle>
+<circle class="hubglow" style="animation-delay: -2.0s" cx="591" cy="648" r="24" fill="#a78bfa" opacity="0.2"></circle>
+<circle cx="591" cy="648" r="10" fill="#a78bfa" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q615,439 473,480" stroke="#fb923c" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -2.0s" d="M760,470 Q615,439 473,480" stroke="#fb923c" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M473,480 Q427,450 392,408" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.09s" cx="392" cy="408" r="2.0" fill="#fb923c"></circle>
+<path d="M473,480 Q449,470 428,453" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.71s" cx="428" cy="453" r="3.8" fill="#fb923c"></circle>
+<path d="M473,480 Q410,526 314,533" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.41s" cx="314" cy="533" r="1.9" fill="#fb923c"></circle>
+<path d="M473,480 Q450,489 420,485" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.71s" cx="420" cy="485" r="4.1" fill="#fb923c"></circle>
+<path d="M473,480 Q458,501 429,509" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.34s" cx="429" cy="509" r="3.6" fill="#fb923c"></circle>
+<path d="M473,480 Q405,484 325,457" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.88s" cx="325" cy="457" r="4.1" fill="#fb923c"></circle>
+<path d="M473,480 Q436,478 396,461" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.54s" cx="396" cy="461" r="3.1" fill="#fb923c"></circle>
+<path d="M473,480 Q451,531 399,560" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.54s" cx="399" cy="560" r="3.8" fill="#fb923c"></circle>
+<path d="M473,480 Q437,510 380,517" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.56s" cx="380" cy="517" r="3.8" fill="#fb923c"></circle>
+<path d="M473,480 Q398,486 309,458" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.38s" cx="309" cy="458" r="2.9" fill="#fb923c"></circle>
+<path d="M473,480 Q447,468 424,447" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.17s" cx="424" cy="447" r="4.4" fill="#fb923c"></circle>
+<path d="M473,480 Q442,524 382,543" stroke="#fb923c" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.73s" cx="382" cy="543" r="3.6" fill="#fb923c"></circle>
+<circle class="hubglow" style="animation-delay: -2.5s" cx="473" cy="480" r="24" fill="#fb923c" opacity="0.2"></circle>
+<circle cx="473" cy="480" r="10" fill="#fb923c" stroke="#0b0b12" stroke-width="3"></circle>
+<path d="M760,470 Q693,363 571,304" stroke="#facc15" stroke-width="2" fill="none" opacity="0.55"></path>
+<path class="flow" style="animation-delay: -2.4s" d="M760,470 Q693,363 571,304" stroke="#facc15" stroke-width="4" fill="none" stroke-linecap="round"></path>
+<path d="M571,304 Q513,281 460,238" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.39s" cx="460" cy="238" r="4.3" fill="#facc15"></circle>
+<path d="M571,304 Q562,250 581,206" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.61s" cx="581" cy="206" r="3.6" fill="#facc15"></circle>
+<path d="M571,304 Q528,237 516,168" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.15s" cx="516" cy="168" r="3.6" fill="#facc15"></circle>
+<path d="M571,304 Q486,297 393,253" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.93s" cx="393" cy="253" r="4.5" fill="#facc15"></circle>
+<path d="M571,304 Q510,256 467,193" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.73s" cx="467" cy="193" r="2.7" fill="#facc15"></circle>
+<path d="M571,304 Q556,260 563,220" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -1.32s" cx="563" cy="220" r="2.0" fill="#facc15"></circle>
+<path d="M571,304 Q512,255 472,193" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.09s" cx="472" cy="193" r="3.2" fill="#facc15"></circle>
+<path d="M571,304 Q560,280 561,256" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.52s" cx="561" cy="256" r="4.0" fill="#facc15"></circle>
+<path d="M571,304 Q497,281 426,230" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.45s" cx="426" cy="230" r="2.2" fill="#facc15"></circle>
+<path d="M571,304 Q512,261 469,203" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.07s" cx="469" cy="203" r="4.2" fill="#facc15"></circle>
+<path d="M571,304 Q562,248 582,202" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -0.26s" cx="582" cy="202" r="4.5" fill="#facc15"></circle>
+<path d="M571,304 Q512,298 448,267" stroke="#facc15" stroke-width="1" fill="none" opacity="0.25"></path>
+<circle class="tw" style="animation-delay: -2.19s" cx="448" cy="267" r="2.6" fill="#facc15"></circle>
+<circle class="hubglow" style="animation-delay: -3.0s" cx="571" cy="304" r="24" fill="#facc15" opacity="0.2"></circle>
+<circle cx="571" cy="304" r="10" fill="#facc15" stroke="#0b0b12" stroke-width="3"></circle>
+<circle class="ring1" cx="760" cy="470" r="46" fill="none" stroke="#fdba74" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="4 9"></circle>
+<circle class="ring2" cx="760" cy="470" r="70" fill="none" stroke="#fdba74" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="2 6"></circle>
+<circle class="core" cx="760" cy="470" r="20" fill="#fff7ed"></circle>
+<text x="811" y="294" text-anchor="middle" fill="#60a5fa" font-size="24" font-weight="700" font-family="Inter, sans-serif">Bloom’s Engine</text>
+<text x="1000" y="180" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">C1–C6 tags</text>
+<text x="835" y="112" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">OCR</text>
+<text x="1013" y="406" text-anchor="middle" fill="#2dd4bf" font-size="24" font-weight="700" font-family="Inter, sans-serif">ShadSync</text>
+<text x="1094" y="216" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">CLO / PO attainment</text>
+<text x="1193" y="419" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">marks import</text>
+<text x="1024" y="597" text-anchor="middle" fill="#a3e635" font-size="24" font-weight="700" font-family="Inter, sans-serif">Syllabus Doctor</text>
+<text x="1214" y="495" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">CO coverage</text>
+<text x="1165" y="679" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">gap check</text>
+<text x="836" y="722" text-anchor="middle" fill="#fb7185" font-size="24" font-weight="700" font-family="Inter, sans-serif">Email</text>
+<text x="808" y="848" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">triage &amp; priority</text>
+<text x="916" y="815" text-anchor="start" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">draft replies</text>
+<text x="591" y="688" text-anchor="middle" fill="#a78bfa" font-size="24" font-weight="700" font-family="Inter, sans-serif">Vault</text>
+<text x="415" y="738" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">AES-256 passwords</text>
+<text x="487" y="785" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">notes &amp; links</text>
+<text x="473" y="520" text-anchor="middle" fill="#fb923c" font-size="24" font-weight="700" font-family="Inter, sans-serif">Schedule</text>
+<text x="304" y="538" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">class reminders</text>
+<text x="299" y="463" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">lesson log</text>
+<text x="571" y="344" text-anchor="middle" fill="#facc15" font-size="24" font-weight="700" font-family="Inter, sans-serif">Chat &amp; Voice</text>
+<text x="383" y="258" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">English + Banglish</text>
+<text x="506" y="173" text-anchor="end" fill="#c7c7d4" font-size="14" font-family="ui-monospace, monospace">voice input</text>
+<text x="760" y="570" text-anchor="middle" fill="#fff7ed" font-size="38" font-weight="800" letter-spacing="4" font-family="Space Grotesk, sans-serif">DASH</text>
+</svg>
+<div style="position: absolute; left: 44px; top: 40px; width: 340px">
+<p style="margin: 0; font-size: 14px; letter-spacing: 0.22em; text-transform: uppercase; color: #5eead4; font-weight: 700">Meet DASH</p>
+<h1 style="margin: 10px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 40px; line-height: 1.05; font-weight: 700">The AI brain inside FacultyMind</h1>
+<p style="margin: 12px 0 0; font-size: 16px; color: #a1a1b5">19 tools · English &amp; Banglish · runs offline</p>
+</div>
+<div style="position: absolute; right: 40px; bottom: 40px; width: 300px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0 0 4px; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: #8b8ba3; font-weight: 600">Try asking DASH</p>
+<p style="margin: 0; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: #17171f; border: 1px solid #2e2e3d; font-size: 15px">Why is CLO2 below target?</p>
+<p style="margin: 0; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: #17171f; border: 1px solid #2e2e3d; font-size: 15px">Which emails need a reply today?</p>
+<p style="margin: 0; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: #17171f; border: 1px solid #2e2e3d; font-size: 15px">ajke 3tay ki class ache?</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
