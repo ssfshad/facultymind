@@ -48,15 +48,15 @@ describe('paper-join: helpers', () => {
       [['1', 4, 'C1'], ['2', 6, 'C3'], ['3', 10, 'C4']]);
   });
 
-  test('CLO suggestion: nearest Bloom level, then shared words, then CLO order', () => {
+  test('CLO suggestion: shared topic words first, then Bloom level, then CLO order (BLOOM-P8 / D14)', () => {
     const clos = [
       { code: 'CLO1', description: 'Explain OOP concepts', bloom_level: 'C2' },
       { code: 'CLO2', description: 'Apply design patterns such as observer', bloom_level: 'C4' },
       { code: 'CLO3', description: 'Analyze algorithms', bloom_level: 'C4' },
     ];
     assert.equal(join.suggestClo({ bloom_level: 'C1', text: 'Define x' }, clos), 'CLO1');
-    assert.equal(join.suggestClo({ bloom_level: 'C4', text: 'Analyze the observer pattern' }, clos), 'CLO2'); // "observer" breaks the tie
-    assert.equal(join.suggestClo({ bloom_level: 'C4', text: 'Examine heaps' }, clos), 'CLO2');              // no words shared → order
+    assert.equal(join.suggestClo({ bloom_level: 'C4', text: 'Analyze the observer pattern' }, clos), 'CLO2'); // "observer", "pattern" shared
+    assert.equal(join.suggestClo({ bloom_level: 'C4', text: 'Examine heaps' }, clos), 'CLO2');              // no words shared → level, then order
     assert.equal(join.suggestClo({ bloom_level: 'C2' }, []), null);
   });
 });

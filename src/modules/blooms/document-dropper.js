@@ -16,14 +16,36 @@
  * Usage (from IPC handler):
  *   const dropper = require('./document-dropper');
  *   const questions = await dropper.ingestDocument(buffer, mimeType, onProgress);
- *   // questions: [{ id, text, section?, marks? }]
+ *   // questions: [{ id, text, section, marks, question_marks, part_marks, printed_level, … }] (splitQuestions items)
  */
 
 const { splitQuestions } = require('./clo-mapper-fast');
 
 // ── Section header patterns ───────────────────────────────────────────────────
-// Matches common exam section dividers like "Section A", "Part I", "Group B"
-const SECTION_RE = /^(?:section|part|group|unit)\s+[a-z0-9]+[:\-\s]/i;
+// Matches common exam section dividers like "Section A", "Part I", "Group B".
+// D4: also "Part-A" and a heading with nothing after it ("Part B"), which the old pattern missed, so two
+// sections that both start at question 1 ran together; not "Part of …" or "Section 2.3 …".
+const SECTION_RE = /^(?:section|part|group|unit)[ \t]*[-–:]?[ \t]*(?:[a-z]|[ivx]{1,4}|\d{1,2})(?![\w.])/i;
+
+// D2: an "N.B." / "NB:" instruction line, removed as a whole (same pattern as splitQuestions)
+const NB_LINE = /^[ \t]*n\.?[ \t]*b\.?[ \t]*(?::|[\-–](?=\s)).*$|^[ \t]*n\.[ \t]*b\.[ \t].*$/gim;
+
+// D1: short lines that are question structure, kept by the short-line filter: a question label ("Q1",
+// "Ques-3:"), a sub-letter or roman label ("(a)", "b.", "(ii)"), an "Or" between alternatives, a section
+// heading, a marks cell ("[5]", "(4)", "[2+3]"), a printed CLO / level tag ("[CLO1]", "CLO2 C/3").
+const STRUCT_LINE = new RegExp('^\\s*(?:' + [
+  String.raw`Q(?:u[a-z]{2,9})?\s*[-.]?\s*\d{1,2}\s*[.):]?`,
+  String.raw`\(\s*[a-h]\s*\)|[a-h][.)]`,
+  String.raw`\(\s*(?:i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)|(?:i{1,3}|iv|v|vi{1,3}|ix|x)[.)]`,
+  String.raw`\(?or\)?[\s,:.]*`,
+  String.raw`(?:section|part|group|unit)\b.*`,
+  String.raw`[\[(]\s*\d{1,3}(?:\.\d+)?(?:\s*\+\s*\d{1,3}(?:\.\d+)?)*\s*(?:marks?|m)?\s*[\])]`,
+  String.raw`[\[(]?\s*C(?:L)?O\s*[-.]?\s*\d{1,2}.*`,
+].join('|') + ')\\s*$', 'i');
+// A line that starts a question: its number is the paper's numbering so far
+const LABEL_LINE = /^\s*(?:Q(?:u[a-z]{2,9})?\s*[-.]?\s*(\d{1,2})(?!\d)|(\d{1,2})\s*[.)](?=\s|$)|(\d{1,2})(?=[ \t]+(?:\(?[a-h][.)][ \t]|[A-Z][a-z]+[ \t]+\S+[ \t]+\S+)))/i;
+// What may follow a bare question number on the next line: a sub-part or a sentence (as N_STYLE reads it)
+const QUESTION_START = /^\s*(?:\(?[a-h][.)]\s|[A-Z][a-z]+[ \t]+\S|[\u0980-\u09FF])/;
 
 // ── Document noise patterns ───────────────────────────────────────────────────
 // Strips title blocks, page numbers, watermarks, and metadata lines that
@@ -42,7 +64,6 @@ const NOISE_PATTERNS = [
   /full\s+marks\s*:\s*\d+/gi,
   /marks\s*:\s*\d+/gi,
   /answer\s+any\s+(?:five|four|three|all)/gi,
-  /n\.?b\.?\s*:/gi,
   /page\s+\d+\s+of\s+\d+/gi,
   /-{1,3}\s*\d+\s+of\s+\d+\s*-{1,3}/g,          // pdf-parse page separator "-- 1 of 1 --"
   /scanned\s+with\s+camscanner/gi,
@@ -57,19 +78,48 @@ const NOISE_PATTERNS = [
  * @returns {string}
  */
 function stripDocumentNoise(text) {
-  let cleaned = text;
+  let cleaned = String(text || '');
+
+  // D2: an instruction line ("N.B: Answer any one from Question 3") goes as a whole. Removing only the
+  // "N.B:" token left "… Question 3" behind, which then became a question marker (ids Q3, Q2, Q3).
+  cleaned = cleaned.replace(NB_LINE, '');
 
   // Remove noise pattern lines
   for (const pattern of NOISE_PATTERNS) {
     cleaned = cleaned.replace(pattern, ' ');
   }
 
-  // Remove lines that are purely numeric (page numbers, roll numbers in headers)
-  cleaned = cleaned.replace(/^\s*\d{1,4}\s*$/gm, '');
-
-  // Remove lines shorter than 10 chars that aren't question markers
-  // (catches stray header fragments like "ICE 431" or "L4T2")
-  cleaned = cleaned.replace(/^(?!.*\d+[\.\)]).{1,9}$/gm, '');
+  // D1: stray numbers and short header fragments go, but not the structure splitQuestions reads. Both
+  // filters used to delete every bare-number line and every short line, so a paper laid out as
+  // "1 / a) … / b) … / 2 / a) …" lost its question numbers and sub-letters (59.8% vs 99.3% on dev).
+  const lines = cleaned.split('\n');
+  const kept = [];
+  let lastQ = 0;
+  let sectionStart = true;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) { kept.push(line); continue; }
+    if (SECTION_RE.test(t)) { sectionStart = true; kept.push(line); continue; }
+    if (/^\d{1,4}$/.test(t)) {
+      // A bare number is a question number when it continues the numbering (or starts a section at 1) and
+      // a sub-part or sentence follows; otherwise a page or roll number in a header, removed as before.
+      const n = Number(t);
+      const next = lines.slice(i + 1).find(l => l.trim());
+      if (t.length <= 2 && (n === lastQ + 1 || (sectionStart && n === 1)) && next && QUESTION_START.test(next)) {
+        lastQ = n;
+        sectionStart = false;
+        kept.push(line);
+      }
+      continue;
+    }
+    const label = LABEL_LINE.exec(t);
+    if (label) { lastQ = Number(label[1] || label[2] || label[3]); sectionStart = false; }
+    // Lines shorter than 10 chars that are not question structure: stray header fragments ("ICE 431", "L4T2")
+    if (t.length < 10 && !/\d+[.)]/.test(t) && !STRUCT_LINE.test(t)) continue;
+    kept.push(line);
+  }
+  cleaned = kept.join('\n');
 
   // Collapse multiple blank lines
   cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
@@ -284,7 +334,7 @@ async function ingestDocument(buffer, mimeType, onProgress) {
   // ── Step 4: Parse questions from each section ─────────────────────────
   // Use setImmediate between sections to yield to the event loop and prevent
   // blocking the renderer thread on large documents.
-  const allQuestions = [];
+  let parsed = [];
   let sectionIdx = 0;
 
   for (const section of sections) {
@@ -294,17 +344,41 @@ async function ingestDocument(buffer, mimeType, onProgress) {
     // Yield to event loop between sections
     await new Promise(resolve => setImmediate(resolve));
 
-    const questions = splitQuestions(section.text);
-    const processed = extractSubQuestionsFromContext(questions);
-    for (const q of processed) {
+    // D4: with several sections, a block without question markers (the paper's header) gives no questions;
+    // the one-question-per-line guess is only for a paper that has no marker at all.
+    const questions = splitQuestions(section.text, { fallback: sections.length === 1 });
+    parsed.push({ section, questions: extractSubQuestionsFromContext(questions) });
+  }
+  if (sections.length > 1 && parsed.every(p => p.questions.length === 0)) {
+    parsed = [{ section: { sectionName: 'Main', text: cleanedText }, questions: extractSubQuestionsFromContext(splitQuestions(cleanedText)) }];
+  }
+
+  // D4: ids get a section prefix ("S2-Q1") only when a later section restarts the numbering (Part A Q1–Q2,
+  // Part B Q1–Q2), so every id stays unique; continuous numbering keeps the paper's own ids. Only sections
+  // that hold questions are counted.
+  parsed = parsed.filter(p => p.questions.length > 0);
+  const mainNum = (id) => (/Q(\d+)/.exec(id) || [])[1];
+  const firstSection = new Map();
+  let restart = false;
+  parsed.forEach((p, k) => {
+    for (const q of p.questions) {
+      const n = mainNum(q.id);
+      if (!firstSection.has(n)) firstSection.set(n, k);
+      else if (firstSection.get(n) !== k) restart = true;
+    }
+  });
+  const allQuestions = [];
+  parsed.forEach((p, k) => {
+    const prefix = (id) => (restart && id ? `S${k + 1}-${id}` : id);
+    for (const q of p.questions) {
       allQuestions.push({
         ...q,
-        section: section.sectionName,
-        // Re-number IDs to be globally unique across sections
-        id: sections.length > 1 ? `S${sectionIdx}-${q.id}` : q.id,
+        section: p.section.sectionName,
+        id: prefix(q.id),
+        ...(q.alternative_group ? { alternative_group: prefix(q.alternative_group) } : {}),
       });
     }
-  }
+  });
 
   step('done', `Parsed ${allQuestions.length} question${allQuestions.length === 1 ? '' : 's'}`);
   return allQuestions;
@@ -332,20 +406,11 @@ async function ingestAndMap(buffer, mimeType, courseCode, db, onProgress) {
 
   step('map', `Mapping ${questions.length} questions to Bloom's levels…`);
 
-  // Reconstruct a clean text block from the parsed questions and run the mapper
-  // This ensures the mapper sees the cleaned, noise-free text.
-  const { mapDeterministic } = require('./clo-mapper-fast');
-  // re-attach each question's own marks so the mapper's split recovers them (they were read before stripping)
-  const cleanedForMapper = questions.map(q => `${q.id}. ${q.text}${q.marks != null ? ` [${q.marks} marks]` : ''}`).join('\n');
-  const result = mapDeterministic(cleanedForMapper, courseCode, db);
-
-  // Attach section info to each mapping result
-  const sectionById = {};
-  for (const q of questions) sectionById[q.id] = q.section;
-  for (const m of (result.clo_mappings || [])) {
-    const qId = m.clo_code.replace('CLO-', '');
-    if (sectionById[qId]) m.section = sectionById[qId];
-  }
+  // D3/D4: map the questions exactly as split above. The text used to be rebuilt as "<id>. <text> [marks]"
+  // and split a second time, which dropped the parts' max marks, the section ids ("S2-Q1" came back as
+  // "Q1") and the printed tags. mapQuestions carries each question's section onto its mapping.
+  const { mapQuestions } = require('./clo-mapper-fast');
+  const result = mapQuestions(questions, courseCode, db);
 
   // Same local hybrid as pasted text (rules high-confidence + local model for the rest).
   // Falls back to the rules' answers if Ollama is down; never throws.

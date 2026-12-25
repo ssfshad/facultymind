@@ -5,6 +5,9 @@
 // ids that SHOULD be extracted. Fixed seed => same file every time.
 // Synthetic on purpose: no real paper text, no student data, safe to commit.
 //   node eval/data/gen-question-papers.js
+// BLOOM-P2/P3: generate() also returns, per gold question, the marks and the CLO / level tag the paper
+// prints for it (marks, printed_level, printed_clo), for the eval's max-marks check. They are not written
+// to question-split.json, and capturing them draws no extra random numbers, so the papers are unchanged.
 
 const fs = require('fs');
 const path = require('path');
@@ -14,7 +17,7 @@ function rng(seed) {
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const r = rng(515151);
+let r = rng(515151);
 const pick = (arr) => arr[Math.floor(r() * arr.length)];
 const chance = (p) => r() < p;
 const int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
@@ -62,6 +65,8 @@ const HEADERS = [
 
 const tagBloom = () => `C${int(1, 6)}`;
 const sub = (i) => 'abcd'[i];
+// marks a table's marks cell stands for: "5×1 =5" → 5, "[4]" → 4, "7" → 7, "[2+3]" → 5
+const cellMarks = (s) => { const eq = /=\s*(\d+)\s*$/.exec(s); return eq ? Number(eq[1]) : (s.match(/\d+/g) || []).reduce((a, x) => a + Number(x), 0); };
 
 // Each layout renders one paper and returns { lines, gold }. gold ids: Q<n> or Q<n>(<a>).
 // Sub-parts like (i)/(ii) inside a sub-question are NOT separate questions.
@@ -77,8 +82,9 @@ function layoutTable() { // number | a) | text | marks | CLO C/x  (number only o
       const numCell = s === 0 ? `${q}${pick(['.', ')', ''])}` : '';
       const subCell = k === 1 ? '' : `${sub(s)})`;
       const m = pick([`5×1 =5`, `[4]`, `${int(2, 10)}`, `[${int(2, 5)}+${int(2, 5)}]`]);
-      lines.push([numCell, subCell, stem, m, `CLO${int(1, 4)} C/${int(1, 6)}`].filter(x => x !== '').join(sep));
-      gold.push({ id: k === 1 ? `Q${q}` : `Q${q}(${sub(s)})`, stem: stem.slice(0, 30) });
+      const clo = int(1, 4), lvl = int(1, 6);
+      lines.push([numCell, subCell, stem, m, `CLO${clo} C/${lvl}`].filter(x => x !== '').join(sep));
+      gold.push({ id: k === 1 ? `Q${q}` : `Q${q}(${sub(s)})`, stem: stem.slice(0, 30), marks: cellMarks(m), printed_level: `C${lvl}`, printed_clo: `CLO${clo}` });
     }
   }
   return { lines, gold };
@@ -93,16 +99,20 @@ function layoutInlineSubs() { // "1)" then "a) ..." lines, tag on first line of 
     const mainFmt = pick([(x) => `${x})`, (x) => `${x}.`, (x) => `${x}`]);
     if (k === 1) {
       const stem = pick(STEMS);
-      lines.push(`${mainFmt(q)} ${stem}   [${int(3, 10)}]`);
-      lines.push(`[CLO-${int(1, 5)}, C/${int(1, 6)}]`);
-      gold.push({ id: `Q${q}`, stem: stem.slice(0, 30) });
+      const mk = int(3, 10);
+      lines.push(`${mainFmt(q)} ${stem}   [${mk}]`);
+      const clo = int(1, 5), lvl = int(1, 6);
+      lines.push(`[CLO-${clo}, C/${lvl}]`);
+      gold.push({ id: `Q${q}`, stem: stem.slice(0, 30), marks: mk, printed_level: `C${lvl}`, printed_clo: `CLO${clo}` });
     } else {
       for (let s = 0; s < k; s++) {
         const stem = pick(STEMS);
         const head = s === 0 ? `${mainFmt(q)} ` : '';
-        lines.push(`${head}${style(s)} ${stem}   [${int(2, 6)}]`);
-        if (chance(0.6)) lines.push(`[CLO-${int(1, 5)}, C/${int(1, 6)}]`);
-        gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30) });
+        const mk = int(2, 6);
+        lines.push(`${head}${style(s)} ${stem}   [${mk}]`);
+        let tag = {};
+        if (chance(0.6)) { const clo = int(1, 5), lvl = int(1, 6); lines.push(`[CLO-${clo}, C/${lvl}]`); tag = { printed_level: `C${lvl}`, printed_clo: `CLO${clo}` }; }
+        gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30), marks: mk, ...tag });
       }
     }
   }
@@ -119,8 +129,9 @@ function layoutQuestionHeader() { // "Question-N:" / "Questrion-N:" on its own l
     const k = int(2, 3);
     for (let s = 0; s < k; s++) {
       const stem = pick(STEMS);
-      lines.push(`${sub(s)}) ${stem}${' '.repeat(int(1, 4))}(${int(2, 9)})`);
-      gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30) });
+      const pad = int(1, 4), mk = int(2, 9);
+      lines.push(`${sub(s)}) ${stem}${' '.repeat(pad)}(${mk})`);
+      gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30), marks: mk });
     }
     lines.push('');
   }
@@ -135,9 +146,10 @@ function layoutBareNumber() { // "4" alone, subs "a." with trailing "2(CO3, C4)"
     lines.push(`${q}`);
     for (let s = 0; s < k; s++) {
       const stem = pick(STEMS);
-      lines.push(`${sub(s)}. ${stem}   ${int(1, 6)}(CO${int(1, 5)}, C${int(1, 6)})`);
+      const mk = int(1, 6), co = int(1, 5), lvl = int(1, 6);
+      lines.push(`${sub(s)}. ${stem}   ${mk}(CO${co}, C${lvl})`);
       if (chance(0.2)) lines.push(`(i) first case   (ii) second case`);
-      gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30) });
+      gold.push({ id: `Q${q}(${sub(s)})`, stem: stem.slice(0, 30), marks: mk, printed_level: `C${lvl}`, printed_clo: `CO${co}` });
     }
   }
   return { lines, gold };
@@ -150,11 +162,12 @@ function layoutScenario() { // "Question-N:" + story + dated lines + "Requiremen
     if (chance(0.5) || q === 1) {
       const [intro, items, reqs] = pick(SCENARIOS);
       lines.push(`Question-${q}:`, intro, ...items, '', 'Requirement:');
-      reqs.forEach((t, s) => { lines.push(`${sub(s)}. ${t}   (${int(3, 8)})`); gold.push({ id: `Q${q}(${sub(s)})`, stem: t.slice(0, 30) }); });
+      reqs.forEach((t, s) => { const mk = int(3, 8); lines.push(`${sub(s)}. ${t}   (${mk})`); gold.push({ id: `Q${q}(${sub(s)})`, stem: t.slice(0, 30), marks: mk }); });
     } else {
       const stem = pick(STEMS);
-      lines.push(`Question-${q}:`, `${stem}   (${int(3, 9)})`);
-      gold.push({ id: `Q${q}`, stem: stem.slice(0, 30) });
+      const mk = int(3, 9);
+      lines.push(`Question-${q}:`, `${stem}   (${mk})`);
+      gold.push({ id: `Q${q}`, stem: stem.slice(0, 30), marks: mk });
     }
     lines.push('');
   }
@@ -170,6 +183,17 @@ function makePaper(i) {
   return { id: `paper-${String(i + 1).padStart(2, '0')}`, layout: L.name.replace('layout', ''), text, gold };
 }
 
-const items = Array.from({ length: 60 }, (_, i) => makePaper(i));
-fs.writeFileSync(path.join(__dirname, 'question-split.json'), JSON.stringify(items, null, 1) + '\n');
-console.log(`wrote ${items.length} papers, ${items.reduce((a, p) => a + p.gold.length, 0)} questions`);
+/** The 60 papers, with marks / printed tags on each gold question (same seed → same papers every call). */
+function generate() {
+  r = rng(515151);
+  return Array.from({ length: 60 }, (_, i) => makePaper(i));
+}
+
+module.exports = { generate };
+
+if (require.main === module) {
+  // question-split.json keeps its original shape: id, layout, text and gold ids / stems only
+  const items = generate().map(p => ({ id: p.id, layout: p.layout, text: p.text, gold: p.gold.map(g => ({ id: g.id, stem: g.stem })) }));
+  fs.writeFileSync(path.join(__dirname, 'question-split.json'), JSON.stringify(items, null, 1) + '\n');
+  console.log(`wrote ${items.length} papers, ${items.reduce((a, p) => a + p.gold.length, 0)} questions`);
+}
