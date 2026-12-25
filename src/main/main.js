@@ -1006,6 +1006,11 @@ function setupIpcHandlers() {
     return result;
   });
 
+  // EMAIL-MIDCHAT: a drafting ask that points back at the conversation ("draft an email about this", "write that
+  // as an email", "... what we discussed") stays with the chat model, which has the history; the draft handler has not.
+  const CHAT_BACKREF = /\b(this|these|those|above)\b|\b(that|it)\s+(as|into|in)\b|\b(about|of|on|with|from)\s+(that|it)\b|\b(that|it)\W*$|\bwhat (we|you|i)\b.{0,20}\b(discussed|said|talked|wrote|written|covered)\b|\b(our|the) (chat|conversation|discussion)\b/;
+  const CHAT_TIME_THIS = /\bthis (morning|afternoon|evening|night|week|weekend|month|semester|term|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/g;
+
   // DASH-1: which rule hits are routed in the middle of a conversation
   function midChatCommand(hit, message) {
     const t = String(message).toLowerCase();
@@ -1013,6 +1018,10 @@ function setupIpcHandlers() {
     switch (hit.intent) {
       case 'EMAIL_ATTACHMENT_SAVE': case 'EMAIL_SEARCH': case 'EMAIL_FOCUS': case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
         return true;
+      // EMAIL-MIDCHAT: a rule sentence the code can read ("only show me emails from Rahim"; not "I usually ignore
+      // emails from the library"), and a drafting ask with no recipient yet (the handler asks who it goes to)
+      case 'EMAIL_RULE':   return !!require('../modules/email/email-filter').parseRuleCommand(message);
+      case 'EMAIL_DRAFT':  return !CHAT_BACKREF.test(t.replace(CHAT_TIME_THIS, ' '));
       case 'REMINDER_SET': return /^(please\s+)?(remind me|set (a |an )?reminder)\b/.test(t) && quick();
       case 'VAULT_SAVE':   return /\b(save|store|keep|vault)\b/.test(t) && quick();
       case 'VAULT_SEARCH': return quick();
