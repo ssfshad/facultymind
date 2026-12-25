@@ -677,6 +677,9 @@ function createWeb(o = {}) {
       } finally { t.done(); }
       const answer = typeof r === 'string' ? r : r && !r.error && typeof r.text === 'string' ? r.text : '';
       if (!answer.trim()) {
+        // DASH-SHIELD: the question names a student, so it was not sent. Said as it is, with no way round it
+        // offered (the line used to end "web_search opens a search in the browser instead").
+        if (r && typeof r === 'object' && r.error === 'student_shield') return no(clip(r.detail || 'That question names a student, so I did not send it to the web.', 200) + ' Do not search the web for it another way; tell the user it stays on this PC.', { private: true });
         const why = r && typeof r === 'object' && (r.error || r.detail) ? [r.error, r.detail].filter(Boolean).map(String).join(': ') : 'no answer came back';
         return no('I could not ask the web (' + clip(why, 160) + ')' + instead);
       }

@@ -54,6 +54,37 @@ test('an ask that begins by going somewhere else starts without a look, whatever
   assert.equal(toolAsk('what is the most recent LTS release of Ubuntu'), true);
 });
 
+// "call my mother on her phone" was answered with steps for the person to follow themselves (live, 2026-12-25).
+test('doAsk: something asked to be DONE, whatever the verb', () => {
+  const { doAsk } = require('../companion/src/hands/route');
+  for (const t of [
+    'call my mother on her phone', 'call Mum', 'ring John', 'dial 999', 'print the syllabus', 'print page 3', 'install Zoom', 'uninstall Zoom', 'update Windows',
+    'create a folder called Exams', 'make a study plan for my week', 'cancel my three o\'clock', 'schedule a meeting with the dean on Sunday', 'renew my library books',
+    'water the plants in my office', 'wake me up at seven', 'restart the wifi', 'eject the usb drive', 'sync my calendar', 'tell my class the quiz moved to Sunday',
+    'please restart the wifi', 'can you call my mother', 'could you print the syllabus?', 'I want you to back up my documents', 'hey dash, book the seminar room for Sunday',
+    'help me write an email to the dean', 'show me my calendar', 'look at this and fix the formula', 'test my microphone', 'change wallpaper to the beach photo',
+  ]) assert.equal(doAsk(t), true, t);
+});
+
+test('doAsk: never a question, a how-to, a statement, a request for words, or something said in passing', () => {
+  const { doAsk } = require('../companion/src/hands/route');
+  for (const t of [
+    // questions and how-tos
+    'what is a pivot table', 'who won the match', 'is it going to rain', 'do the students have class tomorrow', 'call my mother?', 'how do I print the syllabus', 'where is the save button',
+    'show me how to insert a table', 'can you hear me', 'could you explain recursion',
+    // statements
+    'my printer is broken', 'the quiz went well', 'I need a break', 'it is too loud in here', 'this is wrong', 'you are great',
+    // requests for words
+    'explain the difference between a list and a tuple', 'tell me a joke', 'tell me about the French revolution', 'give me five quiz questions on sorting', 'translate good morning to Bangla',
+    'calculate 15 percent of 2400', 'summarize the French revolution', 'quiz me on recursion', 'help me understand recursion', 'can you help me with my homework', 'name three sorting algorithms',
+    // said in passing
+    'sounds good', 'nothing much', 'not now', 'love that idea', 'need a break', 'take it easy', 'take care', 'get well soon', 'see you later', 'have a nice day', 'makes sense', 'got it',
+    'thanks a lot', 'never mind', 'good morning', 'hold on', 'wait a second', 'let me think', 'for the record I disagree', 'honestly that was great', 'change of plans', 'one more thing',
+    // too short to judge
+    'print', 'call', '', 'ok',
+  ]) assert.equal(doAsk(t), false, t);
+});
+
 test('saysCannot: a plain answer that says it cannot do what was asked to be DONE', () => {
   const { saysCannot } = require('../companion/src/hands/route');
   assert.equal(saysCannot('call my mother on her phone', "Shihan, I can't place a phone call from here. I can open apps, files and websites on this PC, though."), true);

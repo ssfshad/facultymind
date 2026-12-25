@@ -111,7 +111,8 @@ async function askVisionInstall(localModel) {
 // DASH-SHIELD (2026-12-25): FacultyMind's student guard on DASH's cloud calls (dash2-shield.js). DASH settings'
 // studentShield (no UI; on unless set to false) can turn it off. guard: pii-guard unless a test hands its own.
 function studentShield(guard) {
-  return require('./dash2-shield').createShield({ guard, enabled: () => store.getSettings().studentShield !== false, log: (m) => log('[dash2] ' + m) });
+  // studentShield: true (the default) | 'strict' (a screenshot is held when ANY part of any student's name shows) | false.
+  return require('./dash2-shield').createShield({ guard, enabled: () => store.getSettings().studentShield !== false, strict: () => store.getSettings().studentShield === 'strict', log: (m) => log('[dash2] ' + m) });
 }
 // DASH-OFFLINE-FAST (2026-12-25): the OS flag first, then a TCP connect to where Claude answers (online.js).
 function onlineCheck() {

@@ -11,8 +11,11 @@ const { createShield, IMAGE_LINE, UNCHECKED_LINE } = require('../../main/dash2-s
 
 const IMG = 'data:image/png;base64,AAAA';
 const IDS = [['Nusrat Jahan Mim', 'STUDENT'], ['Nusrat', 'STUDENT'], ['Karim Hossain', 'STUDENT'], ['Karim', 'STUDENT'], ['Hossain', 'STUDENT'], ['221-15-4821', 'SID']].map(([value, kind]) => ({ value, kind }));
-const fakeGuard = { ...piiGuard, createRedactor: () => piiGuard.createRedactor({ identifiers: IDS }), hasStudentIdentifier: (t) => piiGuard.hasStudentIdentifier(t, { identifiers: IDS }) };
-const brokenGuard = { ...fakeGuard, createRedactor: () => { throw new Error('student data key not loaded'); } };
+// knownIdentifiers: the shield's screenshot rule asks for the list itself (a whole name or an ID holds a screen
+// back, one first name does not), so the made-up list answers that too.
+const fakeGuard = { ...piiGuard, knownIdentifiers: () => IDS, createRedactor: () => piiGuard.createRedactor({ identifiers: IDS }), hasStudentIdentifier: (t) => piiGuard.hasStudentIdentifier(t, { identifiers: IDS }) };
+const unreadable = () => { throw new Error('student data key not loaded'); };
+const brokenGuard = { ...fakeGuard, createRedactor: unreadable, knownIdentifiers: unreadable };
 const NAMES = /Nusrat|Jahan|Karim|Hossain|221-15-4821/;
 const settings = { provider: 'gemini', apiKeys: { gemini: 'AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAK', anthropic: 'sk-ant-fake' }, models: { gemini: { fast: 'gemini-x', smart: 'gemini-x' }, anthropic: { fast: 'claude-x', smart: 'claude-x' } } };
 

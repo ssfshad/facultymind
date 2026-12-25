@@ -75,7 +75,7 @@ function looksLikeTable(guard, text) {
  * guard: pii-guard by default (tests hand their own). enabled(): the on/off switch, read at every call
  * (DASH settings' studentShield); a switch that throws leaves the shield on.
  */
-function createShield({ guard = piiGuard, enabled = () => true, log = () => {} } = {}) {
+function createShield({ guard = piiGuard, enabled = () => true, strict = () => false, log = () => {} } = {}) {
   const on = () => { try { return enabled() !== false; } catch (_) { return true; } };
 
   // { system, prompt, turns:[{ role, text }] } -> the same shapes redacted, plus size, restore(text), restoreStream(onDelta).
@@ -105,14 +105,73 @@ function createShield({ guard = piiGuard, enabled = () => true, log = () => {} }
   // The text that travels with a screenshot (never the system prompt: that is DASH's own words and the
   // person's saved facts, not the screen). False when it names a student (a known name, ID or enrolment
   // number, or a DIU-shaped ID) or reads like a roster / marks table. Can't check: false (fail closed).
+  //
+  // What counts as a student record on a SCREEN (changed 2026-12-25 after the first live runs). The first rule
+  // was "any part of any student's name". On a PC with a class list, where a few dozen first names and surnames
+  // cover most people, that held back nearly every browser window: a Chrome profile, a bookmark, a search
+  // result or a sender shared a name with some student (seen live: a pizza search). A screen is now held for:
+  //   1. a student ID or enrolment number (stored, or DIU-shaped);
+  //   2. a student's name: the whole name as stored, or two parts of one student's name side by side
+  //      ("Karim Hossain" when the list has "Md. Karim Hossain");
+  //   3. a roster or marks table;
+  //   4. any part of a student's name on a screen that is about student records: it also says marks,
+  //      attendance, CGPA, class test and the like, or it names three students and says student, roster,
+  //      class list, section or batch.
+  // A first name or surname on its own, on a screen with none of that, is not held. The words that travel
+  // with the picture still pass text(), so that name leaves as a placeholder in them.
+  // strict() (DASH settings' studentShield: 'strict') puts the first rule back.
   function imageAllowed(textWithImage) {
     if (!on()) return true;
     const t = String(textWithImage || '');
     let held;
-    try { held = guard.hasStudentIdentifier(t) ? 'names a student' : (looksLikeTable(guard, t) ? 'reads like a student table' : ''); }
+    try { held = (isStrict() ? (guard.hasStudentIdentifier(t) ? 'names a student' : '') : namesStudentRecord(t)) || (looksLikeTable(guard, t) ? 'reads like a student table' : ''); }
     catch (_) { held = 'could not be checked'; }
     if (held) log('shield: a screenshot stays on this PC (its text ' + held + ')');
     return !held;
+  }
+  const isStrict = () => { try { return typeof strict === 'function' && strict() === true; } catch (_) { return false; } };
+
+  // The students' identifiers with a whole-word matcher each, kept a few seconds (a Hands task asks at every step):
+  //   ids    student IDs and enrolment numbers
+  //   names  whole names as stored, each with the single words in it
+  //   parts  every single name part, and the name of a student stored under one word
+  let idCache = null;
+  function identifiers() {
+    if (idCache && Date.now() - idCache.at < ID_TTL_MS) return idCache;
+    const ids = new Map(), names = new Map(), parts = new Map();
+    for (const { value, kind } of guard.knownIdentifiers()) {     // throws when the list cannot be read
+      const v = String(value || '').trim(), k = v.toLowerCase();
+      if (!v) continue;
+      if (kind !== 'STUDENT') { if (!ids.has(k)) ids.set(k, wordRe(v, 'iu')); }
+      else if (/\s/.test(v)) { if (!names.has(k)) names.set(k, { re: wordRe(v, 'iu'), words: [...new Set(k.split(/\s+/).map((w) => w.replace(/[.,]+$/, '')))] }); }
+      else if (!parts.has(k)) parts.set(k, wordRe(v, 'giu'));
+    }
+    idCache = { at: Date.now(), ids: [...ids.values()], names: [...names.values()], parts };
+    return idCache;
+  }
+  // '' or why this text is a student record.
+  function namesStudentRecord(t) {
+    if (DIU_ID.test(t)) return 'carries a student ID';
+    // A guard that cannot list its students (a test double) is asked the old way.
+    if (typeof guard.knownIdentifiers !== 'function') return guard.hasStudentIdentifier(t) ? 'names a student' : '';
+    const known = identifiers();
+    if (known.ids.some((re) => re.test(t))) return 'carries a student ID';
+    const at = new Map();                                  // name part -> where it shows
+    for (const [k, re] of known.parts) {
+      const where = [];
+      re.lastIndex = 0;
+      for (let m = re.exec(t); m && where.length < 8; m = re.exec(t)) where.push(m.index);
+      if (where.length) at.set(k, where);
+    }
+    for (const n of known.names) {
+      if (n.re.test(t)) return 'shows a student\'s full name';
+      const mine = n.words.filter((w) => at.has(w));
+      if (mine.length >= 2 && sideBySide(mine.map((w) => at.get(w)))) return 'shows a student\'s name';
+    }
+    if (!at.size) return '';
+    if (RECORD_WORDS.test(t)) return 'names a student beside words about marks or attendance';
+    if (at.size >= RECORDS_AT && CLASS_WORDS.test(t)) return 'names several students of a class';
+    return '';
   }
 
   // DASH-TOOLS (2026-12-25): does a file's text hold student RECORDS: a roster, a marks sheet, a class list?
@@ -143,8 +202,23 @@ function createShield({ guard = piiGuard, enabled = () => true, log = () => {} }
   return { on, text, imageAllowed, holdsRecords, webQuestionAllowed, IMAGE_LINE, UNCHECKED_LINE, WEB_LINE, CODE };
 }
 
-// A file whose text names this many different students is a class list, whatever its layout.
+// A file whose text names this many different students is a class list, whatever its layout. On a screen the
+// same count needs a word that says class beside it (imageAllowed, rule 4).
 const RECORDS_AT = 3;
+const ID_TTL_MS = 15000;
+const DIU_ID = /\b\d{3}-\d{2}-\d{3,5}\b/;
+const NAME_GAP = 30;              // characters from one part of a name to another that still read as that name
+const wordRe = (v, flags) => new RegExp('(?<![\\p{L}\\p{M}\\p{N}])' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{M}\\p{N}])', flags);
+// Two different words of one name within a few characters of each other: lists[i] holds where word i shows.
+function sideBySide(lists) {
+  for (let i = 0; i < lists.length; i++) for (let j = i + 1; j < lists.length; j++)
+    for (const a of lists[i]) for (const b of lists[j]) if (Math.abs(a - b) <= NAME_GAP) return true;
+  return false;
+}
+// Words that make a screen one about student records. Narrow on purpose: "results", "course" and "mark as read"
+// are on every other page; "roll" alone is in "roll back".
+const RECORD_WORDS = /\b(?:marks|marks? ?sheets?|attendance|absent(?:ees?)?|roll\s?(?:no|number|#)|ct\s?-?\d|class\s?tests?|quiz(?:zes)?|mid-?terms?|grade ?(?:s|book|sheets?)|c?gpa|enrol(?:l)?ments?|re-?sit|retake|attainment|tabulation|result ?sheets?)\b|ছাত্র|ছাত্রী|শিক্ষার্থী|নম্বর|উপস্থিতি|রোল|ফলাফল/iu;
+const CLASS_WORDS = /\b(?:students?|class ?list|roster|participants|section\s+[a-z0-9]{1,3}|batch\s+\d{1,3})\b/i;
 const RECORDS_SCAN = 200000;      // characters of a file looked at for names (a marks sheet is far smaller)
 const WEB_LINE = 'That question names a student, so I did not send it to the web.';
 // A header row with a name column and at least one marks column is a marks sheet even with no ID column

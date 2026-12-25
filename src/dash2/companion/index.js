@@ -5192,6 +5192,13 @@ function routeAnswerCore(kind, text, source, heardAt) {
   const guideFollowUp = Boolean(guide && guide.recentlyEnded && guide.recentlyEnded() && guide.recent && guide.recent.steps && guide.recent.steps.length) && !(Date.now() - lastPlainAt < 180000);
   // "Help", "can you help me", "um so like": ask back, no screen read, no model.
   if (!guideFollowUp && vagueAsk(kind.text)) { routeLog('-> ask back: "' + kind.text.slice(0, 40) + '"'); sayShort(CLARIFY_LINE, source, heardAt, 'ask back'); return; }
+  // DASH-ASK: something asked to be DONE with a verb no rule knows ("call my mother on her phone", "create a
+  // folder called Exams", "can you renew my library books"). It used to be answered in words: steps for the
+  // person to follow themselves, or "I can't" and nothing more (seen live 2026-12-25). The agent takes it: it
+  // does it, or says it cannot and offers to be taught. A how-to ("how do I…", "where is…") still gets words.
+  // Not from the open room mic: a task starts from the talk key or the keyboard, and what the room says in
+  // passing must not be taken for an order.
+  if (handsOn() && !guideFollowUp && !(source === 'voice' && OPEN_MIC) && HandsRoute.doAsk(kind.text)) { startAgentAsk(kind.text, source, heardAt, 'asked to do'); return; }
   if (!needsScreen(kind.text) && !guideFollowUp) { routeLog('-> plain answer: "' + kind.text.slice(0, 80) + '"'); lastPlainAt = Date.now(); answerPlain(kind.text, source === 'typed' ? 'typed' : 'voice', heardAt); return; }
   if (!Features.GUIDE_ENABLED) { routeLog('-> steps in words (guide is off): "' + kind.text.slice(0, 80) + '"'); answerStepsInWords(kind.text, source, { askedAt: heardAt }); return; }
   routeLog('-> guide: "' + kind.text.slice(0, 80) + '"');
@@ -5247,7 +5254,8 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     if (speechStoppedAt > t0) { outcome = 'stopped'; return; }
     // DASH-CANT: "I can't place a phone call from here." An honest answer to something asked to be DONE, and a
     // dead end unless it leads somewhere: the same two ways forward as the agent's own "I cannot do that yet".
-    const cannot = mayHandOver && learnOn() && HandsRoute.saysCannot(text, spoken);
+    // The same for steps in words that begin with "I can't…" (an ask the routing rules took for a how-to).
+    const cannot = (mayHandOver || (opts.system === Features.STEPS_IN_WORDS_SYSTEM && handsOn())) && learnOn() && HandsRoute.saysCannot(text, spoken);
     if (cannot) { plainCant = { request: String(text || ''), source, endedAt: Date.now() }; routeLog('the answer says it cannot: Teach me is offered'); }
     const answerButtons = cannot ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
     send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', kicker: cannot ? 'not yet' : undefined, style: opts.style || undefined, actions: answerButtons, sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });

@@ -194,6 +194,24 @@ test('cant: the tag is parsed with or without a reason, and it ends the spoken p
   assert.deepEqual(said, ['I cannot print without a printer.']);
 });
 
+// Seen live 2026-12-25: asked what a marks file says, DASH rightly would not read it out, and then offered
+// "Teach me" on that refusal, as if there were a way round it to be taught.
+test('a refusal on purpose (a file of student records) is not a gap: no Teach me, and it says where the file stays', async () => {
+  const records = { actions: { async read_file() { return { ok: false, private: true, report: 'marks.csv holds student records (names or IDs), so I did not hand its text to the AI. Open it in FacultyMind instead.', noLook: true }; } }, plan: async () => null, preview: () => null };
+  const h = harness(['Reading it. [DO:read_file {"path": "Desktop/marks.csv"}]', 'marks.csv holds student records, so its contents stay here and I cannot read them out. [CANT: student records]'], Object.assign({ extras: [records] }, blind));
+  await h.agent.run('what does marks.csv on my desktop say', 'typed');
+  const b = h.finals[h.finals.length - 1];
+  assert.match(b.text, /holds student records/);
+  assert.deepEqual(b.actions.map((a) => a.id), ['dismiss']);
+  assert.equal(b.kicker, 'kept on this PC');
+  assert.equal(h.agent.last.cant, '', 'nothing to teach, nothing for the list');
+  // The same ask ending in plain words (no tag) is shown the same way.
+  const h2 = harness(['Reading it. [DO:read_file {"path": "Desktop/marks.csv"}]', 'That file holds student records, so it stays in FacultyMind.'], Object.assign({ extras: [records] }, blind));
+  await h2.agent.run('what does marks.csv on my desktop say', 'typed');
+  assert.equal(h2.finals[h2.finals.length - 1].kicker, 'kept on this PC');
+  assert.deepEqual(h2.finals[h2.finals.length - 1].actions.map((a) => a.id), ['dismiss']);
+});
+
 test('an ordinary question back to the person is not a "cannot": no Teach me on it', async () => {
   const h = harness(['What should the list say?'], blind);
   await h.agent.run('write my to-do list', 'typed');

@@ -116,6 +116,59 @@ describe('web_answer: a question leaves the PC only when it names no student', (
   });
 });
 
+// Changed after the first live runs (2026-12-25): with a class list of common names, "any part of any
+// student's name" held back most browser windows (a Chrome profile, a bookmark, a search result or a sender
+// shared a name with someone). A screen is held for a student RECORD: an ID, a student's name (whole, or two of
+// its parts side by side), a roster, or a name part on a screen that is about marks, attendance or a class.
+describe('a screenshot is held for a student record, not for a common name on an ordinary screen', () => {
+  const { createShield } = h.src('main/dash2-shield');
+  const shot = (controls, title = 'Inbox - Gmail - Google Chrome') => 'Goal: open the newest email\nFront window: ' + title + '\nControls in the front window (id | type | name | box x,y,w,h as fractions of the screenshot):\n' + controls.map((c, i) => (i + 1) + ' | Button | ' + c + ' | 0.1,0.1,0.1,0.1').join('\n');
+
+  test('held: a student ID, a DIU-shaped ID nobody has, a whole name, two parts of one name, a roster', () => {
+    const s = createShield({ guard });
+    assert.equal(s.imageAllowed(shot(['Search', '221-15-4821'])), false, 'a stored student ID');
+    assert.equal(s.imageAllowed(shot(['Search', 'Result for 231-99-00123'])), false, 'ID-shaped, whoever it is');
+    assert.equal(s.imageAllowed(shot(['Reply', 'From: Karim Hossain'])), false, 'a whole name');
+    assert.equal(s.imageAllowed(shot(['Reply', 'From: KARIM HOSSAIN'])), false, 'in capitals');
+    // The list has "Nusrat Jahan Mim" and "Tanvir Ahmed Sakib": part of a name, or its words the other way round.
+    assert.equal(s.imageAllowed(shot(['Reply', 'From: Nusrat Jahan'])), false, 'two of three parts');
+    assert.equal(s.imageAllowed(shot(['Reply', 'Sakib, Tanvir'])), false, 'surname first');
+    assert.equal(s.imageAllowed('Name\tID\tCT1\nRafi Islam\t231-15-1001\t8\nSadia Akter\t231-15-1002\t9'), false, 'a roster');
+  });
+
+  test('held: a name part on a screen that is about marks, attendance or a class', () => {
+    const s = createShield({ guard });
+    assert.equal(s.imageAllowed(shot(['Karim', 'Attendance: 62%'])), false, 'one first name beside attendance');
+    assert.equal(s.imageAllowed(shot(['Open', 'Farhana'], 'CT-1 marks - Excel')), false, 'one first name in a marks file');
+    assert.equal(s.imageAllowed(shot(['Sakib', 'CGPA 3.41'])), false);
+    assert.equal(s.imageAllowed(shot(['Nusrat', 'Karim', 'Farhana', 'Students of Section B'])), false, 'three first names and the word students');
+  });
+
+  test('not held: first names and surnames on a screen that has nothing to do with student records', () => {
+    const s = createShield({ guard });
+    assert.equal(s.imageAllowed(shot(['Reply', 'Karim'], 'Karim - Chrome')), true, 'a browser profile that shares a first name with one student');
+    assert.equal(s.imageAllowed(shot(['Back', 'Hossain Electronics, Dhaka'])), true, 'a shop that shares a surname');
+    assert.equal(s.imageAllowed(shot(['Karim Uddin', 'Yasmin Akter', 'Ahmed Brothers', 'Mark as read'])), true, 'an inbox: three senders who each share one name with some student');
+    assert.equal(s.imageAllowed(shot(['Hossain Pizza', 'About 1,200,000 results', 'Bookmarks', 'Roll back'], 'order pizza near me - Google Search - Google Chrome')), true, 'the live case: a pizza search');
+    // Two parts of one student's name far apart are two people, not that student.
+    assert.equal(s.imageAllowed(shot(['Karim Uddin', 'Compose', 'Sent', 'Drafts', 'Spam', 'Hossain Electronics'])), true);
+    assert.equal(s.imageAllowed(shot(['Save', 'Open', 'Find'], 'Untitled - Notepad')), true);
+    // The words that travel with that picture still leave as placeholders.
+    const red = s.text({ prompt: shot(['Reply', 'Karim'], 'Karim - Chrome') });
+    assert.ok(red.size >= 1); assert.doesNotMatch(red.prompt, /Karim/); assert.match(red.prompt, /\[STUDENT_\d+\]/);
+  });
+
+  test('strict puts the first rule back; off holds nothing; an unreadable list holds everything', () => {
+    const strict = createShield({ guard, strict: () => true });
+    assert.equal(strict.imageAllowed(shot(['Reply', 'Karim'], 'Karim - Chrome')), false);
+    const off = createShield({ guard, enabled: () => false });
+    assert.equal(off.imageAllowed(shot(['From: Karim Hossain'])), true);
+    const broken = createShield({ guard: Object.assign({}, guard, { knownIdentifiers() { throw new guard.PiiGuardError('student data key not loaded'); } }) });
+    assert.equal(broken.imageAllowed(shot(['Save'], 'Untitled - Notepad')), false, 'cannot check: no screenshot leaves');
+    assert.match(HOST_SRC, /strict: \(\) => store\.getSettings\(\)\.studentShield === 'strict'/);
+  });
+});
+
 describe('the hooks DASH is started with', () => {
   test('the file reader is the app\'s own, the student check and the web run go through the shield', () => {
     assert.match(HOST_SRC, /desktopResearch: \(question, o\) => sources\.research\(question, o\)/);

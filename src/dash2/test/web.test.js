@@ -333,6 +333,13 @@ test('web_answer: the question goes through as asked, the answer comes back, and
   assert.equal(n.ok, false); assert.equal(n.report, 'I could not ask the web: no web search is set up here; web_search opens a search in the browser instead');
   assert.match((await t.run('web_answer', {})).report, /ask what/);
   assert.match((await t.run('web_answer', { question: 'x'.repeat(1001) })).report, /too long/);
+  // DASH-SHIELD: a question the host would not send because it names a student. Said as it is, marked as a
+  // refusal on purpose, and with no "search in the browser instead": that would be the same name, sent another way.
+  const held = setup({ web: { research: async () => ({ error: 'student_shield', detail: 'That question names a student, so I did not send it to the web.' }) } });
+  const s = await held.run('web_answer', { question: 'what scholarship can Karim Hossain apply for' });
+  assert.equal(s.ok, false); assert.equal(s.private, true);
+  assert.match(s.report, /^That question names a student, so I did not send it to the web\./);
+  assert.doesNotMatch(s.report, /web_search opens|in the browser instead/);
 });
 
 test('download: the card names the file, the site and the folder; the file lands whole; undo sends it to the Recycle Bin', async () => {

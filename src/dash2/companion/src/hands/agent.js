@@ -328,6 +328,8 @@ class HandsAgent {
         if (r.ok && OPENERS.has(action.name)) T.openGrace = OPEN_GRACE_READS;
         if (ON_SCREEN.has(action.name)) T.sighted = true;                 // from here on the task is on the screen
         if (r.ok && PRIVATE_READS.has(action.name)) { T.tainted = true; ctx.tainted = true; }
+        // A step refused on purpose (a file of student records is not read out): nothing to be taught here.
+        if (!r.ok && r.private) T.kept = true;
         if (r.ok && this.d.actions.noteDone) { try { this.d.actions.noteDone(this.runId, action.name); } catch (_) { /* a note never breaks a step */ } }
         results.push({ action: action.name, ok: Boolean(r.ok), report: r.report || (r.ok ? 'done' : 'failed'), unverified: Boolean(r.unverified) });
         // The log stays on this PC, but a file's or a page's words are not what it is for: one line of them.
@@ -490,9 +492,12 @@ class HandsAgent {
     this.d.retract();
     // DASH-CANT: a task DASH could not do (it said so, or it got stuck) ends on two ways forward
     // besides OK: the person can teach it the steps, or keep the ask on a list for later.
-    const teachable = outcome === 'cant' || outcome === 'stuck';
+    // Not when the task ended on something DASH keeps from the AI on purpose (a file of student records): that
+    // is a rule, not a gap, and "Teach me" would promise a way round it (seen live 2026-12-25).
+    const kept = Boolean(T.kept) && (outcome === 'cant' || outcome === 'stuck' || outcome === 'asked');
+    const teachable = (outcome === 'cant' || outcome === 'stuck') && !kept;
     const buttons = teachable ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
-    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
+    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : kept ? 'kept on this PC' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
     this.d.log('finish ' + outcome + ' after ' + T.history.length + ' steps: ' + clip(text, 80));
     this.gen++;
     this.state = 'idle';

@@ -68,6 +68,19 @@ describe('a question that needs an action reaches the agent', () => {
     assert.equal((INDEX.match(/plainAnswerSystem\(\)/g) || []).length >= 3, true);
   });
 
+  // Live 2026-12-25: "call my mother on her phone" was answered with steps for the person to follow themselves.
+  test('something asked to be DONE with a verb no rule knows is the agent\'s, before any answer in words', () => {
+    const core = between(INDEX, 'function routeAnswerCore(', '\n}\n');
+    const at = core.indexOf('HandsRoute.doAsk(kind.text)');
+    assert.ok(at > 0 && at < core.indexOf("'-> plain answer") && at < core.indexOf("'-> steps in words"));
+    assert.match(core, /if \(handsOn\(\) && !guideFollowUp && !\(source === 'voice' && OPEN_MIC\) && HandsRoute\.doAsk\(kind\.text\)\) \{ startAgentAsk\(kind\.text, source, heardAt, 'asked to do'\); return; \}/);
+    // …and an answer in words that says it cannot (plain, or steps in words) carries Teach me and Add to my list.
+    const plain = between(INDEX, 'async function answerPlain(', '\n}\n');
+    assert.match(plain, /const cannot = \(mayHandOver \|\| \(opts\.system === Features\.STEPS_IN_WORDS_SYSTEM && handsOn\(\)\)\) && learnOn\(\) && HandsRoute\.saysCannot\(text, spoken\);/);
+    assert.match(plain, /\{ id: 'teach-me', label: 'Teach me', primary: true \}, \{ id: 'wish-keep', label: 'Add to my list' \}/);
+    assert.match(INDEX, /lastCant: lastCannot,/);
+  });
+
   test('the open room mic never starts the agent, whatever the route', () => {
     const start = between(INDEX, 'function startAgentAsk(', '\n}\n');
     assert.ok(start.indexOf("source === 'voice' && OPEN_MIC") < start.indexOf('getAgent().run('));

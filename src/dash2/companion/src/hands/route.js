@@ -64,6 +64,44 @@ function looksFirst(text) {
   return SCREEN_VERB.test(t) || SCREEN_THING.test(t);
 }
 
+// ---- something asked to be DONE, with a verb no rule knows ----
+// "call my mother on her phone", "book the seminar room for Sunday", "cancel my three o'clock": not a question
+// and not a how-to. Such an ask used to get "steps in words" (the guide's answer, with the guide switched off):
+// DASH told the person how to do it themselves (seen live 2026-12-25). It is the agent's: it does it, or it
+// says it cannot and offers to be taught. Judged by what the ask is NOT, since no list of verbs is ever complete.
+//
+// Two things make an ask one of these: its first word is a verb for something done in the world or on the PC
+// ("call Mum", "install Zoom", "create a folder called Exams"), or it has the shape of an order: a word, then
+// my / the / a / me / it… ("water the plants", "renew my library books"). Neither list is complete, and need
+// not be: an ask both miss gets the answer in words it always got, and that answer offers Teach me when it
+// says it cannot (saysCannot below).
+// Never one of these: a question, a how-to, a statement ("my printer is broken", "the quiz went well"), a
+// request for words ("explain…", "tell me…", "translate…"), a reaction ("sounds good", "love that idea").
+const DO_LEAD = '(?:(?:hey|hi|hello|yo|ok|okay|so|um|uh|please|kindly|dash|can you|could you|would you|will you|can u|just|now|go ahead and|i want you to|i need you to|i\'d like you to|i would like you to|help me to|help me)[\\s,]+)*';
+const DO_LEAD_RE = new RegExp('^\\s*' + DO_LEAD, 'i');
+const POLITE = /^\s*(?:(?:hey|hi|hello|yo|ok|okay|so|um|uh|dash)[\s,]+)*(?:please|kindly|can you|could you|would you|will you|can u|i want you to|i need you to|i'd like you to|i would like you to|go ahead and)\b/i;
+const ASKS_A_QUESTION = /^(?:what|who|whom|whose|when|where|why|which|how|is|are|was|were|am|do|does|did|has|have|had|should|shall|will|would|can|could|may|might|must)\b/i;
+const NOT_A_REQUEST = /^(?:i|i'm|im|i've|i'll|i'd|it|it's|its|this|that|these|those|there|the|a|an|my|our|your|his|her|their|he|she|they|we|you|good (?:morning|afternoon|evening|night)|hello|hi|hey|thanks|thank you|bye|goodbye|ok|okay|yes|yeah|yep|no|nope|sure|cool|nice|great|wow|well|maybe|sorry|never ?mind)\b/i;
+// Said, not asked: a reaction, a thought with its "I" dropped, a filler, a word that starts a clause.
+const SAYS_NOT_ASKS = /^(?:love|like|hate|need|want|wish|hope|think|guess|suppose|feel|know|mean|see|bet|doubt|wonder|believe|remember|forgot|forget|got|getting|having|sounds|looks|seems|feels?|makes|works|depends|not|nothing|nobody|none|same|only|also|too|very|such|pretty|quite|really|oh|ah|hmm+|haha+|lol|oops|damn|wait|hold|let|lets|let's|one|two|three|all|both|either|neither|every|some|any|more|less|many|much|most|few|here|now|then|today|tomorrow|yesterday|tonight|later|soon|never|always|perhaps|probably|fine|right|alright|correct|wrong|true|false|good|bad|awesome|perfect|excellent|amazing|brilliant|interesting|funny|weird|strange|actually|honestly|finally|basically|literally|seriously|obviously|clearly|apparently|hopefully|luckily|sadly|anyway|anyways|btw|fyi|listen|man|dude|bro|guys|god|gosh|yay|ugh|meh|about|of|on|in|at|for|with|from|to|into|onto|over|under|and|or|but|if|while|because|since|as|than|also|plus|per|via|by|between|among|after|before|during|until|unless|though|although|whether|unlike|say|said|says)\b/i;
+// Asked for words, not for a deed. ("Tell my class the quiz moved" is a deed; "tell me…" is words.)
+const WORDS_VERB = /^(?:explain|describe|define|summari[sz]e|sum up|recap|translate|calculate|compute|convert|(?:tell|give|teach|quiz|test|ask) (?:me|us)|name|suggest|recommend|advise|help|answer|imagine|consider|compare|contrast|discuss|elaborate|clarify|simplify|rephrase|paraphrase|estimate|predict|solve|prove|derive|spell|pronounce|count|brainstorm|outline)\b/i;
+// Said in passing, though it reads like an order.
+const IN_PASSING = /^(?:take (?:it easy|care|your time)|get (?:well|lost|real)|make (?:sense|it stop)|leave (?:it|me alone)|drop it|hang on|come on|go on|shut up|screw (?:it|that)|bless you|excuse me|pardon me|beg your pardon|see you|catch you later|have a (?:good|nice|great|lovely) \w+|start (?:over|again)|keep (?:it up|going|up the good work))\b/i;
+const DO_VERB = /^(?:call|phone|ring|dial|facetime|skype|whatsapp|print|scan|fax|install|uninstall|reinstall|update|upgrade|restart|reboot|run|launch|kill|quit|cancel|schedule|reschedule|postpone|reserve|buy|purchase|pay|renew|connect|disconnect|pair|unpair|sync|back ?up|restore|compress|zip|unzip|extract|eject|record|import|export|publish|invite|join|accept|decline|snooze|archive|unsubscribe|subscribe|register|enrol+|lock|unlock|fix|repair|clear|empty|wipe|reset|enable|disable|activate|deactivate|increase|decrease|raise|lower|dim|brighten|notify|announce|forward|transfer|track|locate|create|make|build|generate|draw|design|edit|crop|resize|rotate|merge|split|trim|duplicate|clone|encrypt|decrypt|protect|start|change|shut ?down|hibernate|log (?:out|off)|sign (?:out|off)|wake|look at)\b(?!\s+of\b)/i;
+const OBJECT_NEXT = /^[a-z][a-z'-]*\s+(?:my|the|a|an|me|us|him|her|them|it|this|that|these|those|some|all|every|each|both|any|our|your|his|their|up|off|out|down)\b/i;
+function doAsk(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 400 || HOWTO.test(t)) return false;
+  const rest = t.replace(DO_LEAD_RE, '').trim();
+  const words = rest.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return false;
+  if (ASKS_A_QUESTION.test(rest) || NOT_A_REQUEST.test(rest) || SAYS_NOT_ASKS.test(rest) || WORDS_VERB.test(rest) || IN_PASSING.test(rest)) return false;
+  // "call my mother?" after "can you" is a request; a bare "…?" is a question.
+  if (/\?\s*$/.test(t) && !POLITE.test(t)) return false;
+  return DO_VERB.test(rest) || (words.length >= 3 && OBJECT_NEXT.test(rest));
+}
+
 // ---- a plain answer that says it cannot ----
 // "I can't place a phone call from here." The answer is honest, and a dead end: the bubble then offers the
 // same two ways forward as the agent's own "I cannot do that yet" (Teach me, Add to my list). Only the first
@@ -116,4 +154,4 @@ function needGate(onPiece) {
 // The same decision for a reply that came back whole.
 const isNeed = (text) => NEED_RE.test(String(text || '')) && String(text || '').replace(NEED_RE, '').trim().length < 12;
 
-module.exports = { toolAsk, looksFirst, saysCannot, needGate, isNeed, NEED_LINE, NEED_RE };
+module.exports = { toolAsk, looksFirst, doAsk, saysCannot, needGate, isNeed, NEED_LINE, NEED_RE };
