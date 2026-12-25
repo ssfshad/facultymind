@@ -563,13 +563,25 @@ const ShadSyncModule = (() => {
       const head = el('tr');
       ['Question', 'Max', "Bloom's", 'CLO assessed'].forEach(h => head.append(el('th', h, 'text-align:left;padding:4px 8px;border-bottom:1px solid var(--border)')));
       table.append(head);
+      const cell = 'padding:3px 8px;border-bottom:1px solid var(--border-light);vertical-align:top';
+      const sub = 'font-size:11px;color:var(--text-secondary);margin-top:2px';
       j.paper.questions.forEach(q => {
         const tr = el('tr');
-        const qCell = el('td', 'Q' + q.num, 'padding:3px 8px;border-bottom:1px solid var(--border-light)');
+        // JOIN-LABELS: the question as the paper numbers it ("S2-Q1" when a section restarts the numbering),
+        // and its "Or" alternatives, each with its own level
+        const alts = Array.isArray(q.alternatives) && q.alternatives.length > 1 ? q.alternatives : null;
+        const altName = (a) => (a.ids && a.ids.length ? a.ids.join(' + ') : 'Option ' + a.option);
+        const qCell = el('td', null, cell);
+        qCell.className = 'ss-join-q';
         qCell.title = q.text;
-        tr.append(qCell, el('td', q.max_marks == null ? '?' : String(q.max_marks), 'padding:3px 8px;border-bottom:1px solid var(--border-light)'),
-                  el('td', q.bloom_level || '–', 'padding:3px 8px;border-bottom:1px solid var(--border-light)'));
-        const td = el('td', null, 'padding:3px 8px;border-bottom:1px solid var(--border-light)');
+        qCell.append(el('div', q.label || 'Q' + q.num));
+        if (alts) {
+          const names = alts.map(altName);
+          qCell.append(el('div', 'Either ' + names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1], sub));
+        }
+        const level = alts ? alts.map(a => a.bloom_level || '–').join(' or ') : (q.bloom_level || '–');
+        tr.append(qCell, el('td', q.max_marks == null ? '?' : String(q.max_marks), cell), el('td', level, cell));
+        const td = el('td', null, cell);
         const sel = document.createElement('select');
         sel.className = 'ss-import-clo';
         const codes = j.clos.length ? j.clos.map(c => c.code) : ['CLO1', 'CLO2', 'CLO3', 'CLO4', 'CLO5', 'CLO6'];
@@ -581,13 +593,21 @@ const ShadSyncModule = (() => {
           sel.append(o);
         });
         pendingImport.cloChoice[q.num] = sel.value;
-        sel.addEventListener('change', () => { pendingImport.cloChoice[q.num] = sel.value; });
-        td.append(sel);
+        // where this row's CLO came from: printed on the paper, or suggested (check it)
+        const source = el('div', q.clo_source === 'printed' ? 'Printed on the paper' : 'Suggested, please check', sub);
+        source.className = 'ss-join-source';
+        source.dataset.source = q.clo_source === 'printed' ? 'printed' : 'suggested';
+        sel.addEventListener('change', () => {
+          pendingImport.cloChoice[q.num] = sel.value;
+          source.textContent = 'Your choice';
+          source.dataset.source = 'teacher';
+        });
+        td.append(sel, source);
         tr.append(td);
         table.append(tr);
       });
       parts.push(table);
-      parts.push(el('div', "CLOs are suggested from each question's Bloom's level. Check them before importing.", 'margin-top:6px;font-size:12px;color:var(--text-secondary)'));
+      parts.push(el('div', 'A CLO printed on the paper next to a question is used as it is. Where the paper prints none, the CLO is suggested from the words the question shares with each CLO, then from its Bloom\'s level. Check each one before importing.', 'margin-top:6px;font-size:12px;color:var(--text-secondary)'));
       if (j.paper.unused.length) parts.push(el('div', `Not in this sheet: ${j.paper.unused.join(', ')} (ignored).`, 'margin-top:6px;font-size:12px;color:var(--text-secondary)'));
     }
     if (j.problems.length) {
@@ -626,7 +646,9 @@ const ShadSyncModule = (() => {
     if (courseSel.value) loadAttainment(courseSel.value);
   }
 
-  window.ShadSyncModule = { init, renderDataForm };
+  window.ShadSyncModule = { init, renderDataForm,
+    // for tests: the marks-sheet join table (tests/unit/join-labels.test.js)
+    _testing: { renderJoin, setPending(p) { pendingImport = p; } } };
   return window.ShadSyncModule;
 })();
 
