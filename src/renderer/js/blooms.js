@@ -11,6 +11,8 @@ const BloomsModule = (() => {
 
   // Messages use the app's toast (diu-portal.js), never a blocking alert box.
   const toast = (msg, type = '', ms = 4000) => (typeof diuToast === 'function' ? diuToast(msg, type, ms) : console.warn(msg));
+  // UI-DARK pass 2: the design layer's line icons (js/icons.js) instead of emoji in labels this file writes
+  const I = (name) => (typeof window.fmIcon === 'function' ? window.fmIcon(name) : '');
 
   // ── Shared elements ──────────────────────────────────────────────────────
   const uploadArea = document.getElementById('blooms-upload-area');
@@ -58,27 +60,23 @@ const BloomsModule = (() => {
 
     const toggleHtml = `
       <div id="blooms-mode-toggle" class="fm-tab-bar">
-        <button id="btn-mode-lesson" class="fm-tab active">📄 Lesson Plan</button>
-        <button id="btn-mode-clo"    class="fm-tab">🎯 CLO Mapper</button>
-        <button id="btn-mode-kb"     class="fm-tab">📚 Knowledge Base</button>
-        <button id="btn-mode-syllabus" class="fm-tab">📋 Syllabus Doctor</button>
+        <button id="btn-mode-lesson" class="fm-tab active">${I('file-text')}Lesson Plan</button>
+        <button id="btn-mode-clo"    class="fm-tab">${I('target')}CLO Mapper</button>
+        <button id="btn-mode-kb"     class="fm-tab">${I('book')}Knowledge Base</button>
+        <button id="btn-mode-syllabus" class="fm-tab">${I('clipboard-check')}Syllabus Doctor</button>
       </div>
 
       <!-- CLO Mapper section (hidden by default) -->
       <div id="blooms-clo-section" class="hidden">
         <div style="margin-bottom:12px;">
-          <label style="font-size:12px; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:.5px;">
-            Course Code
-          </label>
+          <label class="blooms-field-label" for="blooms-clo-course">Course code</label>
           <input id="blooms-clo-course" type="text" placeholder="e.g. ICE301"
             style="width:100%; margin-top:4px; padding:8px 12px; border-radius:6px;
                    border:1px solid var(--border); background:var(--bg-input);
                    color:var(--text); font-size:13px; box-sizing:border-box;" />
         </div>
         <div style="margin-bottom:12px;">
-          <label style="font-size:12px; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:.5px;">
-            CLO Text
-          </label>
+          <label class="blooms-field-label" for="blooms-clo-textarea">Question paper or CLO text</label>
           <textarea id="blooms-clo-textarea" rows="6"
             placeholder="Paste your CLOs here, or upload a document above...&#10;&#10;Example:&#10;CLO1: Students will be able to recall fundamental networking concepts.&#10;CLO2: Students will be able to design a secure network topology."
             style="width:100%; margin-top:4px; padding:10px 12px; border-radius:6px;
@@ -90,7 +88,7 @@ const BloomsModule = (() => {
           style="width:100%; padding:10px; border-radius:8px; border:none;
                  background:var(--text-active); color:#fff; font-size:14px;
                  font-weight:600; cursor:pointer;">
-          🔍 Analyze CLOs
+          ${I('search')}Analyze CLOs
         </button>
         <div id="blooms-clo-result" class="hidden" style="margin-top:20px;"></div>
         <div id="blooms-saved-analyses" style="margin-top:20px;"></div>
@@ -178,7 +176,7 @@ const BloomsModule = (() => {
         <div id="syllabus-manual-section" class="hidden" style="margin-bottom:12px;">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
             <div>
-              <label style="font-size:11px; font-weight:600; color:var(--text-dim); text-transform:uppercase;">Course Outcomes</label>
+              <label class="blooms-field-label" for="syllabus-cos-input">Course outcomes</label>
               <textarea id="syllabus-cos-input" rows="6" placeholder="CO1: Demonstrate the ability to...
 CO2: Apply circuit analysis techniques to...
 CO3: Design and analyze AC/DC circuits..."
@@ -188,7 +186,7 @@ CO3: Design and analyze AC/DC circuits..."
                        box-sizing:border-box; font-family:inherit;"></textarea>
             </div>
             <div>
-              <label style="font-size:11px; font-weight:600; color:var(--text-dim); text-transform:uppercase;">Weekly Topics (one per line)</label>
+              <label class="blooms-field-label" for="syllabus-weeks-input">Weekly topics (one per line)</label>
               <textarea id="syllabus-weeks-input" rows="6" placeholder="Week 1: Introduction to circuits, Ohm's law
 Week 2: Nodal analysis, mesh analysis
 Week 3: Thevenin's theorem, Norton's theorem
@@ -338,7 +336,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       renderPlan(res.plan);
       // Desktop notification — lesson plan ready
       if (window.api && window.api.notify) {
-        window.api.notify.send('📄 Lesson Plan Ready', "Bloom's analysis complete — your lesson plan is ready", true);
+        window.api.notify.send('Lesson plan ready', "Bloom's analysis is done. Your lesson plan is ready to review.", true);
       }
     } catch (e) {
       toast('Error generating lesson plan: ' + e.message, 'error', 6000);
@@ -437,7 +435,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       // Desktop notification — CLO mapping complete
       if (window.api && window.api.notify) {
         window.api.notify.send(
-          '🎯 CLO Mapping Complete',
+          'CLO mapping done',
           `Analysis for ${courseCode || 'your course'} is ready to review`,
           true
         );
@@ -446,7 +444,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       setProgress(`❌ ${e.message}`, '');
       toast('CLO analysis failed: ' + e.message, 'error', 6000);
     } finally {
-      if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.textContent = '🔍 Analyze CLOs'; }
+      if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.innerHTML = I('search') + 'Analyze CLOs'; }
     }
   }
 
@@ -713,7 +711,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     // Recommendations
     const recHtml = recs.length
       ? `<div style="margin-top:16px; padding:12px; background:var(--bg-input); border-radius:8px;">
-           <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim);">Recommendations</strong>
+           <strong class="blooms-quiz-label">Recommendations</strong>
            <ul style="margin:8px 0 0 0; padding-left:18px; font-size:13px; color:var(--text);">
              ${recs.map(r => `<li style="margin-bottom:4px;">${escapeHtml(r)}</li>`).join('')}
            </ul>
@@ -776,9 +774,9 @@ Week 3: Thevenin's theorem, Norton's theorem
       </div>
       ${recHtml}
       <div style="display:flex; gap:10px; margin-top:20px;">
-        <button id="btn-clo-copy-md" class="btn-ghost small">📋 Copy as Markdown</button>
-        <button id="btn-clo-export-pdf" class="btn-primary small">📄 Export as PDF</button>
-        <button id="btn-clo-shadow-edit" class="btn-ghost small" style="margin-left:auto;">📝 Shadow Edit</button>
+        <button id="btn-clo-copy-md" class="btn-ghost small">Copy as Markdown</button>
+        <button id="btn-clo-export-pdf" class="btn-primary small">Export as PDF</button>
+        <button id="btn-clo-shadow-edit" class="btn-ghost small" style="margin-left:auto;">Shadow Edit</button>
       </div>`;
 
     container.classList.remove('hidden');
@@ -877,7 +875,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           const md = buildCloMarkdown();
           await navigator.clipboard.writeText(md);
           const orig = copyBtn.textContent;
-          copyBtn.textContent = '✓ Copied!';
+          copyBtn.textContent = 'Copied';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
           toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
@@ -900,7 +898,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
-          pdfBtn.textContent = '📄 Export as PDF';
+          pdfBtn.textContent = 'Export as PDF';
         }
       });
     }
@@ -1141,18 +1139,18 @@ Week 3: Thevenin's theorem, Norton's theorem
       const quizzes = (item.quiz_questions || []).map(q => `<li>${escapeHtml(q)}</li>`).join('');
 
       return `
-      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:#fff; color:#111827">
+      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:var(--bg-card); color:var(--text)">
         <div style="display:flex; justify-content:space-between; margin-bottom:10px">
           <h4 style="margin:0; font-size:15px">${escapeHtml(item.topic)}</h4>
           <div style="display:flex; gap:8px">
-            <span style="font-size:11px; padding:3px 8px; border-radius:12px; background:${bColor}; color:#fff">${escapeHtml(item.bloom_level)} ${escapeHtml(item.bloom_name)}</span>
-            <span style="font-size:11px; padding:3px 8px; border-radius:12px; background:#E2E8F0; color:#1E293B">Suggests ${escapeHtml(item.suggested_clo)}</span>
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:${bColor}; color:#fff">${escapeHtml(item.bloom_level)} ${escapeHtml(item.bloom_name)}</span>
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:var(--bg-input); color:var(--text-secondary)">Suggests ${escapeHtml(item.suggested_clo)}</span>
           </div>
         </div>
         <p style="font-size:13px; margin:0 0 10px 0; color:var(--text-dim)"><strong>Outcome:</strong> ${escapeHtml(item.learning_outcome)}</p>
         <p style="font-size:13px; margin:0 0 10px 0; color:var(--text-dim)"><strong>Activity:</strong> ${escapeHtml(item.teaching_activity)}</p>
         <div style="background:var(--bg-input); border-radius:6px; padding:10px;">
-          <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim)">Quizzes:</strong>
+          <strong class="blooms-quiz-label">Quiz questions</strong>
           <ul style="margin:5px 0 0 0; padding-left:20px; font-size:13px; color:var(--text)">${quizzes}</ul>
         </div>
       </div>`;
@@ -1567,7 +1565,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           const md = buildSyllabusMarkdown(result);
           await navigator.clipboard.writeText(md);
           const orig = copyBtn.textContent;
-          copyBtn.textContent = '✓ Copied!';
+          copyBtn.textContent = 'Copied';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
           toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
@@ -1590,7 +1588,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
-          pdfBtn.textContent = '📄 Export as PDF';
+          pdfBtn.textContent = 'Export as PDF';
         }
       });
     }
