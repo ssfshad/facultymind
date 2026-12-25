@@ -410,8 +410,10 @@ const ShadSyncModule = (() => {
     btn.textContent = 'Export BAETE Report';
     btn.disabled = false;
     
-    if(res.ok) toast('BAETE report saved to: ' + res.path, 'success', 8000);
-    else toast('Error exporting PDF: ' + res.error, 'error', 6000);
+    // SWEEP-TEXT: say where the PDF went (the reply names the place: Desktop, Documents or home
+    // folder) and never show a raw error; export-dir's own message is already a plain sentence.
+    if (res.ok) toast('BAETE report saved to your ' + (res.place || 'computer') + ': ' + res.path, 'success', 8000);
+    else toast(/^The report could not be saved/.test(String(res.error || '')) ? res.error : 'The BAETE report could not be saved as a PDF. Press Export again; if it fails again, restart FacultyMind.', 'error', 6000);
   }
 
   // ── Marks sheet import ──────────────────────────────────────────

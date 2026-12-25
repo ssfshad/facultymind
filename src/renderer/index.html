@@ -1087,7 +1087,7 @@
           </div>
           <div class="settings-group">
             <h3>Google OAuth (Gmail)</h3>
-            <p class="settings-hint">Required for Email Intelligence. Get credentials from <strong>console.cloud.google.com</strong> → APIs &amp; Services → Credentials → Create OAuth 2.0 Client ID (Desktop app). Add <code>http://localhost:3000/oauth2callback</code> as an authorized redirect URI.</p>
+            <p class="settings-hint">Required for Email Intelligence. Get credentials from <strong>console.cloud.google.com</strong> → APIs &amp; Services → Credentials → Create OAuth 2.0 Client ID, application type <strong>Desktop app</strong>. No redirect address needs to be added: sign-in opens a page on this computer (<code>127.0.0.1</code>, on a free port), which a Desktop app client accepts.</p>
             <div class="form-row" style="margin-bottom:8px;">
               <label style="font-size:12px;font-weight:600;color:var(--text-dim);text-transform:uppercase;">Client ID</label>
               <input type="password" id="google-client-id" placeholder="162140…apps.googleusercontent.com" autocomplete="off"
