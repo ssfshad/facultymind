@@ -98,5 +98,21 @@ describe('EMAIL-P4: the drafting phrases through ai:send', () => {
     assert.equal(sent[0].body, 'Dear Registrar,\n\nYes, the list is correct.\n\nBest regards,');
   });
 
+  test('EMAIL-P9: rule sentences through ai:send call no model (the intent by rules, the rule by code)', async () => {
+    const sources = [];
+    const realClassify = aiRouter.classifyIntent;
+    aiRouter.classifyIntent = async (m, o) => { const r = await realClassify(m, o); sources.push(r.source); return r; };
+    try {
+      for (const s of ['today only show me emails from Rahim', 'make the dean a VIP', 'what are my email rules', 'clear my email rules']) {
+        const r = await send(s);
+        assert.equal(r.ok, true, r.error);
+        assert.equal(r.intent, 'EMAIL_RULE', s);
+        assert.doesNotMatch(r.text, /couldn't understand|could not be read/, s);
+      }
+    } finally { aiRouter.classifyIntent = realClassify; }
+    assert.deepEqual(sources, ['rule', 'rule', 'rule', 'rule'], 'classified by the rules, not by a model');
+    assert.equal(modelCalls.length, 0, 'no model call at all');
+  });
+
   test('cleanup: the model stub is removed', () => { aiRouter.send = realSend; assert.equal(aiRouter.send, realSend); });
 });

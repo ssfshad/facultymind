@@ -167,13 +167,17 @@ const RULES = [
     return null;
   },
 
-  // ── EMAIL_RULE: which emails to show / hide ──────────────────────────────
-  // "only student mails today", "no advertisements today", "show all emails": read by rules (email-filter.js).
-  (m) => (require('../email/email-filter').parseFilterCommand(m) ? { intent: 'EMAIL_RULE' } : null),
+  // ── EMAIL_RULE: which emails to show / hide, by category or sender, and VIPs ──
+  // "only student mails today", "no advertisements today", "show all emails", EMAIL-P9: "only show me emails
+  // from Rahim today", "mute X", "make the dean a VIP", "what are my email rules": read by rules (email-filter.js).
+  // Every rule sentence is classified here, so none of them goes to a model for its intent either.
+  (m) => (require('../email/email-filter').parseRuleCommand(m) ? { intent: 'EMAIL_RULE' } : null),
   (m, t) => {
-    if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;
     if (/\b(draft|write|compose|reply|respond)\b/.test(t)) return null;
-    if (/\b(ignore|hide|mute|block|filter out|stop showing|don'?t show|never show|only show|prioriti[sz]e|low priority|don'?t notify|dekhabe na|ignore koro|priority dao|shudhu .* dekhao)\b/.test(t)) {
+    // a VIP sentence the rules could not read still goes to the rule handler (it answers with the forms)
+    if (/\bvips?\b/.test(t) && /\b(make|add|remove|mark|set|list|show|who|my|delete|unmark)\b/.test(t)) return { intent: 'EMAIL_RULE' };
+    if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;
+    if (/\b(ignore|hide|mute|unmute|block|filter out|stop showing|don'?t show|never show|only show|prioriti[sz]e|low priority|don'?t notify|dekhabe na|ignore koro|priority dao|shudhu .* dekhao)\b/.test(t)) {
       return { intent: 'EMAIL_RULE' };
     }
     return null;

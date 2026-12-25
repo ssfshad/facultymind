@@ -262,28 +262,16 @@ function nameIn(text, req) {
 }
 
 // ── people: who a name means (D22) ──────────────────────────────────────────
+// One whole-word matcher for the app (email-filter.js): the email rules use it too ("only emails from Rahim").
 
-const SKIP_WORDS = new Set(['the', 'my', 'our', 'a', 'an', 'of', 'dr', 'prof', 'professor', 'mr', 'mrs', 'ms', 'miss', 'sir', 'madam']);
-const BN_GENITIVE = /(?:ের|এর|র)$/u;   // "রহিমের" (Rahim's) -> "রহিম"
-const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+const EF = require('./email-filter');
+const words = EF.tokens;
 
 /** The words that must all appear in a sender (whole words), or one address. */
-function nameKey(name) {
-  const addr = require('./email-send-parse').addressIn(name);
-  if (addr && /@/.test(String(name))) return { address: addr, words: [] };
-  return { address: null, words: words(name).filter(w => !SKIP_WORDS.has(w)) };
-}
+function nameKey(name) { return EF.senderKey(name) || { label: '', words: [], address: null }; }
 
 /** Does this email's sender carry every word of the name (or the address)? "Rahim" never matches "Rahima". */
-function senderMatches(key, e) {
-  const from = String(e && e.from_email || '').toLowerCase();
-  if (key.address) return from === key.address;
-  if (!key.words.length) return false;
-  const toks = new Set([...words(e && e.from_name), ...words(from.split('@')[0])]);
-  return key.words.every(w => toks.has(w)
-    || (w.length > 3 && w.endsWith('s') && toks.has(w.slice(0, -1)))           // "rahims email"
-    || ([...w].length > 2 && BN_GENITIVE.test(w) && toks.has(w.replace(BN_GENITIVE, ''))));
-}
+function senderMatches(key, e) { return EF.senderMatches(key, e, { domains: false }); }
 
 /** A read-only Gmail search (users.messages.list + metadata), or null when Gmail is not reachable. */
 async function searchGmail(q, deps = {}) {
