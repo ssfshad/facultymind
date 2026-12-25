@@ -1,8 +1,8 @@
 'use strict';
 // EMAIL-P5 (audit 2026-12-25, D5/D6/D21/D30): sending that cannot go wrong quietly. A late send never swallows a
 // newer draft; Reply-To / To / Cc are address lists; a reply to one's own sent mail goes to the original
-// recipient; "[date]" / "[your name]" block the send; header lines stay within 998 characters through the real
-// email-backend.buildReplyRaw; Gmail errors read as sentences; the edit box replaces the text with a new id.
+// recipient; "[date]" / "[your name]" block the send; long headers are folded, never cut (EMAIL-HEADERS), through the
+// real email-backend.buildReplyRaw; Gmail errors read as sentences; the edit box replaces the text with a new id.
 // Gmail is a fake client; no model is called. Every person, address and message here is invented.
 
 const h = require('../helpers/harness');
@@ -27,6 +27,8 @@ function gmailCapture() {
   return { raws, sendReply: (p) => backend.sendReply(null, p, { gmail }) };
 }
 const headerOf = (mime, name) => (mime.split('\r\n\r\n')[0].split('\r\n').find(l => l.toLowerCase().startsWith(name.toLowerCase() + ':')) || '');
+// EMAIL-HEADERS: a folded header as one line (RFC 5322 2.2.3 unfolding: drop each CRLF that comes before a space)
+const unfolded = (mime, name) => headerOf(mime.split('\r\n\r\n')[0].replace(/\r\n(?=[ \t])/g, ''), name);
 
 describe('EMAIL-P5: a late send never swallows a newer draft (D5, probe B)', () => {
   test('A in flight, B drafted meanwhile: A is sent, B stays pending and B\'s own button sends B', async () => {
@@ -75,9 +77,10 @@ describe('EMAIL-P5: recipients are address lists (D6) and never the teacher (D30
     const id = draft.setBody('Dear colleagues,\n\nConfirmed.\n\nBest regards,').draftId;
     const r = await draft.sendPending(id);
     assert.equal(r.ok, true, r.error);
-    const toLine = headerOf(cap.raws[0], 'To');
-    assert.equal(toLine, 'To: exam@x.edu, dean@x.edu');
-    assert.deepEqual(P.parseAddressList(toLine.slice(4)).map(a => a.address), ['exam@x.edu', 'dean@x.edu']);
+    const toLine = unfolded(cap.raws[0], 'To');
+    // EMAIL-HEADERS: the backend reads a list now, so both keep their names (they went out as bare addresses)
+    assert.equal(toLine, 'To: "Exam Office" <exam@x.edu>, "Dean, FE" <dean@x.edu>');
+    assert.deepEqual(P.parseAddressList(toLine.slice(4)), [{ name: 'Exam Office', address: 'exam@x.edu' }, { name: 'Dean, FE', address: 'dean@x.edu' }]);
   });
 
   test('one recipient keeps the display name (with a comma, quoted by the backend)', async () => {
@@ -156,31 +159,27 @@ describe('EMAIL-P5: a draft with placeholders is not sent (D21)', () => {
   });
 });
 
-describe('EMAIL-P5: header lines stay within 998 characters (RFC 5322 2.1.1)', () => {
-  test('a long References list and a long Bangla subject, through the real backend.buildReplyRaw', async () => {
+describe('EMAIL-HEADERS: long headers are folded, never cut (RFC 5322 2.2.3; was EMAIL-P5 "cut at 998")', () => {
+  test('a long References list and a long Bangla subject go out whole, through the real backend.buildReplyRaw', async () => {
     draft.reset();
     const cap = gmailCapture();
     draft.configure({ sendReply: cap.sendReply });
     const ids = Array.from({ length: 40 }, (_, i) => `<CA${String(i).padStart(2, '0')}${'x'.repeat(40)}@mail.gmail.com>`);
     const subject = 'পরীক্ষার রুটিন '.repeat(40).trim();
     const parent = '<CAparent0000000000000000000000000@mail.gmail.com>';
-    // without fitting, the backend itself would write over-long lines (it puts References and Subject on one line)
-    const unfitted = backend.buildReplyRaw({ to: 'r@x.edu', subject, body: 'x', inReplyTo: parent, references: ids.join(' ') });
-    assert.ok(unfitted.split('\r\n').some(l => l.length > 998), 'the raw backend output overflows');
     draft.startDraft(mk('msgL1234567', { subject, message_id: parent, references: ids.join(' ') }));
     const r = await draft.sendPending(draft.setBody('প্রিয় সহকর্মী,\n\nঠিক আছে।').draftId);
     assert.equal(r.ok, true, r.error);
     const mime = cap.raws[0];
-    for (const line of mime.split('\r\n')) assert.ok(line.length <= 998, `line of ${line.length} characters`);
-    const refs = headerOf(mime, 'References');
-    assert.ok(refs.includes(ids[0]), 'the thread root stays');
-    assert.ok(refs.includes(ids[39]), 'the newest stays');
-    assert.ok(refs.endsWith(parent), 'the parent id ends the list');
-    assert.equal(headerOf(mime, 'In-Reply-To'), `In-Reply-To: ${parent}`);
-    const subj = headerOf(mime, 'Subject').slice('Subject: '.length);
-    const decoded = Buffer.from(subj.replace(/^=\?UTF-8\?B\?|\?=$/g, ''), 'base64').toString('utf-8');
-    assert.match(decoded, /^Re: পরীক্ষার রুটিন/);
-    assert.match(decoded, /…$/, 'shortened, and says so');
+    for (const line of mime.split('\r\n\r\n')[0].split('\r\n')) assert.ok(line.length <= 78, `header line of ${line.length} characters`);
+    const refs = unfolded(mime, 'References').slice('References: '.length).split(' ');
+    assert.deepEqual(refs, [...ids, parent], 'every id in order, the parent id last: nothing cut');
+    assert.equal(unfolded(mime, 'In-Reply-To'), `In-Reply-To: ${parent}`);
+    const words = unfolded(mime, 'Subject').slice('Subject: '.length).split(' ');
+    assert.ok(words.length > 1, 'folded between encoded words');
+    for (const w of words) { assert.match(w, /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/); assert.ok(w.length <= 75, `encoded word of ${w.length}`); }
+    const decoded = words.map(w => Buffer.from(w.slice('=?UTF-8?B?'.length, -2), 'base64').toString('utf-8')).join('');
+    assert.equal(decoded, `Re: ${subject}`, 'the whole subject, not shortened');
   });
 });
 

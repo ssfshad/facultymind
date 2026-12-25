@@ -57,9 +57,11 @@ describe('EMAIL-REPLY: RFC 822 reply', () => {
   test('Bangla body and subject survive the trip (RFC 2047 subject, UTF-8 body)', () => {
     const bn = 'প্রিয় রহিম,\nপরীক্ষা রবিবার।\nশুভেচ্ছান্তে';
     const mime = backend.buildReplyRaw({ to: 'r@x.edu', subject: 'পরীক্ষার সময়সূচি', body: bn, inReplyTo: '<a@b>' });
-    const subj = /^Subject: (.*)$/m.exec(mime)[1];
-    assert.match(subj, /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/);
-    assert.equal(Buffer.from(subj.slice(10, -2), 'base64').toString('utf-8'), 'Re: পরীক্ষার সময়সূচি');
+    // EMAIL-HEADERS: encoded words of at most 75 characters each (RFC 2047), folded between the words
+    const subj = /^Subject: (.*(?:\r\n .*)*)/m.exec(mime)[1].replace(/\r\n /g, ' ');
+    const words = subj.split(' ');
+    for (const w of words) { assert.match(w, /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/); assert.ok(w.length <= 75); }
+    assert.equal(words.map(w => Buffer.from(w.slice(10, -2), 'base64').toString('utf-8')).join(''), 'Re: পরীক্ষার সময়সূচি');
     assert.equal(bodyOf(mime), bn.replace(/\n/g, '\r\n'));
     for (const line of mime.split('\r\n')) assert.ok(line.length <= 998, 'line too long');
   });
