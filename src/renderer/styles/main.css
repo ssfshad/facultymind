@@ -2310,6 +2310,9 @@ input, textarea, select {
   border-radius: var(--radius-md) !important;
   transition: var(--transition-base) !important;
 }
+/* SELECT-LIGHT: the background above is forced, so a select's text colour is forced with it. An inline
+   "color:#fff" meant for a coloured pill (the Bloom's level dropdown) was near-white text on white. */
+select { color: var(--text-primary) !important; }
 
 input:focus, textarea:focus, select:focus {
   border-color: var(--input-focus-border) !important;

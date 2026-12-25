@@ -606,6 +606,10 @@ input::placeholder, textarea::placeholder { color: var(--ui-text-3); opacity: 1;
 input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-allowed; }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--ui-bad) !important; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--ui-accent); }
+/* SELECT-LIGHT: the field rule above forces every select's background, so its text colour is forced with it.
+   The Bloom's level dropdown wrote an inline white text colour for a coloured pill whose colour this rule
+   had already replaced: near-white text on the light theme's white field. */
+select { color: var(--ui-text) !important; }
 select option { background: var(--ui-surface); color: var(--ui-text); }
 select:not([multiple]) {
   -webkit-appearance: none;

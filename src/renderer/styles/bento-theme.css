@@ -419,6 +419,7 @@ input, textarea, select {
   border-radius: var(--radius-md) !important;
   transition: var(--transition-base) !important;
 }
+select { color: var(--text-primary) !important; }   /* SELECT-LIGHT: a forced background takes its text colour with it */
 
 input:focus, textarea:focus, select:focus {
   border-color: var(--input-focus-border) !important;
