@@ -97,7 +97,9 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 |---|---|
 | A dark-first design layer (`src/renderer/styles/design.css`): tokens, the shell, ShadSync, Bloom's, Syllabus Doctor, Email, Vault, Schedule, onboarding, PIN, recovery; light theme kept correct; contrast checked | done |
 | Second pass: line icons or words instead of emoji in most text the code writes, Settings rows, recovery, both portals, the chat screens, the Bloom's result table | done |
-| Left over: about 60 emoji lines in the Knowledge Base and Syllabus buttons and 26 in chat action text; the floating DASH panel has not been looked at | next |
+| Third pass (RENDERER-3): no emoji as icons in any renderer script or in index.html; the Knowledge Base, the Syllabus buttons, the progress line, chat action text | done |
+| The floating DASH panel, opened with a real mouse press in both themes: one-line box, no "Always online" (FLOAT-INPUT); the below-threshold mark and the export button on the attainment screen (BADGE-GAP, EXPORT-LABEL) | done, seen in the real app |
+| Left over: five email-card button labels the main process writes still carry an emoji; the four `*-preview.html` mock-ups (nothing loads them) | next |
 
 ## Decisions taken by default
 
@@ -180,9 +182,19 @@ Run these in order on the second PC. Steps 1 to 4 need no hands; the rest take a
    window is in front: FacultyMind comes forward and shows each screen.
 10. Wi-Fi off: ask DASH a question (an answer from the local model at once, or one sentence saying the internet
     is not reachable); close and reopen the app (it opens); the hero flow of step 6 still works.
-11. Email, **with a real Gmail account** (never done yet): connect (a page on 127.0.0.1 says "Gmail connected");
+11. Email, **with a real Gmail account** (never done yet): connect (the browser comes back to
+    `localhost:3000`, the address the rehearsed build used, and the page says "Gmail connected"; if Google shows
+    "redirect_uri_mismatch" instead, note it: that would mean port 3000 was in use);
     archive three emails on the phone (no alert); send yourself one (one alert; clicking it opens that email);
     "write an email to <colleague> about ..." → the draft card → Send → it arrives **without "Re:"**; reply in a
     long thread (it stays in the thread).
 12. Light theme: every screen is readable, the level dropdown in Bloom's too, and the window buttons follow.
 13. Settings three times, then Export once: one dialog.
+14. A real profile: start once, check that `<userData>\backups` holds one copy and that students, marks and the
+    vault are as before. (No table or column changed since `v1.0.0-rc1`; the backup is new.)
+15. Start the app once with `FM_BLOOMS_CLOUD_PASS=0` and Wi-Fi on, upload the demo paper: no row says "checked
+    by Claude".
+16. Typed into the app's own chat: "export the BAETE report for ICE301" → the reply shows once, ShadSync opens,
+    its message names the PDF. Then "write a paragraph about the BAETE report for my dean" → a chat answer and no PDF.
+17. The round DASH button at the bottom right, on any screen but DASH AI: it opens on a click, its box is one
+    line, and a typed question is answered there.

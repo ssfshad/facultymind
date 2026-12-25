@@ -62,5 +62,5 @@ Details: `docs/PRODUCTION-PLAN.md`; every item: `.claude/BUGLOG.md` ("2026-12-25
 - DASH does not yet ask a clarifying question when an ask has two meanings.
 - Cc and reply-all, quiet hours for mail alerts and threads are not built.
 - Said or typed to DASH's own box, a sentence that only mentions the BAETE report with "print" or "export" in it still starts the export (as in 1.0.0-rc1). Typed into the main chat it does not: there only an order does ("export the BAETE report for ICE301").
-- Some emoji remain in the Knowledge Base screen and in chat action text.
+- Five button labels on email cards in the chat (Open in Email, the attachment buttons, the vault file button) still carry an emoji: the main process writes them. There is no Settings control for the Bloom's check by Claude (the switch is `FM_BLOOMS_CLOUD_PASS=0`).
 - Everything under "Platform and setup" above still holds. Gmail sign-in returns to `http://localhost:3000/oauth2callback` as before (now listened on from this PC only), so a Google client that worked with 1.0.0-rc1 keeps working; when port 3000 is taken it uses a free port, which only a "Desktop app" client accepts.
