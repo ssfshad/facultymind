@@ -52,6 +52,10 @@ describe('HERO-SAME: the demo paper and marks sheet give the rehearsed result', 
     assert.deepEqual(rows, [['C1', 5], ['C2', 7], ['C3', 8], ['C4', 10], ['C5', 10]]);
   });
 
+  test('BLOOM-CONFIRM-LOW: no demo row asks "Please confirm" (nothing is low or disagrees)', () => {
+    assert.deepEqual(bl.clo_mappings.map((m) => m.needs_confirm), [false, false, false, false, false]);
+  });
+
   test('questions 4 and 5 are settled by the rules (high confidence): they are never sent to a model', () => {
     assert.deepEqual(bl.clo_mappings.map((m) => m.confidence), ['medium', 'medium', 'medium', 'high', 'high']);
   });

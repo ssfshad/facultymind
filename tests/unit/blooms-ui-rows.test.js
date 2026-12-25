@@ -99,7 +99,8 @@ describe('BLOOM-ROWS: where a level came from, and "Please confirm"', () => {
     const r = paperResult();
     // the engine contract this screen reads (if this fails, the engine changed, not the screen)
     assert.deepEqual(r.clo_mappings.map(m => [m.question_id, m.bloom_level, m.level_source, m.needs_confirm]),
-      [['Q1', 'C3', 'printed', true], ['Q2', 'C2', 'rules', true], ['Q3(a)', 'C6', 'rules', false], ['Q3(b)', 'C1', 'rules', false], ['Q4', null, null, true], ['Q5', 'C5', 'rules', true]]);
+      // BLOOM-CONFIRM-LOW: medium rows nothing disagrees with (Q2, Q5) are not marked
+      [['Q1', 'C3', 'printed', true], ['Q2', 'C2', 'rules', false], ['Q3(a)', 'C6', 'rules', false], ['Q3(b)', 'C1', 'rules', false], ['Q4', null, null, true], ['Q5', 'C5', 'rules', false]]);
     const s = show(r);
     const html = s.html();
     const c = controls(s);
@@ -111,6 +112,7 @@ describe('BLOOM-ROWS: where a level came from, and "Please confirm"', () => {
     assert.match(q1, /The wording suggests C1 Remember/);
     assert.match(q1, /<option value="C3" selected>/, 'the printed level is shown');
     assert.match(q1, /<option value="C1">C1 Remember \(the wording\)<\/option>/, 'the suggested level is offered');
+    // the screen still marks medium rows itself (src/renderer/js/blooms.js levelCell: confidence === 'medium')
     assert.match(rowHtml(html, 'Q2'), /Please confirm[\s\S]*from the wording/);
     const q3a = rowHtml(html, 'Q3(a)');
     assert.doesNotMatch(q3a, /Please confirm/, 'a sure level asks nothing');
@@ -160,7 +162,7 @@ describe('BLOOM-ROWS: where a level came from, and "Please confirm"', () => {
     const edited = s.T.buildEditedResult();
     assert.deepEqual([byId(edited, 'Q1').bloom_level, byId(edited, 'Q1').needs_confirm, byId(edited, 'Q1').level_source], ['C3', false, 'teacher']);
     assert.deepEqual([...byId(edited, 'Q5').bloom_levels], ['C5'], 'a settled row has one level');   // (an array from the vm context)
-    assert.equal(byId(edited, 'Q2').needs_confirm, true, 'Q2 was not touched');
+    assert.equal(byId(edited, 'Q2').needs_confirm, false, 'Q2 was not touched');
     await delay(700);
     assert.equal(s.calls.update.length, 1, 'saved once (debounced)');
     assert.equal(s.calls.update[0].id, 7);
