@@ -17,6 +17,7 @@
  *   email:att:<id>:<i>:pick         choose a folder for attachment i (folder dialog)
  *   email:att:<id>:<i>:save:<spec>  save attachment i to the folder the card showed
  *   email:send|discard|redraft:<draftId>   a reply draft: send it (the approval), drop it, or change it by voice
+ *   email:edit:<draftId>       EMAIL-P5: change the draft's text by hand in a box under the card
  */
 
 'use strict';
@@ -231,7 +232,13 @@
       // EMAIL-REPLY: a reply draft's buttons (id = the draft id; main checks it is the pending one)
       if (verb === 'send') {
         const r = await withThinking('Sending the reply…', () => window.api.email.sendReply(id));
-        return say(r.ok ? (r.text || `✅ Sent your reply to **${r.to}**: "${r.subject}".`) : `⚠️ Not sent: ${r.error}`);
+        if (r.ok) return say(r.text || `✅ Sent your reply to **${r.to}**: "${r.subject}".`);
+        return say(/^Gmail did not send it/.test(r.error || '') ? `⚠️ ${r.error}` : `⚠️ Not sent: ${r.error}`);
+      }
+      if (verb === 'edit') {   // EMAIL-P5: the current text comes from main (the pending draft), never from the card's HTML
+        const cur = await window.api.email.updateDraft(id);
+        if (!cur || !cur.ok) return say(`⚠️ ${(cur && cur.error) || 'That draft is no longer open.'}`);
+        return draftEditor(el, id, cur);
       }
       if (verb === 'discard') {
         const r = await window.api.email.discardReply(id);
@@ -289,6 +296,52 @@
   }
 
   function trim(s) { s = String(s || ''); return s.length > 22 ? s.slice(0, 21) + '…' : s; }
+
+  /**
+   * EMAIL-P5: a plain edit box under the draft card (built with DOM calls, no HTML from the draft). Save sends
+   * the text to main, which gives the draft a new id (the old card's Send can no longer send it) and returns
+   * the new card; Cancel just closes the box. Nothing is sent from here.
+   */
+  function draftEditor(el, id, cur) {
+    const host = el && el.closest ? (el.closest('.proactive-actions') || el.parentElement) : null;
+    if (!host || !host.parentElement) return say('Press ✏️ Edit text on the draft card in the chat to edit it.');
+    const open = host.parentElement.querySelector('.email-draft-editor');
+    if (open) { const t = open.querySelector('textarea'); if (t) t.focus(); return undefined; }
+    const box = document.createElement('div');
+    box.className = 'email-draft-editor';
+    box.style.cssText = 'margin-top:8px;display:flex;flex-direction:column;gap:6px;';
+    const ta = document.createElement('textarea');
+    ta.value = String(cur.body || '');
+    ta.rows = Math.min(16, Math.max(6, ta.value.split('\n').length + 1));
+    ta.setAttribute('aria-label', `Text of the email to ${cur.to || 'the recipient'}`);
+    ta.style.cssText = 'width:100%;box-sizing:border-box;resize:vertical;font:inherit;line-height:1.45;padding:8px;border-radius:6px;'
+      + 'border:1px solid var(--border-color, rgba(128,128,128,.4));background:var(--bg-secondary, transparent);color:inherit;';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+    const save = document.createElement('button');
+    save.type = 'button'; save.className = 'proactive-btn'; save.textContent = 'Save text';
+    const cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'proactive-btn'; cancel.textContent = 'Cancel';
+    const note = document.createElement('span');
+    note.style.cssText = 'font-size:12px;opacity:.8;';
+    note.textContent = 'Saving shows the new draft. It is sent only when you press Send on it.';
+    row.append(save, cancel, note);
+    box.append(ta, row);
+    host.parentElement.insertBefore(box, host.nextSibling);
+    ta.focus();
+    cancel.addEventListener('click', () => box.remove());
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      note.textContent = 'Saving…';
+      try {
+        const r = await window.api.email.updateDraft(id, ta.value);
+        if (!r || !r.ok) { note.textContent = `⚠️ ${(r && r.error) || 'Not saved.'}`; save.disabled = false; return; }
+        box.remove();
+        say(r.text, r.buttons || []);
+      } catch (e) { note.textContent = `⚠️ ${e.message}`; save.disabled = false; }
+    });
+    return undefined;
+  }
 
   window.DashActions = { run, ask, showResult, busy, startSend, flashProactive };
 })();

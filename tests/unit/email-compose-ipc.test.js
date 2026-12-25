@@ -74,5 +74,29 @@ describe('EMAIL-P4: the drafting phrases through ai:send', () => {
     assert.equal(sent[0].threadId, null, 'a new email, not a reply');
   });
 
+  test('EMAIL-P5: the edit box through email:update-draft — the old id is refused, the new id sends the new text', async () => {
+    const pre = require('fs').readFileSync(require('path').join(h.ROOT, 'src/main/preload.js'), 'utf8');
+    assert.match(pre, /updateDraft:\s*\(draftId, text\) => ipcRenderer\.invoke\('email:update-draft', draftId, text\)/);
+    const r = await send('reply to the registrar saying yes', HISTORY);
+    const oldId = cardOf(r).action.replace('email:send:', '');
+    const read = await h.invoke('email:update-draft', oldId);
+    assert.equal(read.ok, true);
+    assert.match(read.body, /Noted, thank you/);
+    const upd = await h.invoke('email:update-draft', oldId, 'Dear Registrar,\n\nYes, the list is correct.\n\nBest regards,');
+    assert.equal(upd.ok, true, upd.error);
+    assert.notEqual(upd.draftId, oldId);
+    assert.match(upd.text, /Yes, the list is correct/);
+    assert.equal(upd.buttons[0].action, `email:send:${upd.draftId}`);
+    const stale = await h.invoke('email:send-reply', oldId);
+    assert.equal(stale.ok, false, 'the card shown before the edit can no longer send');
+    assert.equal(sent.length, 0);
+    assert.equal((await h.invoke('email:update-draft', oldId, 'again')).ok, false, 'nor be edited');
+    assert.equal((await h.invoke('email:update-draft', 'forged0000', 'x')).ok, false);
+    const ok = await h.invoke('email:send-reply', upd.draftId);
+    assert.equal(ok.ok, true, ok.error);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body, 'Dear Registrar,\n\nYes, the list is correct.\n\nBest regards,');
+  });
+
   test('cleanup: the model stub is removed', () => { aiRouter.send = realSend; assert.equal(aiRouter.send, realSend); });
 });

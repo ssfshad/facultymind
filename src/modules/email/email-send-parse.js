@@ -179,6 +179,72 @@ function topicOf(text) {
   return m ? m[1].trim().replace(/[\s,]*(?:please|for me)$/i, '').trim() : '';
 }
 
+// ── address lists (EMAIL-P5, audit D6) ──────────────────────────────────────
+
+const ADDR_ONLY = /^[^\s@<>(),;:"[\]\\]+@[\w-]+(?:\.[\w-]+)+$/;
+
+/** RFC 2047 encoded words in a display name ("=?UTF-8?B?…?=", "=?ISO-8859-1?Q?…?=") -> text. */
+function decodeWords(s) {
+  return String(s || '').replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=(\s+(?==\?))?/g, (m, cs, enc, data) => {
+    try {
+      const buf = /b/i.test(enc) ? Buffer.from(data, 'base64')
+        : Buffer.from(data.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (x, hx) => String.fromCharCode(parseInt(hx, 16))), 'latin1');
+      return /^utf-?8$/i.test(cs.split('*')[0]) ? buf.toString('utf8') : buf.toString('latin1');
+    } catch (_) { return m; }
+  });
+}
+
+/**
+ * An RFC 5322 address list (a To, Cc or Reply-To value) -> [{ name, address }]: addresses lower-cased,
+ * duplicates and anything that is not an address dropped. A quoted name may hold commas
+ * ("Uddin, Rahim" <r@x>), a comment names a bare address (r@x (Rahim)), a group ("Exam team: a@x, b@y;")
+ * gives its members, and encoded-word names are decoded.
+ */
+function parseAddressList(header) {
+  const s = String(header || '').replace(/\r?\n[ \t]+/g, ' ');
+  const parts = [];
+  let cur = '', quoted = false, angle = 0, paren = 0, esc = false;
+  for (const ch of s) {
+    if (esc) { cur += ch; esc = false; continue; }
+    if (ch === '\\' && (quoted || paren)) { cur += ch; esc = true; continue; }
+    if (quoted) { if (ch === '"') quoted = false; cur += ch; continue; }
+    if (ch === '"' && !paren) { quoted = true; cur += ch; continue; }
+    if (ch === '(') paren++;
+    else if (ch === ')' && paren) paren--;
+    else if (!paren && ch === '<') angle++;
+    else if (!paren && ch === '>' && angle) angle--;
+    if (!angle && !paren && (ch === ',' || ch === ';')) { parts.push(cur); cur = ''; continue; }
+    if (!angle && !paren && ch === ':') { cur = ''; continue; }   // "Group name:" — only the members count
+    cur += ch;
+  }
+  parts.push(cur);
+  const out = [], seen = new Set();
+  for (const raw of parts) {
+    const p = raw.trim();
+    if (!p) continue;
+    let name = '', addr;
+    const m = /<([^<>]*)>\s*$/.exec(p) || /<([^<>]*)>/.exec(p);
+    if (m) { addr = m[1]; name = p.slice(0, m.index); }
+    else {
+      const c = /\(([^()]*)\)/.exec(p);
+      addr = p.replace(/\([^()]*\)/g, '');
+      if (c) name = c[1];
+    }
+    addr = String(addr).trim().replace(/^mailto:/i, '').toLowerCase();
+    if (!ADDR_ONLY.test(addr) || seen.has(addr)) continue;
+    seen.add(addr);
+    name = decodeWords(name.replace(/\([^()]*\)/g, ' ').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/\\(.)/g, '$1')).replace(/\s+/g, ' ').trim();
+    out.push({ name: name && name.toLowerCase() !== addr ? name : '', address: addr });
+  }
+  return out;
+}
+
+/** One address to show or to put in a single-recipient To: "Name <addr>" or "addr". */
+function formatAddress(a) {
+  const name = String((a && a.name) || '').replace(/["<>\r\n]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return name ? `${name} <${a.address}>` : String((a && a.address) || '');
+}
+
 /** A short subject line from what the teacher wants to say ("the Sunday class is cancelled" -> "Sunday class cancelled"). */
 function subjectFrom(saying, fallback = 'Message from your teacher') {
   const s0 = String(saying || '').replace(/^(?:that|please|kindly)\s+/i, '').split(/[.!?;:\n,]/)[0].trim();
@@ -189,4 +255,5 @@ function subjectFrom(saying, fallback = 'Message from your teacher') {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-module.exports = { parseSendRequest, parseReplyRequest, isReplyToPerson, topicOf, addressIn, subjectFrom, splitSubject, cleanName, ADDRESS };
+module.exports = { parseSendRequest, parseReplyRequest, isReplyToPerson, topicOf, addressIn, subjectFrom, splitSubject, cleanName,
+  parseAddressList, formatAddress, decodeWords, ADDRESS };

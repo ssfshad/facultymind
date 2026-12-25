@@ -28,6 +28,12 @@
  *   is a new email, "reply to X saying …" / "draft a reply to X" a reply to X's newest email, anything
  *   else one question back (handleDraft). A name is looked up among the cached inbox AND in Gmail
  *   history (a read-only search), matched as whole words; two people with that name -> "Which Rahim?".
+ *
+ * EMAIL-P5 (2026-12-25, audit D5/D6/D21/D30): a send that finishes late marks only the draft it sent;
+ *   Reply-To / To / Cc are read as address lists (every Reply-To address gets the reply; a reply to the
+ *   teacher's own sent mail goes to whom it was sent); a draft holding "[date]" or "[your name]" is not
+ *   sent; long headers are kept within the 998-character line limit; Gmail errors come back as a sentence
+ *   a teacher can act on; the text can be edited by hand (updatePendingText: a new draft id each time).
  */
 
 const crypto = require('crypto');
@@ -41,12 +47,13 @@ const state = {
   loadEmail: null,      // async (id) -> full email (main.js getEmailCached)
   sendReply: null,      // async ({threadId, inReplyToMessageId, references, to, subject, body}) -> {id}
   recentEmails: null,   // () -> inbox snapshot (notifications.getRecentEmails)
+  selfAddress: null,    // async () -> the teacher's own address(es); unset = the Gmail profile (cached)
   now: () => Date.now(),
 };
 
 /** main.js wires the real Gmail path; tests pass fakes. */
 function configure(o = {}) {
-  for (const k of ['loadEmail', 'sendReply', 'recentEmails', 'now']) {
+  for (const k of ['loadEmail', 'sendReply', 'recentEmails', 'selfAddress', 'now']) {
     if (typeof o[k] === 'function') state[k] = o[k];
   }
   if (typeof o.now === 'function') focus.configure({ now: o.now });
@@ -60,7 +67,8 @@ function hasRecentEmail(maxAgeMs = focus.FRESH_MS) { return focus.active(maxAgeM
 
 function reset() {
   state.draft = null; state.awaiting = null; focus.reset();
-  state.loadEmail = null; state.sendReply = null; state.recentEmails = null; state.now = () => Date.now();
+  state.loadEmail = null; state.sendReply = null; state.recentEmails = null; state.selfAddress = null; state.now = () => Date.now();
+  _self = { addrs: null, at: 0 };
 }
 
 // ── draft state ─────────────────────────────────────────────────────────────
@@ -103,21 +111,71 @@ function isStudentEmail(e, body) {
 
 const isBangla = (s) => (String(s).match(/[ঀ-৿]/g) || []).length > 20;
 
-/** A new draft for one full email (from getEmail). Replaces any older draft. */
-function startDraft(email, body = '') {
+// ── recipients (EMAIL-P5: D6 address lists, D30 replies to the teacher's own mail) ──
+
+let _self = { addrs: null, at: 0 };
+/** The teacher's own address(es): configure({ selfAddress }) in tests, else the Gmail profile (cached 6 h). */
+async function selfAddresses() {
+  const norm = (v) => new Set([].concat(v || []).map(x => String(x || '').trim().toLowerCase()).filter(x => x.includes('@')));
+  if (state.selfAddress) { try { return norm(await state.selfAddress()); } catch (_) { return new Set(); } }
+  if (_self.addrs && state.now() - _self.at < 6 * 3600 * 1000) return _self.addrs;
+  try {
+    const ks = require('./notifications').getKeychain();
+    const p = ks ? await require('./email-backend').fetchProfile(ks) : null;
+    if (p && p.email) { _self = { addrs: norm(p.email), at: state.now() }; return _self.addrs; }
+  } catch (_) { /* offline: the profile is unknown */ }
+  return new Set();
+}
+
+/**
+ * Who a reply goes to: every address of Reply-To, else the sender. A reply to the teacher's own sent
+ * mail goes to its To (else its Cc), never back to the teacher. -> { list: [{ name, address }], own }
+ */
+function replyRecipients(email, self = new Set()) {
+  const P = require('./email-send-parse');
+  const notSelf = (list) => list.filter(a => !self.has(a.address));
+  const from = String(email.from_email || '').trim().toLowerCase();
+  if (from && self.has(from)) {
+    const to = notSelf(P.parseAddressList(email.to));
+    return { list: to.length ? to : notSelf(P.parseAddressList(email.cc)), own: true };
+  }
+  const replyTo = notSelf(P.parseAddressList(email.reply_to));
+  if (replyTo.length) return { list: replyTo, own: false };
+  const name = email.from_name && email.from_name !== email.from_email ? String(email.from_name).replace(/["\\]/g, '') : '';
+  return { list: P.parseAddressList(from ? (name ? `"${name}" <${from}>` : from) : ''), own: false };
+}
+
+/**
+ * The To value handed to email-backend. One recipient: "Name <addr>". Several: bare addresses, because
+ * email-backend's encodeAddress reads a whole To value as ONE "Name <addr>" and so merged a list into a
+ * single wrong address (D6); a value that does not end in ">" passes it untouched.
+ */
+function toHeader(list) {
+  const P = require('./email-send-parse');
+  return list.length === 1 ? P.formatAddress(list[0]) : list.map(a => a.address).join(', ');
+}
+const toDisplay = (list) => list.map(a => require('./email-send-parse').formatAddress(a)).join(', ');
+const namesOf = (list) => { const n = list.slice(0, 3).map(a => a.name || a.address); return (n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0] || '') + (list.length > 3 ? ` (+${list.length - 3})` : ''); };
+
+/** A new draft for one full email (from getEmail). Replaces any older draft. opts.self: the teacher's addresses. */
+function startDraft(email, body = '', { self = new Set() } = {}) {
   const text = emailText(email);
-  const replyTo = String(email.reply_to || '').trim();
-  const to = replyTo || (email.from_email ? (email.from_name && email.from_name !== email.from_email
-    ? `${email.from_name} <${email.from_email}>` : email.from_email) : '');
+  const r = replyRecipients(email, self);
   const subject = String(email.subject || '(no subject)').replace(/[\r\n]+/g, ' ').trim();
+  const viaReplyTo = !r.own && String(email.reply_to || '').trim() && r.list.length && r.list[0].address !== String(email.from_email || '').toLowerCase();
   state.draft = {
     draftId: newId(),
     messageId: email.id,
     threadId: email.threadId || null,
     rfcMessageId: email.message_id || '',
     references: email.references || '',
-    to,
-    toName: email.from_name || email.from_email || 'the sender',
+    recipients: r.list,
+    to: toHeader(r.list),
+    toDisplay: toDisplay(r.list),
+    ownMail: r.own,
+    toName: r.own || viaReplyTo ? (namesOf(r.list) || 'nobody') : (email.from_name || email.from_email || 'the sender'),
+    notice: r.own && r.list.length ? `This answers your own sent email, so it goes to ${namesOf(r.list)}, not back to you.`
+      : viaReplyTo ? `The sender asked for replies to go to ${toDisplay(r.list)}.` : '',
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     body: String(body || ''),
     status: 'draft',
@@ -131,16 +189,19 @@ function startDraft(email, body = '') {
 
 /** EMAIL-SEND: a fresh email (no thread) to one address. Replaces any older draft. */
 function startNewDraft({ to, toName, subject, saying = '' }) {
-  const addr = String(to || '').trim();
+  const addr = String(to || '').trim().toLowerCase();
   let student = false;
   try { student = require('../security/pii-guard').hasStudentIdentifier(`${saying}\n${subject || ''}\n${addr}`); } catch (_) { student = true; }
   if (/@(s|std)\.diu\.edu\.bd$/i.test(addr) || (/@diu\.edu\.bd$/i.test(addr) && /\d/.test(addr.split('@')[0]))) student = true;
   const name = String(toName || '').replace(/^(?:the|my)\s+/i, '').trim();
+  const recipients = [{ name: name && name.toLowerCase() !== addr ? name : '', address: addr }];
   state.draft = {
     kind: 'new',
     draftId: newId(),
     messageId: null, threadId: null, rfcMessageId: '', references: '',
-    to: name && name.toLowerCase() !== addr.toLowerCase() ? `${name} <${addr}>` : addr,
+    recipients,
+    to: toHeader(recipients),
+    toDisplay: toDisplay(recipients),
     toName: toName || addr,
     subject: String(subject || '').replace(/[\r\n]+/g, ' ').trim() || require('./email-send-parse').subjectFrom(saying),
     body: '',
@@ -164,8 +225,8 @@ function setBody(body) {
   return d;
 }
 
-function markSent() {
-  const d = state.draft;
+/** D5: mark THE draft that was sent (a newer draft started while it was sending stays pending). */
+function markSent(d = state.draft) {
   if (d) d.status = 'sent';
   return d;
 }
@@ -423,7 +484,16 @@ async function handleReply(intent, deps = {}) {
   try { email = await state.loadEmail(pick.id); } catch (e) { return { text: `⚠️ I couldn't open that email: ${e.message}` }; }
   if (!email || !email.id) return { text: "⚠️ I couldn't open that email." };
   focus.set(email, 'reply');
-  const d = startDraft(email);
+  const d = startDraft(email, '', { self: await selfAddresses() });
+  if (!d.recipients.length) {
+    state.draft = null;
+    return { text: d.ownMail
+      ? 'That email was sent by you, to nobody but yourself, so there is no one to reply to. Say "send an email to <address> saying …" to write to someone.'
+      : "I can't tell who that email came from, so I can't reply to it. Say \"send an email to <address> saying …\" instead." };
+  }
+  if (/\breply(?:[\s-]+to)?[\s-]+all\b|\breply-?all\b/i.test(raw)) {
+    d.notice = `${d.notice ? d.notice + ' ' : ''}Reply-all is not available yet: only ${d.toDisplay} gets this reply.`;
+  }
   const saying = (req && req.saying) || sayingIn(raw);
   const signer = teacherName(db);
   const ask = `Original email from ${d.toName}:\nSubject: ${d.subject.replace(/^re:\s*/i, '')}\n\n${d.original}\n\n---\n`
@@ -562,19 +632,120 @@ async function compose(aiRouter, ai, d, ask, fallback, lead) {
   return { text: c.text, data: { action: 'email:reply-draft', draftId: fresh.draftId, buttons: c.buttons } };
 }
 
-/** The draft as a chat message with its three buttons. */
+/** The draft as a chat message with its buttons: Send, Edit text, Edit by voice, Discard. */
 function card(d, lead = 'Reply draft.', note = '') {
   if (!d) return { text: '', buttons: [] };
+  const holes = placeholdersIn(`${d.subject}\n${d.body}`);
+  const fill = holes.length ? `\n⚠️ Fill in before sending: ${holes.join(', ')}. Press ✏️ Edit text, or say "add that …".` : '';
   return {
     // first line names who it goes to: DASH's overlay speaks only this line before a spoken "send it"
-    text: `✉️ ${lead} ${d.kind === 'new' ? 'Email to' : 'Reply to'} ${String(d.toName).replace(/[*_`]/g, '')}, "${d.subject}". Not sent yet.${note ? `\n_${note.trim()}_` : ''}\n**To:** ${d.to}\n**Subject:** ${d.subject}\n\n${d.body}\n\n`
+    text: `✉️ ${lead} ${d.kind === 'new' ? 'Email to' : 'Reply to'} ${String(d.toName).replace(/[*_`]/g, '')}, "${d.subject}". Not sent yet.`
+      + `${note ? `\n_${note.trim()}_` : ''}${d.notice ? `\n_${d.notice}_` : ''}${fill}\n**To:** ${d.toDisplay || d.to}\n**Subject:** ${d.subject}\n\n${d.body}\n\n`
       + '_Nothing is sent until you press **Send** or say "send it". Say "make it shorter", "add that …" or "write: …" to change it._',
     buttons: [
       { label: '📤 Send', action: `email:send:${d.draftId}` },
+      { label: '✏️ Edit text', action: `email:edit:${d.draftId}` },
       { label: '🎙️ Edit by voice', action: `email:redraft:${d.draftId}` },
       { label: '🗑 Discard', action: `email:discard:${d.draftId}` },
     ],
   };
+}
+
+// ── what must be true before anything goes out (EMAIL-P5) ───────────────────
+
+// D21: what a writer leaves to fill: "[date]", "[your name]", "[Recipient's Name]", "<your name>", an unrestored
+// "[STUDENT_1]". Not "arr[i]", "[1]" or "[sic]": a bracket right after a word, digits only, or one plain word
+// that names no fact is left alone.
+const FILL_WORD = /^(?:date|time|day|venue|room|place|location|name|names|number|amount|deadline|course|subject|link|url|phone|email|address|signature|title|designation|department|section|id|recipient|sender|student|teacher|month|year|details|reason|topic|tbd|tba|x+)$/i;
+const SQUARE = /(?<![\p{L}\p{N}_\])])\[([^[\]\n]{1,40})\](?!\()/gu;
+const ANGLE = /<(?![^<>\n]*@)([^<>\n]{1,40})>/gu;
+function placeholdersIn(text) {
+  const out = [];
+  const add = (p) => { if (!out.some(x => x.toLowerCase() === p.toLowerCase())) out.push(p); };
+  for (const m of String(text || '').matchAll(SQUARE)) {
+    const c = m[1].trim();
+    if (/^[A-Z]+_\d+$/.test(c) || FILL_WORD.test(c) || (/\s/.test(c) && /\p{L}{2}/u.test(c))) add(m[0]);
+  }
+  for (const m of String(text || '').matchAll(ANGLE)) {
+    if (/\b(?:your|name|date|time|insert|recipient|sender|student|course|room|number|day|signature)\b/i.test(m[1])) add(m[0]);
+  }
+  return out;
+}
+const listWords = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
+
+// RFC 5322 2.1.1: no header line longer than 998 characters. email-backend writes References and Subject on one
+// line each and flattens line breaks, so they are made to fit here (it cannot fold them, see the notes).
+const MAX_LINE = 998;
+
+/** The thread's References, trimmed to fit one line with the parent id: the first id and the newest ones stay. */
+function fitReferences(references, parent = '') {
+  const ids = [...new Set(String(references || '').split(/\s+/).filter(Boolean))].filter(x => x !== parent);
+  const room = MAX_LINE - 'References: '.length - (parent ? parent.length + 1 : 0);
+  if (ids.join(' ').length <= room) return ids.join(' ');
+  const head = ids[0].length < room ? [ids[0]] : [];
+  let len = head.length ? ids[0].length : -1;
+  const tail = [];
+  for (let i = ids.length - 1; i > (head.length ? 0 : -1); i--) {
+    if (len + 1 + ids[i].length > room) break;
+    tail.unshift(ids[i]);
+    len += 1 + ids[i].length;
+  }
+  return [...head, ...tail].join(' ');
+}
+
+/** The subject, shortened (with "…") until its Subject line fits: ASCII as is, anything else as one UTF-8 encoded word. */
+function fitSubject(subject) {
+  const s = String(subject || '').replace(/[\r\n]+/g, ' ').trim();
+  const fits = (x) => {
+    const full = /^re:/i.test(x) ? x : `Re: ${x}`;   // what email-backend writes (it adds "Re: ")
+    return /^[\x20-\x7e]*$/.test(full) ? `Subject: ${full}`.length <= MAX_LINE
+      : 'Subject: =?UTF-8?B??='.length + Math.ceil(Buffer.byteLength(full, 'utf8') / 3) * 4 <= MAX_LINE;
+  };
+  if (fits(s)) return s;
+  const chars = [...s];
+  let lo = 0, hi = chars.length;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (fits(chars.slice(0, mid).join('').trimEnd() + '…')) lo = mid; else hi = mid - 1; }
+  return chars.slice(0, lo).join('').trimEnd() + '…';
+}
+
+/** The To line email-backend will write, or why it cannot be written. */
+function toLineProblem(d) {
+  const to = String(d.to || '');
+  if (!to || !(d.recipients || []).length) return 'This draft has no recipient.';
+  const name = (d.recipients.length === 1 && d.recipients[0].name) || '';
+  const len = 'To: '.length + (/^[\x20-\x7e]*$/.test(name) ? to.length + 2 : Math.ceil(Buffer.byteLength(name, 'utf8') / 3) * 4 + 12 + d.recipients[0].address.length + 3);
+  return len > MAX_LINE ? `There are too many recipients for one email (${d.recipients.length}). Send it from Gmail, or to fewer people.` : '';
+}
+
+/** A Gmail send failure as a sentence a teacher can act on (the raw error text is never shown). */
+function sendErrorText(e) {
+  const err = e || {};
+  const resp = err.response || {};
+  const data = resp.data || {};
+  const status = Number(err.status || resp.status || (/^\d{3}$/.test(String(err.code || '')) ? err.code : 0)) || 0;
+  const reasons = [].concat(err.errors || (data.error && data.error.errors) || []).map(x => String((x && x.reason) || '')).join(' ');
+  const said = `${err.code || ''} ${err.message || ''} ${reasons} ${typeof data.error === 'string' ? data.error : ((data.error && data.error.message) || '')} ${data.error_description || ''}`.toLowerCase();
+  const lead = 'Gmail did not send it: ';
+  if (/not connected/.test(said)) return `${lead}Gmail is not connected. Connect it in the Email screen, then press Send again. The draft is kept.`;
+  if (status === 401 || /invalid_grant|invalid_token|invalid credentials|login required|unauthorized|token has been expired|revoked/.test(said)) {
+    return `${lead}the Gmail sign-in has expired or was removed. Reconnect Gmail in the Email screen, then press Send again. The draft is kept.`;
+  }
+  if (/insufficient[\s_]*(?:authentication[\s_]*)?(?:scope|permission)|insufficientpermissions|scope/.test(said)) {
+    return `${lead}FacultyMind was not given permission to send from this Gmail account. Reconnect Gmail in the Email screen and allow sending, then press Send again.`;
+  }
+  if (status === 429 || /rate ?limit|ratelimitexceeded|quota|too many|limit exceeded/.test(said)) {
+    return `${lead}Gmail is limiting how many emails can go out right now. Wait a few minutes, then press Send again. The draft is kept.`;
+  }
+  if (status === 400 && /recipient|invalid to|to header|address/.test(said)) {
+    return `${lead}Gmail did not accept the recipient address. Check the To: line (a full address such as name@diu.edu.bd).`;
+  }
+  if (/enotfound|eai_again|econnreset|etimedout|econnrefused|enetunreach|ehostunreach|socket hang up|network|offline|fetch failed/.test(said)) {
+    return `${lead}this computer could not reach Gmail (is it offline?). Check the internet connection, then press Send again. The draft is kept.`;
+  }
+  if (status === 413 || /too large|payload/.test(said)) return `${lead}the email is too large for Gmail.`;
+  if (status >= 500) return `${lead}Gmail had a problem on its side. Try again in a minute. The draft is kept.`;
+  if (status === 403) return `${lead}Gmail refused to send from this account. Open Gmail in the browser to check the account, then try again.`;
+  return `${lead}nothing went out. Try again in a minute, or send it from Gmail. The draft is kept.`;
 }
 
 // ── approval ────────────────────────────────────────────────────────────────
@@ -584,6 +755,8 @@ function card(d, lead = 'Reply draft.', note = '') {
  * spoken/typed "send" path (byWords=true), which acts on whatever is pending now.
  */
 async function sendPending(draftId, { byWords = false } = {}) {
+  const cur = state.draft;
+  if (cur && cur.status === 'sending' && (byWords || draftId === cur.draftId)) return { ok: false, error: 'That email is being sent right now.' };
   const d = pending();
   if (!d) return { ok: false, error: 'There is no reply draft waiting to be sent.' };
   if (!byWords && (typeof draftId !== 'string' || draftId !== d.draftId)) {
@@ -591,17 +764,43 @@ async function sendPending(draftId, { byWords = false } = {}) {
   }
   if (!state.sendReply) return { ok: false, error: 'Gmail is not connected.' };
   if (!String(d.body || '').trim()) return { ok: false, error: 'The draft is empty.' };
+  const holes = placeholdersIn(`${d.subject}\n${d.body}`);   // D21
+  if (holes.length) {
+    return { ok: false, placeholders: holes, error: `The draft still has ${listWords(holes)} to fill in, so it was not sent. Press ✏️ Edit text (or say "add that …"), then send it.` };
+  }
+  const bad = toLineProblem(d);
+  if (bad) return { ok: false, error: bad };
   d.status = 'sending';   // a second press while this one is in flight fails above
   try {
-    await state.sendReply({ threadId: d.threadId, inReplyToMessageId: d.rfcMessageId, references: d.references,
-      to: d.to, subject: d.subject, body: d.body });
+    await state.sendReply({ threadId: d.threadId, inReplyToMessageId: d.rfcMessageId, references: fitReferences(d.references, d.rfcMessageId),
+      to: d.to, subject: fitSubject(d.subject), body: d.body });
   } catch (e) {
-    d.status = 'draft';
-    d.touchedAt = state.now();
-    return { ok: false, error: `Gmail did not send it: ${e.message}` };
+    if (d.status === 'sending') { d.status = 'draft'; d.touchedAt = state.now(); }
+    return { ok: false, error: sendErrorText(e) };   // no content and no raw error in any log
   }
-  markSent();
-  return { ok: true, to: d.to, subject: d.subject, text: `✅ Sent your ${d.kind === 'new' ? 'email' : 'reply'} to **${d.to}**: "${d.subject}".` };
+  markSent(d);   // D5: this draft, even when a newer one was started while it was sending
+  const to = d.toDisplay || d.to;
+  return { ok: true, to, subject: d.subject, text: `✅ Sent your ${d.kind === 'new' ? 'email' : 'reply'} to **${to}**: "${d.subject}".` };
+}
+
+/**
+ * EMAIL-P5: the card's edit box. With text: the pending draft gets that text and a NEW id (the old id can no
+ * longer be sent) -> { ok, draftId, text, buttons } (the new card). Without text: the current text for the box.
+ */
+const MAX_BODY = 20000;
+function updatePendingText(draftId, text) {
+  const d = pending();
+  if (!d || typeof draftId !== 'string' || draftId !== d.draftId) return { ok: false, error: 'That draft has changed or is no longer open. Edit the newest draft.' };
+  if (text === undefined || text === null) return { ok: true, draftId: d.draftId, to: d.toDisplay || d.to, subject: d.subject, body: d.body };
+  if (typeof text !== 'string') return { ok: false, error: 'The draft text must be plain text.' };
+  const body = text.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  if (!body.trim()) return { ok: false, error: 'The draft cannot be empty. Press Discard to drop it.' };
+  if (body.length > MAX_BODY) return { ok: false, error: `The draft is too long (more than ${MAX_BODY} characters).` };
+  // the teacher's own words can name a student: a later AI rewrite of this text stays on the local model
+  try { if (require('../security/pii-guard').hasStudentIdentifier(body)) d.student = true; } catch (_) { d.student = true; }
+  const fresh = setBody(body);
+  const c = card(fresh, 'Your edited draft.');
+  return { ok: true, draftId: fresh.draftId, text: c.text, buttons: c.buttons };
 }
 
 /** Discard by button (id must match) or by words. */
@@ -655,5 +854,6 @@ function followUpIntent(text) {
 module.exports = {
   configure, noteEmail, reset, pending, startDraft, startNewDraft, setBody, markSent, discard,
   pickEmail, nameIn, followUp, hasRecentEmail, followUpIntent, handleReply, handleSend, handleDraft, handleFollowUp, revise,
-  sendPending, discardPending, card, isStudentEmail, findAddress, findPeople, senderMatches, nameKey, awaitingAddress, TTL_MS, AWAIT_MS,
+  sendPending, discardPending, updatePendingText, card, isStudentEmail, findAddress, findPeople, senderMatches, nameKey, awaitingAddress,
+  replyRecipients, selfAddresses, placeholdersIn, fitReferences, fitSubject, sendErrorText, TTL_MS, AWAIT_MS, MAX_LINE,
 };

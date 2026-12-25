@@ -99,7 +99,7 @@ describe('EMAIL-REPLY: draft, approval, revisions', () => {
     assert.match(r.text, /exam is on Sunday/);
     const p = draft.pending();
     assert.equal(p.status, 'draft');
-    assert.deepEqual(r.data.buttons.map(b => b.action), [`email:send:${p.draftId}`, `email:redraft:${p.draftId}`, `email:discard:${p.draftId}`]);
+    assert.deepEqual(r.data.buttons.map(b => b.action), [`email:send:${p.draftId}`, `email:edit:${p.draftId}`, `email:redraft:${p.draftId}`, `email:discard:${p.draftId}`]);
     // the AI read the real email and the teacher's words, and was told the email is data
     assert.match(ai.calls[0].message, /confirm the day of the ICE301 final exam/);
     assert.match(ai.calls[0].message, /the exam is on Sunday/);
