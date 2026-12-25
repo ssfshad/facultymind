@@ -77,7 +77,8 @@ The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 | Start-up and shutdown: a damaged database gets a recovery screen and backups; quitting is quick and makes no model call; a frozen window can be got out of; a crash log that holds no personal text | done | not seen live |
 | PDF exports go to the real Desktop wherever Windows keeps it. **Also wrong in RC1**, see below | done | not seen live |
 | A stored OpenRouter key is used only when OpenRouter is the chosen provider (Bloom's, lesson plans, Syllabus Doctor) | done | |
-| Typed chat falls back to the local model when Claude is unreachable (SHELL-P5); typed "export the BAETE report" (SHELL-P6) | next | |
+| Typed chat with no internet: the local model answers at once, or one plain sentence says the internet is not reachable (it waited 45 to 90 seconds) | done | not seen live |
+| Typed "export the BAETE report" works as it does through DASH (SHELL-P6) | next | |
 
 ### Numbers
 

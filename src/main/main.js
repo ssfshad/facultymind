@@ -190,6 +190,15 @@ function openDb() {
 }
 
 function restorePreferences() {
+    // OFFLINE-1 (issue #6): typed chat asks the same quick "is the internet reachable" check DASH uses, so
+    // with Wi-Fi off a cloud ask answers from the local model, or with one plain sentence, at once.
+    if (process.env.FM_NO_ONLINE_CHECK !== '1') {
+      try {
+        const { createOnlineCheck, tcpProbe } = require('../modules/ai/online');
+        const isOnline = () => { const { net } = require('electron'); return !(net && typeof net.isOnline === 'function') || net.isOnline(); };
+        aiRouter.setOnlineCheck(createOnlineCheck({ isOnline, probe: tcpProbe({ host: aiRouter.CLOUD_PROBE_HOST, port: 443 }) }));
+      } catch (_) { /* no check: the router behaves as before */ }
+    }
     // Restore persisted active model and OpenRouter sub-model preference
     try {
       const { getActiveModel: getPersistedModel } = require('../database/queries');

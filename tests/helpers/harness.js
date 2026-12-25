@@ -14,6 +14,7 @@
 
 'use strict';
 
+process.env.FM_NO_ONLINE_CHECK = '1';   // OFFLINE-1: a booted main.js never probes the real network in tests
 process.env.FM_LOCAL_AI = process.env.FM_LOCAL_AI || '1';   // tests stub Ollama; the app default is local ON too (Shad, 2026-11-27)
 const Module = require('module');
 const fs     = require('fs');
