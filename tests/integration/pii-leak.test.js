@@ -9,6 +9,10 @@
 //      runs, otherwise refused with a message to the user.
 //   3. Fail closed: no DB, no key, or a redactor error blocks the cloud call.
 //   4. Bangla-script, ALL-CAPS and first-name-only mentions are caught.
+//   5. PRIV-ATTACH: a student file in the floating chat is read by the local model only.
+//   6. PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture.
+//   7. PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statistics.
+//   8. PRIV-PATTERNS: email addresses, phone numbers and roll numbers never reach a cloud model.
 
 const h = require('../helpers/harness');
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -293,5 +297,253 @@ describe('S2: fail closed — no redaction, no cloud call', () => {
       assert.equal(r.ok, false); assert.equal(r.code, 'PII_GUARD_BLOCKED');
     } finally { guard.setDbSource(() => db); }
     assert.equal(cloudSent().length, 0);
+  });
+});
+
+// ── 5. PRIV-ATTACH: a student file dropped in the floating chat ──────────────
+// The message exactly as floating-chat.js builds it for a text/CSV attachment (shell audit, probe-attach.js):
+// students not yet in the DB, DIU IDs and a 16-digit roll number.
+const ATTACH_CSV = 'Roll,Name,CT1,Mid\n221-15-4567,Rahim Uddin,12,20\n221-15-4568,Karima Akter,9,15\n0242310005101234,Tanvir Hasan,7,11';
+const attachMessage = (name, content, text) => `I've attached a file: "${name}"\n\nContent:\n${content.slice(0, 6000)}\n\n${text || 'Please summarise and analyse this file.'}`;
+const FILE_VALUES = ['Rahim Uddin', 'Karima', 'Tanvir Hasan', '0242310005101234', '221-15-4567', '221-15-4568'];
+
+describe('PRIV-ATTACH: a student file is answered by the local model only', () => {
+  const csvTurn = attachMessage('ICE415_marks.csv', ATTACH_CSV);
+  const csvOpts = (history) => ({ history, attachment: { name: 'ICE415_marks.csv', mime: 'text/csv' } });
+  const sentences = (s) => String(s).split(/(?<=[.!?])\s+/).filter(Boolean).length;
+
+  test('Ollama down: refused in one plain sentence, nothing sent anywhere (every cloud provider)', async () => {
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      const r = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([]) });
+      assert.equal(r.ok, false, provider);
+      assert.equal(r.code, 'LOCAL_ONLY_UNAVAILABLE');
+      assert.equal(sentences(r.error), 1, `one sentence: ${r.error}`);
+      assert.match(r.error, /Ollama/);
+    }
+    assert.deepEqual(sent.map(x => x.provider), [], 'nothing sent anywhere');
+  });
+
+  test('Ollama up: only the local stub reads it (first message or mid-chat); the next cloud message carries none of it', async () => {
+    aiRouter.setActiveModel('claude');
+    ollamaUp = true;
+    replyFor = (provider) => (provider === 'ollama' ? 'Tanvir Hasan has the lowest CT1 (7).' : 'OK');
+    const first = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([]) });
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.keepLocal, 'student');
+    const mid = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }]) });
+    assert.equal(mid.ok, true, mid.error);
+    assert.ok(sent.some(x => x.provider === 'ollama' && x.body.includes('Rahim Uddin')), 'the local model read the file');
+    assert.deepEqual(cloudSent().map(x => x.provider), [], 'no cloud request');
+
+    // the renderer keeps the file and the local answer in its history (no flag); Ollama stops; the next message goes to the cloud
+    ollamaUp = false; aiRouter.resetOllamaCheck();
+    const history = [{ role: 'user', content: csvTurn }, { role: 'assistant', content: first.text }];
+    const next = await h.invoke('ai:send', { message: 'Thanks. Now plan my week.', context: {}, options: { history } });
+    assert.equal(next.ok, true, next.error);
+    assert.equal(cloudSent().length, 1);
+    assert.deepEqual(leaks(FILE_VALUES), []);
+    assert.match(cloudSent()[0].body, /A file with student records was shared here/);
+  });
+
+  test('mid-chat: a spreadsheet named only, a PDF holding a DIU ID or a roll number, a pasted roster: local only', async () => {
+    aiRouter.setActiveModel('claude');
+    const history = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }];   // mid-chat: no classifier step
+    const turns = [
+      [attachMessage('marks.xlsx', '', 'which ones are below 40?'), { attachment: { name: 'marks.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } }],
+      [attachMessage('letter.pdf', 'To the Head: 221-15-4567 asks for a retake.', 'summarise'), {}],
+      [attachMessage('notice.pdf', 'Roll: 0242310005101234 must see the exam office.', 'summarise'), {}],
+      [`Here they are:\nName,ID,Mid\n${SHEET_NAMES[0]},221-15-9010,20\n${SHEET_NAMES[1]},221-15-9011,22`, {}],
+    ];
+    for (const [message, options] of turns) {
+      const r = await h.invoke('ai:send', { message, context: {}, options: { ...options, history } });
+      assert.equal(r.code, 'LOCAL_ONLY_UNAVAILABLE', message.slice(0, 60));
+    }
+    assert.deepEqual(sent.map(x => x.provider), []);
+  });
+
+  test('an ordinary file (lecture notes) still goes to the cloud model, redacted as before', async () => {
+    aiRouter.setActiveModel('claude');
+    const r = await h.invoke('ai:send', { message: attachMessage('week1-notes.txt', 'Week 1: Sampling theorem. The Nyquist rate is twice the bandwidth.'), context: {}, options: { history: [] } });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(cloudSent().length >= 1, 'answered by the cloud model');
+  });
+});
+
+// ── 6. PRIV-IMAGE: a picture in the floating chat ────────────────────────────
+const PIC_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PIC_B = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mNk+M9QzwAEjDAGNzYAFw0B/6V0VJYAAAAASUVORK5CYII=';
+const PIC_C = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AP//Z';
+const b64of = (p) => p.slice(p.indexOf(',') + 1);
+const pictureTurn = (imageBase64, history = []) => h.invoke('ai:send', { message: 'Describe everything you can see in this image in detail.', context: {}, options: { imageBase64, history } });
+
+describe('PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture', () => {
+  // Ollama's model list (GET /api/tags) as this test wants it; the stubs above answer everything else
+  let tags = null;
+  let stubGet;
+  before(() => {
+    stubGet = http.get;
+    http.get = function (url, opts, cb) {
+      if (tags && ollamaUp && String(url).includes('11434/api/tags')) {
+        const req = new EventEmitter(); req.destroy = () => {};
+        setImmediate(() => { const res = new EventEmitter(); res.statusCode = 200; res.resume = () => {}; (cb || opts)(res); res.emit('data', JSON.stringify({ models: tags.map(name => ({ name })) })); res.emit('end'); });
+        return req;
+      }
+      return stubGet.apply(this, arguments);
+    };
+  });
+  after(() => { http.get = stubGet; });
+  beforeEach(() => { tags = null; h.messageBoxes.length = 0; h.dialogQueue.message.length = 0; });
+
+  test('cloud active: a native question first (provider named, warning); a no is kept for that picture only; a yes sends it', async () => {
+    aiRouter.setActiveModel('claude');
+    h.dialogQueue.message.push({ response: 1 });                       // "Don't send"
+    const no = await pictureTurn(PIC_A);
+    assert.equal(no.ok, false);
+    assert.match(no.error, /not sent/i);
+    assert.equal(h.messageBoxes.length, 1, 'asked once');
+    const q = h.messageBoxes[0];
+    assert.equal(q.type, 'question');
+    assert.match(q.message, /Send this picture to Claude/);
+    assert.match(q.detail, /student names/);
+    assert.match(q.detail, /marks/);
+    assert.equal(q.buttons[q.cancelId], "Don't send", 'closing the question is a no');
+    assert.equal(cloudSent().length, 0, 'nothing sent without a yes');
+
+    const again = await pictureTurn(PIC_A);                             // the same picture: the no is remembered
+    assert.equal(again.ok, false);
+    assert.equal(h.messageBoxes.length, 1, 'not asked again');
+    assert.equal(cloudSent().length, 0);
+
+    // the refused picture still in the renderer's history: a later message goes without it
+    const later = await h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [
+      { role: 'user', content: 'Describe everything you can see in this image in detail.', imageBase64: PIC_A }, { role: 'assistant', content: 'OK' }] } });
+    assert.equal(later.ok, true, later.error);
+    assert.equal(cloudSent().length, 1);
+    assert.ok(!cloudSent()[0].body.includes(b64of(PIC_A)), 'the refused picture is left out of the history');
+
+    h.dialogQueue.message.push({ response: 0 });                       // a different picture: asked, "Send"
+    const yes = await pictureTurn(PIC_B);
+    assert.equal(yes.ok, true, yes.error);
+    assert.equal(h.messageBoxes.length, 2, 'a new picture is asked about');
+    assert.ok(cloudSent().some(x => x.body.includes(b64of(PIC_B))), 'sent after the yes');
+    assert.ok(!cloudSent().some(x => x.body.includes(b64of(PIC_A))), 'the refused one never went');
+  });
+
+  test('the question names each cloud provider; with no answer (closed) nothing is sent', async () => {
+    const names = { gpt4o: /GPT-4o/, gemini: /Gemini/, openrouter: /OpenRouter/ };
+    for (const [provider, re] of Object.entries(names)) {
+      aiRouter.setActiveModel(provider);
+      const r = await pictureTurn(PIC_C);                               // nothing queued: the cancel button
+      assert.equal(r.ok, false, provider);
+      assert.match(h.messageBoxes[h.messageBoxes.length - 1].message, re);
+    }
+    assert.equal(h.messageBoxes.length, 3);
+    assert.equal(cloudSent().length, 0);
+  });
+
+  test('a local vision model is installed: it reads the picture, nothing is asked, nothing goes to the cloud', async () => {
+    aiRouter.setActiveModel('claude');
+    ollamaUp = true;
+    tags = ['qwen2.5:3b-instruct', 'qwen3-vl:4b-instruct'];
+    replyFor = (provider) => (provider === 'ollama' ? 'A marks sheet with three rows.' : 'OK');
+    const r = await pictureTurn(PIC_A);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(h.messageBoxes.length, 0, 'nothing asked');
+    assert.equal(cloudSent().length, 0, 'nothing sent to the cloud');
+    const req = JSON.parse(sent.find(x => x.provider === 'ollama').body);
+    assert.equal(req.model, 'qwen3-vl:4b-instruct');
+    assert.deepEqual(req.messages[req.messages.length - 1].images, [b64of(PIC_A)]);
+    // its description stays local too
+    ollamaUp = false; aiRouter.resetOllamaCheck();
+    const next = await h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [
+      { role: 'user', content: 'Describe everything you can see in this image in detail.', imageBase64: PIC_A }, { role: 'assistant', content: r.text }] } });
+    assert.equal(next.ok, true, next.error);
+    assert.ok(!cloudSent()[0].body.includes('A marks sheet with three rows') && !cloudSent()[0].body.includes(b64of(PIC_A)));
+  });
+
+  test('Local AI chosen and no vision model: one plain sentence, nothing asked or sent', async () => {
+    aiRouter.setActiveModel('ollama');
+    ollamaUp = true;
+    tags = ['qwen2.5:3b-instruct'];
+    try {
+      const r = await pictureTurn(PIC_A);
+      assert.equal(r.ok, false);
+      assert.equal(r.code, 'NO_LOCAL_VISION');
+      assert.equal(h.messageBoxes.length, 0);
+      assert.equal(sent.length, 0);
+    } finally { aiRouter.setActiveModel('claude'); }
+  });
+
+  test('fail closed in sendCloud: a picture without the yes token is refused for every cloud provider', async () => {
+    for (const provider of CLOUD) {
+      await assert.rejects(aiRouter.send('What is in this picture?', {}, { model: provider, apiKey: `test-key-${provider}`, systemPrompt: 'x', imageBase64: PIC_A }),
+        (e) => e.code === 'PICTURE_CONSENT_REQUIRED', provider);
+      await assert.rejects(aiRouter.send('What is in this picture?', {}, { model: provider, apiKey: `test-key-${provider}`, systemPrompt: 'x', imageBase64: PIC_A,
+        imageConsent: true, [guard.IMAGE_CONSENT]: () => false }), (e) => e.code === 'PICTURE_CONSENT_REQUIRED', `${provider}: a no stays a no`);
+    }
+    assert.equal(cloudSent().length, 0);
+  });
+});
+
+// ── 7. PRIV-AGGREGATES: grade statistics in the chat system prompt ───────────
+describe('PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statistics; the local one keeps them', () => {
+  const chatTurn = () => h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }] } });
+  const STATS = [/Students with marks: \d/, /Class average: [\d.]+/, /Passing \(≥40\): \d/, /Failing \(<40\): \d/, /Grade distribution: [A-F]/];
+  before(() => {
+    // portal marks for three students (a fresh DB fills diu_marks only at the next start)
+    const ids = db.prepare('SELECT id FROM students WHERE course_id=? LIMIT 3').all(cid).map(r => r.id);
+    const ins = db.prepare(`INSERT OR REPLACE INTO diu_marks (student_id, course_id, attendance, ct1, ct2, ct3, presentation, assignment, midterm, final_exam)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    ins.run(ids[0], cid, 7, 15, 15, 15, 8, 5, 25, 35);   // 95
+    ins.run(ids[1], cid, 2, 3, 3, 3, 1, 1, 5, 10);       // 22
+    ins.run(ids[2], cid, 5, 10, 10, 10, 5, 3, 15, 22);   // 60
+  });
+
+  test('every cloud provider gets the chat prompt without class average, pass/fail counts, grade distribution or students with marks', async () => {
+    assert.ok(db.prepare('SELECT COUNT(*) n FROM diu_marks').get().n > 0, 'portal marks present');
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      sent.length = 0;
+      const r = await chatTurn();
+      assert.equal(r.ok, true, r.error);
+      const body = cloudSent().map(x => x.body).join('\n');
+      assert.match(body, /LIVE CONTEXT/, `${provider}: the chat system prompt was sent`);
+      assert.match(body, /QUICK FACTS/, `${provider}: the live facts were built`);
+      for (const re of STATS) assert.ok(!re.test(body), `${provider}: ${re} in the cloud prompt`);
+      assert.match(body, /Grade figures from the DIU Teachers Portal stay on this computer/, `${provider}: told where the figures are`);
+    }
+  });
+
+  test('the local model still gets them', async () => {
+    ollamaUp = true;
+    aiRouter.setActiveModel('ollama');
+    try {
+      const r = await chatTurn();
+      assert.equal(r.ok, true, r.error);
+      const body = sent.filter(x => x.provider === 'ollama').map(x => x.body).join('\n');
+      assert.match(body, /LIVE CONTEXT/);
+      for (const re of STATS) assert.match(body, re);
+    } finally { aiRouter.setActiveModel('claude'); }
+  });
+});
+
+// ── 8. PRIV-PATTERNS: through ai:send, for every cloud provider ──────────────
+describe('PRIV-PATTERNS: addresses, phone numbers and roll numbers are placeholders in every cloud request', () => {
+  const SHAPES = ['rahim.uddin.cse@gmail.com', '01712-345678', '0242310005101234', '+44 20 7946 0958', 'tanvir@s.diu.edu.bd'];
+  test('typed message and history: none reaches the cloud; the reply gets them back; marks and dates stay', async () => {
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      sent.length = 0;
+      replyFor = () => 'Write to [EMAIL_1] and [EMAIL_2], call [PHONE_1] or [PHONE_2], about roll [ROLL_1].';
+      const r = await h.invoke('ai:send', { message: 'Noted his details: rahim.uddin.cse@gmail.com, 01712-345678, roll 0242310005101234. Mid 22/25 on 25.12.2026 at 10:30. What should I say?',
+        context: {}, options: { history: [{ role: 'user', content: 'The office is +44 20 7946 0958; my TA is tanvir@s.diu.edu.bd.' }, { role: 'assistant', content: 'OK' }] } });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(leaks(SHAPES), [], provider);
+      const body = cloudSent().map(x => x.body).join('\n');
+      assert.match(body, /\[EMAIL_\d\]/); assert.match(body, /\[PHONE_\d\]/); assert.match(body, /\[ROLL_1\]/);
+      assert.match(body, /Mid 22\/25 on 25\.12\.2026 at 10:30/, `${provider}: ordinary numbers survive`);
+      for (const v of SHAPES) assert.ok(r.text.includes(v), `${provider}: ${v} put back in the reply: ${r.text}`);
+    }
   });
 });

@@ -209,14 +209,45 @@ async function send(userMessage, context = {}, options = {}) {
  * carries (system prompt, history, message), and put back in the reply
  * locally. Ollama calls never come here — the choice is per call, made above
  * from the provider actually used.
+ * PRIV-EMAIL-HISTORY: a history entry main.js marked keepLocal (it came out of an
+ * email) goes as a placeholder; its text never leaves the computer.
+ * PRIV-IMAGE: a picture goes only when the teacher said yes to that picture for this
+ * provider (options[piiGuard.IMAGE_CONSENT], set by main.js). The current picture
+ * without it is refused; an earlier picture in the history without it is left out.
+ * PRIV-AGGREGATES: the chat system prompt it builds has no grade statistics.
  */
+const KEEP_LOCAL_TEXT = {
+  email:   '[Email content was shown to the teacher here. It stays on this computer and is not shared with cloud AI.]',
+  student: '[A file with student records was shared here. It stays on this computer and is not shared with cloud AI.]',
+  picture: '[The local AI described a picture here. The description stays on this computer and is not shared with cloud AI.]',
+};
+
+function cloudProviderOf(sender) {
+  return sender === sendClaudeLogin ? 'claude-login' : sender === sendClaude ? 'claude' : sender === sendGPT4o ? 'gpt4o'
+    : sender === sendGemini ? 'gemini' : sender === sendOpenRouter ? 'openrouter' : 'cloud';
+}
+
+function pictureConsentError() {
+  const e = new Error('A picture goes to a cloud AI only after you say yes to that picture. Nothing was sent.');
+  e.code = 'PICTURE_CONSENT_REQUIRED';
+  return e;
+}
+
 async function sendCloud(sender, userMessage, context, options) {
-  const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
+  const consent = typeof options[piiGuard.IMAGE_CONSENT] === 'function' ? options[piiGuard.IMAGE_CONSENT] : null;
+  const provider = cloudProviderOf(sender);
+  const pictureAllowed = (img) => { try { return !!consent && consent(piiGuard.imageKey(img), provider) === true; } catch (_) { return false; } };
+  if (options.imageBase64 && !pictureAllowed(options.imageBase64)) throw pictureConsentError();
+  const systemPrompt = options.systemPrompt || await buildSystemPrompt(context, { forCloud: true });   // PRIV-AGGREGATES
   // Fail closed: if the redactor can't be built or throws, nothing is sent
   let guard, message, history, system;
   try {
-    guard   = piiGuard.createRedactor();
-    history = (options.history || []).map(e => ({ ...e, content: guard.redact(e.content) }));
+    guard   = piiGuard.createRedactor({ shapes: true });   // PRIV-PATTERNS: addresses, phone numbers, roll numbers too
+    history = (options.history || []).map((e) => {
+      if (e && e.keepLocal) return { role: e.role, content: KEEP_LOCAL_TEXT[e.keepLocal] || KEEP_LOCAL_TEXT.student };
+      const { imageBase64, ...rest } = e || {};
+      return { ...rest, ...(imageBase64 && pictureAllowed(imageBase64) ? { imageBase64 } : {}), content: guard.redact(rest.content) };
+    });
     message = guard.redact(userMessage);
     system  = guard.redact(systemPrompt);
   } catch (e) {
@@ -447,7 +478,10 @@ async function sendOllama(userMessage, context, options) {
   // modern local models (Qwen 2.5, Llama 3) can easily handle 4k-32k context windows.
   // This allows Local AI to answer data queries (schedule, etc.) correctly.
   const systemPrompt = options.systemPrompt || await buildSystemPrompt(context);
-  const messages = buildOpenAIMessages(systemPrompt, options.history, userMessage, null);
+  // PRIV-IMAGE: Ollama takes a picture as base64 `images` on a turn. Only the current picture goes, and only to the
+  // local vision model the caller chose (localVision); earlier pictures in the history are left out (text kept).
+  const messages = buildOpenAIMessages(systemPrompt, (options.history || []).map(e => (e && e.imageBase64 ? { role: e.role, content: e.content } : e)), userMessage, null);
+  if (options.localVision && options.imageBase64) messages[messages.length - 1].images = [String(options.imageBase64).split(',').pop()];
   const model = options.ollamaModel || _ollamaModel;
 
   // think: false — root-level Ollama API parameter for reasoning models (deepseek-r1, qwen3).
@@ -680,7 +714,9 @@ const piiGuard = require('../security/pii-guard');
 const { fixEntities } = require('./entity-fixups');
 const db = require('../../database/db');
 
-async function buildSystemPrompt(context) {
+// PRIV-AGGREGATES: forCloud (sendCloud) leaves the portal's grade statistics out (students with marks, class
+// average, pass and fail counts, grade distribution) and says they stay local; the local model keeps them.
+async function buildSystemPrompt(context, { forCloud = false } = {}) {
   const now = new Date();
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const dayName = DAYS[now.getDay()];
@@ -710,11 +746,12 @@ async function buildSystemPrompt(context) {
         scheduleBlock = '\n### TODAY\'S SCHEDULE\n  No classes today.';
       }
 
-      // All courses
-      const courses = liveDb.prepare(`SELECT code, name, credit_hours FROM courses`).all();
+      // All courses (PRIV-AGGREGATES: courses has no credit_hours column; asking for it threw here, and the
+      // catch below then dropped the course list and every figure after it from the prompt)
+      const courses = liveDb.prepare(`SELECT code, name FROM courses`).all();
       if (courses.length) {
         coursesBlock = '\n### COURSES YOU TEACH\n' + courses.map(
-          c => `  ${c.code} — ${c.name} (${c.credit_hours} cr)`
+          c => `  ${c.code} — ${c.name}`
         ).join('\n');
       }
 
@@ -730,7 +767,10 @@ async function buildSystemPrompt(context) {
           JOIN students s ON s.id = dm.student_id
         `).all();
 
-        if (diuRows.length) {
+        if (diuRows.length && forCloud) {
+          statsBlock = `\n### QUICK FACTS\n  Students in DB: ${studentCount}\n  Scheduled classes per week: ${scheduleCount}` +
+            `\n  Grade figures from the DIU Teachers Portal stay on this computer and are not shown to you: for them, point the professor to the portal's Result page or ShadSync, and never guess them.`;
+        } else if (diuRows.length) {
           const totals = diuRows.map(m => {
             const ct = (m.ct1 + m.ct2 + m.ct3) / 3;
             return Math.round((m.attendance + ct + m.presentation + m.assignment + m.midterm + m.final_exam) * 10) / 10;
@@ -838,7 +878,7 @@ You are the brain of FacultyMind. You have full knowledge of every module:
    - RESULT: Shows printable Final Grade Sheet matching official DIU format (used for BAETE reporting).
    - COURSE REGISTRATION: Professor can register new courses directly in the portal — they appear in ShadSync automatically.
    - You can navigate the professor to any section: "open marks entry", "show result", "go to attendance".
-   - You can answer questions about portal data: grade distribution, class averages, who passed/failed, attendance irregulars.
+   - ${forCloud ? 'Portal grade figures (averages, who passed or failed, grade distribution) stay on this computer: point the professor to the portal\'s Result page for them.' : 'You can answer questions about portal data: grade distribution, class averages, who passed/failed, attendance irregulars.'}
 
 8. QUICK PORTAL ACCESS (WebView)
    - Embedded DIU Portal and BLC (Blackboard Learning) live website views inside the app.

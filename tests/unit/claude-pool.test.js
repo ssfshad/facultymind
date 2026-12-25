@@ -92,6 +92,7 @@ describe('sendClaudeLogin on the shared pool (behind sendCloud / pii-guard)', ()
         systemPrompt: 'You are FacultyMind.',
         history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }],
         imageBase64: 'data:image/png;base64,iVBORw0KGgo=',
+        [guard.IMAGE_CONSENT]: () => true,   // PRIV-IMAGE: main.js passes this after the teacher's yes for the picture
       });
       assert.equal(r.text, 'Here you go');
       assert.equal(r.model, 'claude-login');

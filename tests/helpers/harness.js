@@ -42,6 +42,10 @@ const sentToRenderer = [];
 const notifications  = [];
 const openedExternal = [];
 const dialogQueue    = { open: [], save: [] };
+// Native questions (dialog.showMessageBox): every one is recorded; the answer is the next queued
+// { response } or, with none queued, the question's cancel button (PRIV-IMAGE)
+const messageBoxes   = [];
+dialogQueue.message  = [];
 
 class FakeWebContents {
   constructor() { this._events = {}; }
@@ -104,6 +108,11 @@ const fakeElectron = {
   dialog: {
     showOpenDialog: async () => dialogQueue.open.shift() || { canceled: true, filePaths: [] },
     showSaveDialog: async () => dialogQueue.save.shift() || { canceled: true },
+    showMessageBox: async (win, opts) => {
+      const o = (opts && typeof opts === 'object') ? opts : (win || {});
+      messageBoxes.push(o);
+      return dialogQueue.message.shift() || { response: o.cancelId != null ? o.cancelId : 0, checkboxChecked: false };
+    },
   },
 };
 
@@ -222,5 +231,5 @@ function fakeAiRouter({ active = 'claude', reply = () => 'OK' } = {}) {
 module.exports = {
   ROOT, tmpRoot, TEST_STUDENT_KEY, src, bootMain, invoke, freshDb, fakeAiRouter, migrateAndSeed,
   keyStore, fakeKeytar, ipcHandlers, ipcListeners, sentToRenderer,
-  notifications, openedExternal, dialogQueue,
+  notifications, openedExternal, dialogQueue, messageBoxes,
 };

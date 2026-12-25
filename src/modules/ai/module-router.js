@@ -68,12 +68,16 @@ const isPolicyError = (e) => !!e && (e.code === 'LOCAL_ONLY_UNAVAILABLE' || e.co
 
 async function route(intent, deps) {
   const handler = handlers[intent.intent] || handlers.GENERAL_CHAT;
+  // PRIV-EMAIL-HISTORY: every EMAIL_* reply (summary, whole email, draft, search list, memory answer) is marked;
+  // main.js keeps it out of the chat history any cloud model receives.
+  const fromEmail = /^EMAIL_/.test(String(intent.intent || ''));
+  const mark = (r) => (fromEmail && r && typeof r === 'object' ? { ...r, emailDerived: true } : r);
   try {
-    return await handler(intent, deps);
+    return mark(await handler(intent, deps));
   } catch (err) {
-    if (isPolicyError(err)) return { text: err.message, data: { action: 'local_ai_required', code: err.code } };
+    if (isPolicyError(err)) return mark({ text: err.message, data: { action: 'local_ai_required', code: err.code } });
     console.error(`[module-router] Handler error for ${intent.intent}:`, err.message);
-    return { text: `Something went wrong processing your request: ${err.message}` };
+    return mark({ text: `Something went wrong processing your request: ${err.message}` });
   }
 }
 

@@ -265,7 +265,10 @@ function applyTurn(phase, p) {
     for (var i = hist.length - 1; i >= 0; i--) { if (hist[i].role === 'user' && hist[i].content === p.user) { hist.splice(i, 1); break; } }
     cs.appendAiMsg('⚠️ ' + (r.error || 'DASH could not answer.'));
   } else {
-    hist.push({ role: 'assistant', content: r.text });
+    // PRIV-EMAIL-HISTORY: an email reply is flagged; main also recognises it without the flag
+    var entry = { role: 'assistant', content: r.text };
+    if (r.keepLocal) entry.keepLocal = r.keepLocal;
+    hist.push(entry);
     if (DA && DA.showResult) DA.showResult(r); else cs.appendAiMsg(r.text, (r.data && r.data.buttons) || []);
   }
   while (hist.length > 30) hist.shift();
