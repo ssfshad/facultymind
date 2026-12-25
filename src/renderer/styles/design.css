@@ -12,15 +12,15 @@
    assets/fonts/OFL-Inter.txt). Figures and IDs use the system mono (Cascadia Mono
    or Consolas ship with Windows). No web fonts, nothing remote.
 
-   Contrast (computed, WCAG 2.x):
-     dark   text #ececef on page #111113 = 16.3, on card #17171a = 15.3
-            text-2 #a4a4ad on card = 7.4 · text-3 #8b8b94 on card = 5.3, on raised = 4.9
-            accent #33c8b8 on card = 9.2 · control line #64646c on card = 3.0
-            ok #4cc38a 8.2 · warn #e2b04a 9.4 · bad #f27a7a 6.6 (all on card)
+   Contrast (computed with the WCAG 2.x formula):
+     dark   text #ececef on page #111113 = 16.0, on card #17171a = 15.2
+            text-2 #a4a4ad on card = 7.2 · text-3 #8b8b94 on card = 5.3, on raised = 4.9
+            accent #33c8b8 on card = 8.6 · control line #64646c on card = 3.05, on page = 3.2
+            ok #4cc38a 8.1 · warn #e2b04a 9.0 · bad #f27a7a 6.7 (all on card)
      light  text #18181b on page #f6f6f7 = 16.4 · text-2 #52525b on white = 7.7
             text-3 #6b6b74 on white = 5.3, on raised #efeff1 = 4.6
-            accent #0f766e on white = 5.5 · control line #8c8c94 on white = 3.4
-            ok #15803d 5.0 · warn #a15c07 5.4 · bad #c42b2b 6.0 (all on white)
+            accent #0f766e on white = 5.5 · control line #8c8c94 on white = 3.3, on page = 3.1
+            ok #15803d 5.0 · warn #a15c07 5.2 · bad #c42b2b 5.6 (all on white)
    ══════════════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -1000,3 +1000,251 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
   color: var(--ui-text) !important;
 }
 .fm-verb-chip { border-radius: var(--ui-r-sm) !important; letter-spacing: 0 !important; text-transform: none !important; }
+
+/* ══ Schedule, Email, Vault (stage c) ══════════════════════════════════════ */
+/* Schedule: the week as one ruled sheet */
+#timetable-grid {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r-lg);
+  overflow: hidden;
+}
+.timetable-day {
+  min-height: 168px !important;
+  padding: 0 8px 12px !important;
+  border-right: 1px solid var(--ui-line) !important;
+}
+.timetable-day:last-child { border-right: 0 !important; }
+.timetable-day-label {
+  margin: 0 -8px 10px !important;
+  padding: 12px 4px 10px !important;
+  text-align: center;
+  font-size: var(--ui-fs-xs) !important;
+  font-weight: 550 !important;
+  text-transform: none !important;
+  letter-spacing: 0.01em !important;
+  color: var(--ui-text-2) !important;
+  border-bottom: 3px double var(--ui-line-strong);   /* the ledger rule */
+}
+.timetable-day.today { background: color-mix(in srgb, var(--ui-accent) 5%, transparent); }
+.timetable-day.today .timetable-day-label { color: var(--ui-accent) !important; }
+.class-card {
+  margin-bottom: 8px;
+  padding: 8px 10px !important;
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-left: 2px solid var(--ui-accent) !important;
+  border-radius: var(--ui-r) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color var(--ui-fast) var(--ui-ease) !important;
+}
+.class-card:hover { background: var(--ui-raised-2) !important; transform: none !important; }
+.class-card .cc-code { color: var(--ui-text) !important; font-size: 13px !important; font-weight: 600 !important; text-transform: uppercase; letter-spacing: 0.01em; }
+.class-card .cc-time { color: var(--ui-text-2) !important; font-size: 12px !important; font-variant-numeric: tabular-nums; text-wrap: balance; margin-top: 2px; }
+.class-card .cc-room { color: var(--ui-text-3) !important; font-size: 12px !important; }
+.empty-day { color: var(--ui-text-3) !important; }
+.lesson-log-item {
+  padding: 16px 20px !important;
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-lg) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.ll-course { color: var(--ui-text) !important; font-weight: 600 !important; text-transform: uppercase; letter-spacing: 0.01em; }
+.ll-date { color: var(--ui-text-3) !important; font-size: var(--ui-fs-xs) !important; font-variant-numeric: tabular-nums; }
+.ll-key {
+  display: inline-block;
+  min-width: 64px;
+  font-size: var(--ui-fs-xs) !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: var(--ui-text-3) !important;
+}
+.ll-row { color: var(--ui-text) !important; }
+
+/* Email */
+.gmail-card {
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-lg) !important;
+  box-shadow: none !important;
+}
+.gmail-status .badge, .gmail-status .badge-default {   /* status text comes from email.js: keep it neutral, not accent */
+  background: var(--ui-raised) !important;
+  color: var(--ui-text-2) !important;
+  border-color: var(--ui-line) !important;
+}
+.vault-item-count:empty { display: none !important; }
+.gmail-avatar { background: var(--ui-raised) !important; color: var(--ui-text-2) !important; border: 1px solid var(--ui-line) !important; box-shadow: none !important; }
+.gmail-title, .profile-name { color: var(--ui-text) !important; font-weight: 600 !important; }
+.gmail-sub, .profile-email, .gmail-hint { color: var(--ui-text-2) !important; }
+.inbox-header h2, .inbox-header h3 { font-size: var(--ui-fs-lg) !important; font-weight: 600 !important; color: var(--ui-text) !important; }
+.email-status-banner {
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line-strong) !important;
+  border-radius: var(--ui-r) !important;
+  color: var(--ui-text) !important;
+}
+.empty-state .empty-icon { color: var(--ui-text-3) !important; opacity: 1 !important; }
+.empty-state .empty-title { color: var(--ui-text) !important; font-size: 15px !important; font-weight: 600 !important; }
+.empty-state .empty-desc { color: var(--ui-text-2) !important; max-width: 46ch; margin-inline: auto; }
+.email-reader-pane { background: var(--ui-surface) !important; border-left: 1px solid var(--ui-line) !important; }
+
+/* Vault */
+.vault-sidebar { background: var(--ui-page) !important; border-right: 1px solid var(--ui-line) !important; }
+.vault-nav-item {
+  height: 34px;
+  gap: 10px !important;
+  padding: 0 10px !important;
+  border-radius: var(--ui-r) !important;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+  font-size: 13.5px !important;
+  font-weight: 450 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.vault-nav-item:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+.vault-nav-item.active {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text) !important;
+  font-weight: 550 !important;
+  box-shadow: inset 0 0 0 1px var(--ui-line) !important;
+}
+.vault-nav-icon { display: inline-flex; width: 16px; height: 16px; color: var(--ui-text-3); font-size: 14px; }
+.vault-nav-icon svg { width: 16px; height: 16px; }
+.vault-nav-item.active .vault-nav-icon { color: var(--ui-accent); }
+.vault-nav-dot { width: 6px !important; height: 6px !important; box-shadow: none !important; }
+.vault-section-title {
+  font-size: var(--ui-fs-xs) !important;
+  font-weight: 550 !important;
+  text-transform: none !important;
+  letter-spacing: 0.01em !important;
+  color: var(--ui-text-3) !important;
+}
+.vault-topbar { border-bottom: 1px solid var(--ui-line) !important; background: transparent !important; }
+.vault-page-title { color: var(--ui-text) !important; font-size: var(--ui-fs-xl) !important; font-weight: 600 !important; filter: grayscale(1); }
+.vault-search-trigger {
+  height: 36px;
+  gap: 8px;
+  background: var(--ui-input) !important;
+  border: 1px solid var(--ui-control-line) !important;
+  border-radius: var(--ui-r) !important;
+  color: var(--ui-text-3) !important;
+  box-shadow: none !important;
+}
+.vault-search-trigger:hover { border-color: var(--ui-text-3) !important; }
+.vault-search-kbd, kbd {   /* keycaps */
+  font-family: var(--ui-mono) !important;
+  font-size: 11px !important;
+  padding: 1px 6px !important;
+  color: var(--ui-text-2) !important;
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line-strong) !important;
+  border-bottom-width: 2px !important;
+  border-radius: 4px !important;
+}
+.vault-stat-card { background: transparent !important; border-color: var(--ui-line) !important; box-shadow: none !important; }
+.vault-stat-value { color: var(--ui-text) !important; font-size: 22px !important; font-weight: 600 !important; font-variant-numeric: tabular-nums; }
+.vault-stat-label {
+  font-size: var(--ui-fs-xs) !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: var(--ui-text-2) !important;
+}
+.vault-empty-icon { display: inline-flex; color: var(--ui-text-3); margin-bottom: 8px; font-size: 32px; }
+.vault-empty-title { color: var(--ui-text) !important; font-size: var(--ui-fs-lg) !important; font-weight: 600 !important; }
+.vault-empty p { color: var(--ui-text-2) !important; max-width: 44ch; margin-inline: auto; }
+.vault-footer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  background: transparent !important;
+  border: 1px solid var(--ui-line-strong) !important;
+  border-radius: var(--ui-r) !important;
+  color: var(--ui-text-2) !important;
+  font-size: var(--ui-fs-sm) !important;
+}
+.vault-footer-btn:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+.vault-item-card {
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-lg) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.vault-item-card:hover { border-color: var(--ui-line-strong) !important; transform: none !important; box-shadow: none !important; }
+.vic-type-badge, .vault-item-card .vic-category-badge { border-radius: var(--ui-r-sm) !important; text-transform: none !important; letter-spacing: 0 !important; }
+
+/* ══ Floating DASH bubble, onboarding, PIN lock, recovery (stage d) ════════ */
+/* page-drawn window buttons: Inter has no U+25A1, and the fallback was the colour emoji font */
+#window-controls .win-btn { font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif !important; font-variant-emoji: text; }
+
+/* The floating DASH bubble: a quiet disc with the D in the accent; no glow, no idle breathing.
+   While DASH works (.fc-busy, set by floating-chat.js) the ring still shows, without the blur. */
+#fc-bubble {
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line-strong) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4) !important;
+}
+#fc-bubble:hover { background: var(--ui-raised-2) !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important; }
+[data-theme="light"] #fc-bubble {
+  background: var(--ui-surface) !important;
+  box-shadow: 0 6px 20px rgba(24, 24, 27, 0.12), 0 0 0 1px var(--ui-line) !important;
+}
+#fc-bubble #fc-avatar { color: var(--ui-accent) !important; text-shadow: none !important; font-weight: 650 !important; }
+#fc-bubble::before { animation: none !important; border-color: transparent !important; }
+#fc-bubble.fc-busy::before { border-color: var(--ui-accent-line) !important; animation: fcOrbPulse 0.9s ease-out infinite !important; }
+#fc-bubble.fc-busy::after { box-shadow: 0 0 0 2px var(--ui-accent-line) !important; }
+
+/* The mark: flat teal tile, no gradient, no glow */
+.logo-glow {
+  background: var(--ui-accent) !important;
+  color: var(--ui-on-accent) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-radius: 14px !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.02em;
+}
+
+/* Onboarding, recovery, PIN lock */
+#screen-onboarding, #screen-pin-lock, #screen-recovery { background: var(--ui-page) !important; }
+.onboard-logo h1 { font-size: var(--ui-fs-3xl) !important; font-weight: 600 !important; letter-spacing: -0.02em; color: var(--ui-text) !important; }
+.onboard-sub { color: var(--ui-text-2) !important; font-size: var(--ui-fs-md) !important; }
+.onboard-card {
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-xl) !important;
+  box-shadow: none !important;
+  padding: 32px !important;
+}
+[data-theme="light"] .onboard-card { box-shadow: 0 1px 2px rgba(24, 24, 27, 0.05) !important; }
+.onboard-card h2 { font-size: var(--ui-fs-xl) !important; font-weight: 600 !important; color: var(--ui-text) !important; margin-bottom: 8px !important; }
+.onboard-card > p { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; line-height: 1.5; }
+.onboard-card .btn-primary, .onboard-card .btn-ghost { width: 100%; height: 40px; margin-top: 12px; }
+.pin-label { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; text-transform: none !important; letter-spacing: 0 !important; }
+.pin-digit {
+  width: 44px !important;
+  height: 52px !important;
+  background: var(--ui-input) !important;
+  border: 1px solid var(--ui-control-line) !important;
+  border-radius: 10px !important;
+  color: var(--ui-text) !important;
+  font-size: 22px !important;
+  text-align: center;
+  box-shadow: none !important;
+  transition: border-color var(--ui-fast) var(--ui-ease), box-shadow var(--ui-fast) var(--ui-ease) !important;
+}
+.pin-digit:focus { border-color: var(--ui-accent) !important; box-shadow: 0 0 0 3px var(--ui-accent-soft) !important; outline: none !important; }
+.pin-lock-wrap h2 { font-size: var(--ui-fs-xl) !important; font-weight: 600 !important; color: var(--ui-text) !important; }
+.key-field label { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; }
+.settings-hint { color: var(--ui-text-2) !important; }
