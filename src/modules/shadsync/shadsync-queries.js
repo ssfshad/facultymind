@@ -112,7 +112,9 @@ function saveAttendance(db, { studentId, courseId, date, present }) {
 function saveClo(db, { courseId, code, description, bloomLevel, weight }) {
   const existing = db.prepare("SELECT id FROM clos WHERE course_id=? AND code=?").get(courseId, code);
   if(existing) {
-     db.prepare("UPDATE clos SET description=?, bloom_level=?, weight=? WHERE id=?").run(description, bloomLevel, weight, existing.id);
+     // CLO-WEIGHT (2026-12-25): saving an existing CLO again with no weight given threw (undefined cannot be
+     // bound) and the CLO was not updated. The weight it already has is kept.
+     db.prepare("UPDATE clos SET description=?, bloom_level=?, weight=COALESCE(?, weight) WHERE id=?").run(description, bloomLevel, weight == null ? null : weight, existing.id);
      return existing.id;
   }
   const res = db.prepare("INSERT INTO clos (course_id, code, description, bloom_level, weight) VALUES (?, ?, ?, ?, ?)")
