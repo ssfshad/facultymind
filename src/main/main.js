@@ -898,6 +898,13 @@ function setupIpcHandlers() {
     else mainWindow?.maximize();
   });
   ipcMain.on('window:close', () => mainWindow?.close());
+  // TITLEBAR-THEME: the native caption buttons (the SHELL-P4 overlay) follow the theme. Dark is what the window
+  // opens with; light uses the light page background and a dark grey for the symbols. No overlay on macOS.
+  const TITLEBAR_COLOURS = { dark: { color: '#09090b', symbolColor: '#a1a1aa' }, light: { color: '#f9fafb', symbolColor: '#52525b' } };
+  ipcMain.on('window:titlebar-theme', (_, theme) => {
+    if (process.platform === 'darwin' || !mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') return;
+    try { mainWindow.setTitleBarOverlay({ ...TITLEBAR_COLOURS[theme === 'light' ? 'light' : 'dark'], height: 48 }); } catch (_) { /* a window without the overlay */ }
+  });
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 

@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('api', {
     minimize: () => ipcRenderer.send('window:minimize'),
     maximize: () => ipcRenderer.send('window:maximize'),
     close:    () => ipcRenderer.send('window:close'),
+    // TITLEBAR-THEME: the native minimise / maximise / close buttons take the theme's colours ('light' or 'dark')
+    setTitleBarTheme: (theme) => ipcRenderer.send('window:titlebar-theme', theme === 'light' ? 'light' : 'dark'),
   },
 
   // Auth
