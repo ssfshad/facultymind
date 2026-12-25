@@ -11,6 +11,8 @@ const BloomsModule = (() => {
 
   // Messages use the app's toast (diu-portal.js), never a blocking alert box.
   const toast = (msg, type = '', ms = 4000) => (typeof diuToast === 'function' ? diuToast(msg, type, ms) : console.warn(msg));
+  // UI-DARK pass 2: the design layer's line icons (js/icons.js) instead of emoji in labels this file writes
+  const I = (name) => (typeof window.fmIcon === 'function' ? window.fmIcon(name) : '');
 
   // ── Shared elements ──────────────────────────────────────────────────────
   const uploadArea = document.getElementById('blooms-upload-area');
@@ -58,27 +60,23 @@ const BloomsModule = (() => {
 
     const toggleHtml = `
       <div id="blooms-mode-toggle" class="fm-tab-bar">
-        <button id="btn-mode-lesson" class="fm-tab active-mode">📄 Lesson Plan</button>
-        <button id="btn-mode-clo"    class="fm-tab">🎯 CLO Mapper</button>
-        <button id="btn-mode-kb"     class="fm-tab">📚 Knowledge Base</button>
-        <button id="btn-mode-syllabus" class="fm-tab">📋 Syllabus Doctor</button>
+        <button id="btn-mode-lesson" class="fm-tab active">${I('file-text')}Lesson Plan</button>
+        <button id="btn-mode-clo"    class="fm-tab">${I('target')}CLO Mapper</button>
+        <button id="btn-mode-kb"     class="fm-tab">${I('book')}Knowledge Base</button>
+        <button id="btn-mode-syllabus" class="fm-tab">${I('clipboard-check')}Syllabus Doctor</button>
       </div>
 
       <!-- CLO Mapper section (hidden by default) -->
       <div id="blooms-clo-section" class="hidden">
         <div style="margin-bottom:12px;">
-          <label style="font-size:12px; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:.5px;">
-            Course Code
-          </label>
+          <label class="blooms-field-label" for="blooms-clo-course">Course code</label>
           <input id="blooms-clo-course" type="text" placeholder="e.g. ICE301"
             style="width:100%; margin-top:4px; padding:8px 12px; border-radius:6px;
                    border:1px solid var(--border); background:var(--bg-input);
                    color:var(--text); font-size:13px; box-sizing:border-box;" />
         </div>
         <div style="margin-bottom:12px;">
-          <label style="font-size:12px; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:.5px;">
-            CLO Text
-          </label>
+          <label class="blooms-field-label" for="blooms-clo-textarea">Question paper or CLO text</label>
           <textarea id="blooms-clo-textarea" rows="6"
             placeholder="Paste your CLOs here, or upload a document above...&#10;&#10;Example:&#10;CLO1: Students will be able to recall fundamental networking concepts.&#10;CLO2: Students will be able to design a secure network topology."
             style="width:100%; margin-top:4px; padding:10px 12px; border-radius:6px;
@@ -90,7 +88,7 @@ const BloomsModule = (() => {
           style="width:100%; padding:10px; border-radius:8px; border:none;
                  background:var(--text-active); color:#fff; font-size:14px;
                  font-weight:600; cursor:pointer;">
-          🔍 Analyze CLOs
+          ${I('search')}Analyze CLOs
         </button>
         <div id="blooms-clo-result" class="hidden" style="margin-top:20px;"></div>
         <div id="blooms-saved-analyses" style="margin-top:20px;"></div>
@@ -178,7 +176,7 @@ const BloomsModule = (() => {
         <div id="syllabus-manual-section" class="hidden" style="margin-bottom:12px;">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
             <div>
-              <label style="font-size:11px; font-weight:600; color:var(--text-dim); text-transform:uppercase;">Course Outcomes</label>
+              <label class="blooms-field-label" for="syllabus-cos-input">Course outcomes</label>
               <textarea id="syllabus-cos-input" rows="6" placeholder="CO1: Demonstrate the ability to...
 CO2: Apply circuit analysis techniques to...
 CO3: Design and analyze AC/DC circuits..."
@@ -188,7 +186,7 @@ CO3: Design and analyze AC/DC circuits..."
                        box-sizing:border-box; font-family:inherit;"></textarea>
             </div>
             <div>
-              <label style="font-size:11px; font-weight:600; color:var(--text-dim); text-transform:uppercase;">Weekly Topics (one per line)</label>
+              <label class="blooms-field-label" for="syllabus-weeks-input">Weekly topics (one per line)</label>
               <textarea id="syllabus-weeks-input" rows="6" placeholder="Week 1: Introduction to circuits, Ohm's law
 Week 2: Nodal analysis, mesh analysis
 Week 3: Thevenin's theorem, Norton's theorem
@@ -338,7 +336,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       renderPlan(res.plan);
       // Desktop notification — lesson plan ready
       if (window.api && window.api.notify) {
-        window.api.notify.send('📄 Lesson Plan Ready', "Bloom's analysis complete — your lesson plan is ready", true);
+        window.api.notify.send('Lesson plan ready', "Bloom's analysis is done. Your lesson plan is ready to review.", true);
       }
     } catch (e) {
       toast('Error generating lesson plan: ' + e.message, 'error', 6000);
@@ -437,7 +435,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       // Desktop notification — CLO mapping complete
       if (window.api && window.api.notify) {
         window.api.notify.send(
-          '🎯 CLO Mapping Complete',
+          'CLO mapping done',
           `Analysis for ${courseCode || 'your course'} is ready to review`,
           true
         );
@@ -446,7 +444,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       setProgress(`❌ ${e.message}`, '');
       toast('CLO analysis failed: ' + e.message, 'error', 6000);
     } finally {
-      if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.textContent = '🔍 Analyze CLOs'; }
+      if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.innerHTML = I('search') + 'Analyze CLOs'; }
     }
   }
 
@@ -485,20 +483,91 @@ Week 3: Thevenin's theorem, Norton's theorem
     model:   'from the local model',
     teacher: 'set by you',
   };
+  // A model named the way a teacher knows it ("Claude", "the local model")
+  const modelLabel = (name) => (/claude|anthropic/i.test(String(name || '')) ? 'Claude'
+    : /qwen|gemma|llama|ollama|local/i.test(String(name || '')) ? 'the local model' : (name ? String(name) : 'the AI'));
+  // The source line under a level, quietly: where it came from; a model that checked it (BLOOM-CONFIRM-LOW:
+  // model_agreed) or disagreed with the wording (level_source 'model', suggested_level = the rules' level).
+  function levelSourceText(m, st) {
+    if (st.source === 'teacher') return LEVEL_SOURCE_TEXT.teacher;
+    if (st.source === 'model') {
+      const who = modelLabel(m.level_model);
+      return m.suggested_level && m.suggested_level !== st.level
+        ? `${who} suggests ${st.level}; the wording says ${m.suggested_level}` : `from ${who}`;
+    }
+    const base = LEVEL_SOURCE_TEXT[st.source] || '';
+    if (m.model_agreed && base) return `${base}, checked by ${modelLabel(m.model_checked_by || m.level_model)}`;
+    return base;
+  }
+  // One quiet line for the whole result when the AI check did not run (BLOOM-CONFIRM-LOW: model_pass); none
+  // when it ran fine or was not needed
+  function modelPassText(result) {
+    const pass = result && result.model_pass;
+    const note = String((result && result.model_pass_note) || '');
+    if (/offline/i.test(note)) return 'Levels are from the rules; the AI check was skipped (offline).';
+    if (pass === 'timed_out') return 'Levels are from the rules; the AI check was skipped (it did not answer in time).';
+    if (pass === 'failed') return 'Levels are from the rules; the AI check could not run.';
+    return '';
+  }
+
   // A row with no level: a Bangla-only or unreadable question needs one; a refused one is not measurable.
   // Neither reads "REJECTED", and both get the dropdown.
   const noLevelText = (m) => (!m.bangla_only && (m.confidence === 'rejected' || m.confidence === 'flag') ? 'Not measurable' : 'Needs a level');
 
-  // What a row's level cell says. confirm: the teacher should settle the level (needs_confirm from the
-  // engine, several levels, or a level below high confidence: D16).
+  // What a row's level cell says. confirm: the teacher should settle the level. HERO-TABLE: a row that carries
+  // the engine's needs_confirm follows it exactly (a medium-confidence level is shown quietly when the engine
+  // says so). Only rows from a path that sets no needs_confirm (CLO statements, older saved analyses) fall
+  // back to the old rule: several levels, or a level below high confidence (D16).
   function rowLevelState(m, edit) {
     const e = edit || {};
     const level = e.bloom_level || m.bloom_level || null;
     const levels = Array.isArray(m.bloom_levels) ? m.bloom_levels.filter(Boolean) : [];
     if (e.confirmed) return { level, levels: level ? [level] : [], confirm: false, badge: null, source: 'teacher' };
     if (!level) return { level: null, levels, confirm: true, badge: noLevelText(m), tone: 'red', source: m.level_source };
-    const confirm = !!m.needs_confirm || levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium';
+    const confirm = m.needs_confirm != null ? !!m.needs_confirm : (levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium');
     return { level, levels, confirm, badge: confirm ? 'Please confirm' : null, tone: 'amber', source: m.level_source };
+  }
+
+  // HERO-HEADER: the line above the table is counted from the rows (as the teacher sees them, edits included):
+  // how many levels are settled and how many wait for the teacher. It never says "verified" or "no
+  // corrections needed": the rows below are the only verdict.
+  function cloSummary(mappings, editState, keys) {
+    const paper = isPaperMapping(mappings);
+    let waiting = 0, noLevel = 0;
+    mappings.forEach((m, i) => {
+      const st = rowLevelState(m, editState && keys ? editState[keys[i]] : null);
+      if (!st.level) noLevel++;
+      else if (st.confirm) waiting++;
+    });
+    const n = mappings.length;   // one level per row
+    // "Or" options are one question with a level each: "5 questions, 6 levels"
+    const questions = paper ? new Set(mappings.map(m => `${m.section || ''}|${m.alternative_group || m.question_id}`)).size : n;
+    const what = paper
+      ? `${questions} ${questions === 1 ? 'question' : 'questions'}` + (questions !== n ? `, ${n} levels` : '')
+      : `${n} ${n === 1 ? 'CLO' : 'CLOs'}`;
+    const settled = n - waiting - noLevel;
+    const open = waiting + noLevel;
+    let text;
+    if (!n) text = 'No questions or CLOs were found in the text.';
+    else if (!open) text = `${what}: ${n === 1 ? 'settled' : `all ${n} settled`}`;
+    else {
+      const parts = [`${settled} settled`];
+      if (waiting) parts.push(`${waiting} to confirm`);
+      if (noLevel) parts.push(`${noLevel} ${noLevel === 1 ? 'needs' : 'need'} a level`);
+      text = `${what}: ${parts.join(', ')}`;
+    }
+    return { text, open, settled, waiting, noLevel, n,
+      hint: open ? 'Choose a level, or press Confirm, in each row that asks for it.' : '' };
+  }
+
+  function paintCloSummary(sum) {
+    const el = document.getElementById('clo-map-summary');
+    if (!el) return;
+    el.textContent = sum.text;
+    el.classList.toggle('open', sum.open > 0);
+    el.classList.toggle('done', sum.open === 0 && sum.n > 0);
+    const hint = document.getElementById('clo-map-summary-hint');
+    if (hint) hint.textContent = sum.hint;
   }
 
   // "Or" alternatives in the exports: "Q3(a) (Option 1 of Q3)"
@@ -567,18 +636,18 @@ Week 3: Thevenin's theorem, Norton's theorem
         st.levels.length > 1 ? `Several levels: ${[...st.levels].sort().join(', ')}` : '',
         m.suggested_level && m.suggested_level !== st.level ? `The wording suggests ${m.suggested_level} ${LEVEL_NAMES[m.suggested_level] || ''}.` : '',
       ].filter(Boolean).map(t => `<div class="clo-level-note">${escapeHtml(t)}</div>`).join('');
-      const source = LEVEL_SOURCE_TEXT[st.source]
-        ? `<div class="clo-level-source" data-row-key="${k}">${escapeHtml(LEVEL_SOURCE_TEXT[st.source])}</div>` : '';
+      const sourceText = levelSourceText(m, st);
+      const source = sourceText
+        ? `<div class="clo-level-source" data-row-key="${k}">${escapeHtml(sourceText)}</div>` : '';
+      // HERO-SELECT: the select is themed by the sheet (text and field colours of the theme, so the level
+      // always reads); its level colour is only a thin mark on its left edge (--lvl)
+      const lvlMark = st.level ? ` style="--lvl:${getBloomColor(st.level)}"` : '';
       return `<div class="clo-level-cell">
-              ${badge}
               <div class="clo-level-controls">
-                <select class="clo-bloom-select" data-row-key="${k}"
-                  style="padding:3px 6px; border-radius:8px; border:1px solid var(--border);
-                         background:${st.level ? getBloomColor(st.level) : 'var(--bg-input)'}; color:${st.level ? '#fff' : 'var(--text)'}; font-size:11px;
-                         font-weight:700; cursor:pointer;">${placeholder}${options}</select>
+                <select class="clo-bloom-select" data-row-key="${k}"${lvlMark} aria-label="Bloom's level for ${k}">${placeholder}${options}</select>
                 ${confirmBtn}
               </div>
-              ${notes}${source}
+              ${badge}${notes}${source}
             </div>`;
     };
 
@@ -589,9 +658,9 @@ Week 3: Thevenin's theorem, Norton's theorem
       const verbs      = (m.detected_verbs || []).join(', ') || '—';
       const suggested  = (m.suggested_verbs || []).join(', ') || '—';
       const alignRow   = m.alignment_issue
-        ? `<tr style="background:#FFF3CD;">
-             <td colspan="${cols}" style="padding:6px 10px; font-size:12px; color:#856404;">
-               ⚠️ <strong>Alignment issue:</strong> ${escapeHtml(m.alignment_note || 'Verb may not match cognitive demand.')}
+        ? `<tr class="clo-align-row">
+             <td colspan="${cols}">
+               ${typeof window.fmIcon === 'function' ? window.fmIcon('alert') : ''}<strong>Alignment issue:</strong> ${escapeHtml(m.alignment_note || 'Verb may not match cognitive demand.')}
              </td>
            </tr>`
         : '';
@@ -613,22 +682,19 @@ Week 3: Thevenin's theorem, Norton's theorem
       const printedClo = m.printed_clo ? `<div class="clo-level-source">${escapeHtml(m.printed_clo)} printed on the paper</div>` : '';
       const ownMarks = m.part_marks ?? m.max_marks;
       const marksCell = paper
-        ? `<td style="padding:8px 10px; font-size:12px; text-align:center; white-space:nowrap;">${ownMarks == null ? '—' : escapeHtml(ownMarks)}</td>` : '';
+        ? `<td class="col-marks">${ownMarks == null ? '—' : escapeHtml(ownMarks)}</td>` : '';
 
+      // HERO-TABLE: one real table; every row has exactly the header's cells, in the same column classes
       return `${head}
-        <tr class="clo-row" data-row-key="${safeKey}" style="border-bottom:1px solid var(--border);">
-          <td style="padding:8px 10px; font-weight:600; font-size:13px; white-space:nowrap;">${escapeHtml(rowLabel(m))}${altTag}${printedClo}</td>
-          <td style="padding:8px 10px; font-size:12px; color:var(--text-dim); max-width:220px;">${escapeHtml(m.clo_text || '')}</td>
+        <tr class="clo-row" data-row-key="${safeKey}">
+          <td class="col-q">${escapeHtml(rowLabel(m))}${altTag}${printedClo}</td>
+          <td class="col-text">${escapeHtml(m.clo_text || '')}</td>
           ${marksCell}
-          <td style="padding:8px 10px; text-align:center;">
-            ${levelCell(m, key)}
-          </td>
-          <td style="padding:8px 10px; font-size:12px; color:var(--text-dim);">${escapeHtml(verbs)}</td>
-          <td style="padding:8px 10px; font-size:12px; color:#0D9488;">
+          <td class="col-level">${levelCell(m, key)}</td>
+          <td class="col-verbs">${escapeHtml(verbs)}</td>
+          <td class="col-suggest">
             <span class="clo-suggested-edit" data-row-key="${safeKey}"
               contenteditable="true" spellcheck="false"
-              style="display:inline-block; min-width:120px; padding:2px 6px;
-                     border:1px dashed transparent; border-radius:4px;"
               title="Click to edit (comma-separated)">${escapeHtml(suggested)}</span>
           </td>
         </tr>
@@ -645,34 +711,24 @@ Week 3: Thevenin's theorem, Norton's theorem
     // Recommendations
     const recHtml = recs.length
       ? `<div style="margin-top:16px; padding:12px; background:var(--bg-input); border-radius:8px;">
-           <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim);">Recommendations</strong>
+           <strong class="blooms-quiz-label">Recommendations</strong>
            <ul style="margin:8px 0 0 0; padding-left:18px; font-size:13px; color:var(--text);">
              ${recs.map(r => `<li style="margin-bottom:4px;">${escapeHtml(r)}</li>`).join('')}
            </ul>
          </div>`
       : '';
 
-    // Verified badge — three states per plan:
-    //   verified + corrections   → green "AI Self-Review applied N corrections"
-    //   verified + no corrections → green "Verified — no corrections needed"
-    //   unverified               → amber "Unverified output"
-    let verifiedBadge = '';
-    if (verified && improvements.length > 0) {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#10B981; color:#fff; font-size:12px; font-weight:700;">✓ AI Self-Review applied ${improvements.length} correction${improvements.length === 1 ? '' : 's'}</span>
-         <span style="padding:3px 10px; border-radius:12px; background:var(--bg-input); color:var(--text-dim); font-size:11px; margin-left:6px; text-transform:uppercase;">Quality: ${reviewQuality}</span>`;
-    } else if (verified) {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#10B981; color:#fff; font-size:12px; font-weight:700;">✓ Verified — no corrections needed</span>
-         <span style="padding:3px 10px; border-radius:12px; background:var(--bg-input); color:var(--text-dim); font-size:11px; margin-left:6px; text-transform:uppercase;">Quality: ${reviewQuality}</span>`;
-    } else {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#F59E0B; color:#fff; font-size:12px; font-weight:700;">⚠ Unverified output</span>`;
-    }
+    // HERO-HEADER: the old badge said "Verified — no corrections needed" and "Quality: high" from the model's
+    // self-review while rows below said "Please confirm". The header is now counted from the rows; the
+    // self-review's own corrections stay listed below it ("What the AI changed").
+    const sum = cloSummary(mappings, cloEditState, cloRowKeys);
+    void verified; void reviewQuality;
+    const verifiedBadge = `<span id="clo-map-summary" class="clo-map-summary ${sum.open ? 'open' : (sum.n ? 'done' : '')}" role="status">${escapeHtml(sum.text)}</span>`;
 
     const improvementsHtml = improvements.length
-      ? `<details style="margin-top:10px; padding:10px 12px; background:#EEF2FF; border:1px solid #C7D2FE; border-radius:8px;">
-           <summary style="cursor:pointer; font-size:13px; color:#3730A3; font-weight:600;">
-             🔍 What the AI improved (${improvements.length})
-           </summary>
-           <ul style="margin:8px 0 0 0; padding-left:18px; font-size:12px; color:#312E81;">
+      ? `<details class="clo-ai-changes">
+           <summary>What the AI self-review changed (${improvements.length})</summary>
+           <ul>
              ${improvements.map(c => {
                const code = c.clo_code || '';
                const field = c.field || '';
@@ -690,35 +746,37 @@ Week 3: Thevenin's theorem, Norton's theorem
       : '';
 
     container.innerHTML = `
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:15px;">${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
+      <div class="clo-map-head">
+        <h3>${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
         ${verifiedBadge}
       </div>
+      <p id="clo-map-summary-hint" class="clo-map-hint">${escapeHtml(sum.hint)}</p>
+      ${modelPassText(result) ? `<p class="clo-map-hint clo-model-pass">${escapeHtml(modelPassText(result))}</p>` : ''}
       ${improvementsHtml}
-      <div style="overflow-x:auto; margin-top:14px;">
-        <table style="width:100%; border-collapse:collapse; font-size:13px;">
+      <div class="clo-map-scroll">
+        <table class="clo-map-table">
           <thead>
-            <tr style="background:var(--bg-input); text-align:left;">
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question' : 'CLO'}</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question text' : 'Statement'}</th>
-              ${paper ? '<th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim); text-align:center;">Marks</th>' : ''}
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim); text-align:center;">Bloom's Level</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Detected Verbs</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Suggested Verbs</th>
+            <tr>
+              <th class="col-q">${paper ? 'Question' : 'CLO'}</th>
+              <th class="col-text">${paper ? 'Question text' : 'Statement'}</th>
+              ${paper ? '<th class="col-marks">Marks</th>' : ''}
+              <th class="col-level">Bloom's level</th>
+              <th class="col-verbs">Detected verbs</th>
+              <th class="col-suggest">Suggested verbs</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
-      <div style="margin-top:14px;">
-        <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim);">Level Distribution: </strong>
-        ${distItems || '<span style="font-size:12px; color:var(--text-dim);">No data</span>'}
+      <div class="clo-dist-line">
+        <span class="clo-dist-label">Level distribution</span>
+        ${distItems || '<span class="clo-dist-empty">No data</span>'}
       </div>
       ${recHtml}
       <div style="display:flex; gap:10px; margin-top:20px;">
-        <button id="btn-clo-copy-md" class="btn-ghost small">📋 Copy as Markdown</button>
-        <button id="btn-clo-export-pdf" class="btn-primary small">📄 Export as PDF</button>
-        <button id="btn-clo-shadow-edit" class="btn-ghost small" style="margin-left:auto;">📝 Shadow Edit</button>
+        <button id="btn-clo-copy-md" class="btn-ghost small">Copy as Markdown</button>
+        <button id="btn-clo-export-pdf" class="btn-primary small">Export as PDF</button>
+        <button id="btn-clo-shadow-edit" class="btn-ghost small" style="margin-left:auto;">Shadow Edit</button>
       </div>`;
 
     container.classList.remove('hidden');
@@ -740,6 +798,8 @@ Week 3: Thevenin's theorem, Norton's theorem
     container.querySelectorAll('.clo-confirm-badge, .clo-confirm-btn').forEach(el => { if (el.dataset.rowKey === key) el.remove(); });
     container.querySelectorAll('.clo-level-source').forEach(el => { if (el.dataset.rowKey === key) el.textContent = LEVEL_SOURCE_TEXT.teacher; });
     recomputeDistributionChips(container);
+    // HERO-HEADER: the count above the table follows the teacher's decisions
+    if (cloLastResult) paintCloSummary(cloSummary(cloLastResult.clo_mappings || [], cloEditState, cloRowKeys));
     scheduleAnalysisSave();
   }
 
@@ -748,8 +808,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     container.querySelectorAll('.clo-bloom-select').forEach(sel => {
       sel.addEventListener('change', (e) => {
         const newLvl = e.target.value;
-        e.target.style.background = getBloomColor(newLvl);
-        e.target.style.color = '#fff';
+        if (e.target.style && typeof e.target.style.setProperty === 'function') e.target.style.setProperty('--lvl', getBloomColor(newLvl));
         settleRow(container, e.target.dataset.rowKey, newLvl);
       });
     });
@@ -816,7 +875,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           const md = buildCloMarkdown();
           await navigator.clipboard.writeText(md);
           const orig = copyBtn.textContent;
-          copyBtn.textContent = '✓ Copied!';
+          copyBtn.textContent = 'Copied';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
           toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
@@ -839,7 +898,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
-          pdfBtn.textContent = '📄 Export as PDF';
+          pdfBtn.textContent = 'Export as PDF';
         }
       });
     }
@@ -983,7 +1042,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         alignment_issue:    !!m.alignment_issue,
         alignment_note:     m.alignment_note || '',
         confidence:         settled ? 'high' : m.confidence,
-        needs_confirm:      settled ? false : !!m.needs_confirm,
+        // a row from a path that sets no needs_confirm keeps none, so the exports use the same rule as the screen
+        needs_confirm:      settled ? false : (m.needs_confirm == null ? undefined : !!m.needs_confirm),
         level_source:       settled ? 'teacher' : (m.level_source || null),
         bangla_only:        !!m.bangla_only,
         alternative_group:  m.alternative_group || null,
@@ -1008,11 +1068,13 @@ Week 3: Thevenin's theorem, Norton's theorem
       return `| ${exportRowLabel(m)} | ${exportLevelText(m)} | ${verbs} | ${text} |`;
     }).join('\n');
 
+    // HERO-HEADER: the exports carry the same count as the screen, never "No corrections needed"
+    const status = `\n\n**Status:** ${cloSummary(cloLastResult ? cloLastResult.clo_mappings || [] : [], cloEditState, cloRowKeys).text}`;
     const review = improvementsCount > 0
-      ? `\n\n**AI Self-Review:** ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied`
-      : `\n\n**AI Self-Review:** No corrections needed`;
+      ? `\n\n**AI self-review:** ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied`
+      : '';
 
-    return `${header}\n${tableHeader}\n${rows}${review}\n`;
+    return `${header}\n${tableHeader}\n${rows}${status}${review}\n`;
   }
 
   function buildCloHtml() {
@@ -1054,7 +1116,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <div class="footer">AI Self-Review: ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied</div>
+      <div class="footer">Status: ${escapeHtml(cloSummary(cloLastResult ? cloLastResult.clo_mappings || [] : [], cloEditState, cloRowKeys).text)}${improvementsCount ? ` · AI self-review: ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied` : ''}</div>
     </body></html>`;
   }
 
@@ -1068,7 +1130,8 @@ Week 3: Thevenin's theorem, Norton's theorem
     const s = plan.clo_coverage_summary || {};
     // D13: model text is escaped ("vector<int>" in a quiz question used to be eaten as markup)
     summary.innerHTML = Object.entries(s).map(([c, val]) => `${escapeHtml(c)}: ${escapeHtml(val)}`).join(' | ');
-    summary.innerHTML += ` &nbsp; <button id="btn-blooms-save-shadsync" class="btn-ghost small" style="margin-left:12px;">Save Outcomes to ShadSync</button>`;
+    summary.innerHTML += ` &nbsp; <button id="btn-blooms-save-shadsync" class="btn-ghost small" style="margin-left:12px;">Save Outcomes to ShadSync</button>`
+      + ` <span id="blooms-save-target" class="blooms-save-target"></span>`;
 
     // Plan Items
     const html = (plan.lesson_plan || []).map(item => {
@@ -1076,18 +1139,18 @@ Week 3: Thevenin's theorem, Norton's theorem
       const quizzes = (item.quiz_questions || []).map(q => `<li>${escapeHtml(q)}</li>`).join('');
 
       return `
-      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:#fff; color:#111827">
+      <div style="border:1px solid var(--border); border-radius:8px; padding:15px; background:var(--bg-card); color:var(--text)">
         <div style="display:flex; justify-content:space-between; margin-bottom:10px">
           <h4 style="margin:0; font-size:15px">${escapeHtml(item.topic)}</h4>
           <div style="display:flex; gap:8px">
-            <span style="font-size:11px; padding:3px 8px; border-radius:12px; background:${bColor}; color:#fff">${escapeHtml(item.bloom_level)} ${escapeHtml(item.bloom_name)}</span>
-            <span style="font-size:11px; padding:3px 8px; border-radius:12px; background:#E2E8F0; color:#1E293B">Suggests ${escapeHtml(item.suggested_clo)}</span>
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:${bColor}; color:#fff">${escapeHtml(item.bloom_level)} ${escapeHtml(item.bloom_name)}</span>
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:var(--bg-input); color:var(--text-secondary)">Suggests ${escapeHtml(item.suggested_clo)}</span>
           </div>
         </div>
         <p style="font-size:13px; margin:0 0 10px 0; color:var(--text-dim)"><strong>Outcome:</strong> ${escapeHtml(item.learning_outcome)}</p>
         <p style="font-size:13px; margin:0 0 10px 0; color:var(--text-dim)"><strong>Activity:</strong> ${escapeHtml(item.teaching_activity)}</p>
         <div style="background:var(--bg-input); border-radius:6px; padding:10px;">
-          <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim)">Quizzes:</strong>
+          <strong class="blooms-quiz-label">Quiz questions</strong>
           <ul style="margin:5px 0 0 0; padding-left:20px; font-size:13px; color:var(--text)">${quizzes}</ul>
         </div>
       </div>`;
@@ -1096,32 +1159,82 @@ Week 3: Thevenin's theorem, Norton's theorem
     planList.innerHTML = html;
     resultArea.classList.remove('hidden');
 
-    // Attach save handler
-    document.getElementById('btn-blooms-save-shadsync').addEventListener('click', async (e) => {
-      const btn = e.target;
-      btn.textContent = 'Saving...';
-      btn.disabled = true;
-      try {
-        let savedCount = 0;
-        for (const item of (plan.lesson_plan || [])) {
-          if (item.suggested_clo && item.suggested_clo.startsWith('CLO')) {
-            await window.api.shadsync.saveClo({
-              courseId:   'ICE301',
-              code:       item.suggested_clo,
-              description: item.learning_outcome,
-              bloomLevel: item.bloom_name,
-            });
-            savedCount++;
-          }
-        }
-        btn.textContent = `Saved ${savedCount} CLOs!`;
-        btn.style.color = 'var(--success)';
-        btn.style.borderColor = 'var(--success)';
-      } catch (err) {
-        toast('Failed to save to ShadSync: ' + err.message, 'error', 6000);
-        btn.textContent = 'Error';
-      }
-    });
+    // SAVE-OUTCOMES-COURSE: the outcomes go to the course in the CLO Mapper's Course Code box (they always went
+    // to ICE301), the line next to the button says which, and CLOs the course already has are replaced only
+    // after the teacher agrees (they used to be overwritten without a word).
+    const target = document.getElementById('blooms-save-target');
+    const courseBox = document.getElementById('blooms-clo-course');
+    const showTarget = () => {
+      if (!target) return;
+      const code = saveCourseCode();
+      target.textContent = code ? `Saves to ${code}` : 'Type the course code in the CLO Mapper tab first';
+    };
+    showTarget();
+    if (courseBox && !courseBox.dataset.saveTargetWired) {
+      courseBox.dataset.saveTargetWired = '1';
+      courseBox.addEventListener('input', () => {
+        const t = document.getElementById('blooms-save-target');
+        if (t) { const code = saveCourseCode(); t.textContent = code ? `Saves to ${code}` : 'Type the course code in the CLO Mapper tab first'; }
+      });
+    }
+    document.getElementById('btn-blooms-save-shadsync').addEventListener('click', (e) => saveOutcomesToShadSync(plan, e.target));
+  }
+
+  function saveCourseCode() {
+    const box = document.getElementById('blooms-clo-course');
+    return String((box && box.value) || '').trim().toUpperCase();
+  }
+
+  async function saveOutcomesToShadSync(plan, btn) {
+    const course = saveCourseCode();
+    if (!course) {
+      toast('Type the course code in the CLO Mapper tab\'s Course Code box, then press Save Outcomes to ShadSync again.', 'error', 7000);
+      return;
+    }
+    // one outcome per CLO code (the first item that suggests it), as ShadSync keeps one row per code
+    const outcomes = [];
+    for (const item of (plan.lesson_plan || [])) {
+      const code = String(item.suggested_clo || '').trim().toUpperCase();
+      if (/^CLO\d+$/.test(code) && !outcomes.some(o => o.code === code)) outcomes.push({ code, item });
+    }
+    if (!outcomes.length) { toast('This lesson plan suggests no CLO codes, so there is nothing to save.', '', 5000); return; }
+
+    const data = await window.api.shadsync.data(course);
+    if (!data || !data.ok) {
+      toast(`There is no course ${course} in ShadSync yet. Import its marks sheet in ShadSync first, then save again.`, 'error', 8000);
+      return;
+    }
+    const existing = new Map(((data.data && data.data.clos) || []).map(c => [String(c.code).toUpperCase(), c]));
+    const clash = outcomes.filter(o => existing.has(o.code)).map(o => o.code);
+    let save = outcomes;
+    if (clash.length) {
+      const fresh = outcomes.filter(o => !existing.has(o.code)).map(o => o.code);
+      const ok = confirm(`${course} already has ${clash.join(', ')}. Saving replaces their wording and Bloom's level with this lesson plan's.\n\n`
+        + (fresh.length ? `Press OK to replace them, or Cancel to save only the new ${fresh.length === 1 ? 'CLO' : 'CLOs'} (${fresh.join(', ')}).`
+                        : 'Press OK to replace them, or Cancel to save nothing.'));
+      if (!ok) save = outcomes.filter(o => !existing.has(o.code));
+      if (!save.length) { toast(`Nothing was saved. ${course}'s CLOs are unchanged.`, '', 5000); return; }
+    }
+
+    btn.textContent = 'Saving…';
+    btn.disabled = true;
+    let saved = 0;
+    const errors = [];
+    for (const { code, item } of save) {
+      const level = /^C[1-6]$/i.test(String(item.bloom_level || '')) ? String(item.bloom_level).toUpperCase() : item.bloom_name;
+      const old = existing.get(code);
+      const res = await window.api.shadsync.saveClo({ courseId: course, code, description: item.learning_outcome, bloomLevel: level,
+        weight: old && old.weight != null ? old.weight : 1 });
+      if (res && res.ok) saved++; else errors.push(`${code}: ${(res && res.error) || 'not saved'}`);
+    }
+    btn.disabled = false;
+    btn.textContent = 'Save Outcomes to ShadSync';
+    const replaced = save.filter(o => existing.has(o.code)).length;
+    const msg = `Saved ${saved} ${saved === 1 ? 'CLO' : 'CLOs'} to ${course}` + (replaced ? ` (${replaced} replaced)` : '') + '.';
+    if (errors.length) toast(`${msg} Not saved: ${errors.join('; ')}`, 'error', 8000);
+    else toast(msg, 'success', 5000);
+    const t = document.getElementById('blooms-save-target');
+    if (t) t.textContent = msg;
   }
 
   // ── Syllabus Mapper handlers ─────────────────────────────────────────────
@@ -1452,7 +1565,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           const md = buildSyllabusMarkdown(result);
           await navigator.clipboard.writeText(md);
           const orig = copyBtn.textContent;
-          copyBtn.textContent = '✓ Copied!';
+          copyBtn.textContent = 'Copied';
           setTimeout(() => { copyBtn.textContent = orig; }, 1500);
         } catch (e) {
           toast('Could not copy to clipboard: ' + e.message, 'error', 6000);
@@ -1475,7 +1588,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         } catch (e) {
           toast('PDF export failed: ' + e.message, 'error', 6000);
           pdfBtn.disabled = false;
-          pdfBtn.textContent = '📄 Export as PDF';
+          pdfBtn.textContent = 'Export as PDF';
         }
       });
     }

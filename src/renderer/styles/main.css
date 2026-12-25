@@ -1432,7 +1432,7 @@ input:focus { outline: none; border-color: var(--accent-primary); }
   letter-spacing: -0.2px;
 }
 .blooms-mode-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
-.blooms-mode-btn.active-mode,
+.blooms-mode-btn.active,
 .blooms-mode-btn[style*="text-active"] {
   background: var(--bg-card) !important;
   color: var(--text) !important;
@@ -2310,6 +2310,9 @@ input, textarea, select {
   border-radius: var(--radius-md) !important;
   transition: var(--transition-base) !important;
 }
+/* SELECT-LIGHT: the background above is forced, so a select's text colour is forced with it. An inline
+   "color:#fff" meant for a coloured pill (the Bloom's level dropdown) was near-white text on white. */
+select { color: var(--text-primary) !important; }
 
 input:focus, textarea:focus, select:focus {
   border-color: var(--input-focus-border) !important;
@@ -3800,31 +3803,5 @@ html.theme-transitioning *::after {
 .rt-row input[type="checkbox"], .rt-replace input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: 0 0 auto; }
 .modal-card.rt-card { max-width: 580px; }
 
-/* ── BLOOM-UI (2026-12-25): Syllabus Doctor findings and outcome statuses (renderer/js/blooms.js) ── */
-/* "Not taught in any week" is a firm finding (red); "Please check" is never worded as a fact (amber). */
-.fm-gap-card.not-covered { background: var(--fm-gap-bg); border: 1px solid rgba(255,59,48,0.2); }
-.fm-gap-card.not-covered::before { background: var(--fm-gap-text); }
-.fm-gap-card.to-check { background: var(--fm-warn-bg); border: 1px dashed rgba(255,165,0,0.35); }
-.fm-gap-card.to-check::before { background: var(--fm-warn-text); }
-.fm-gap-type-badge.not-covered { background: var(--fm-gap-bg); color: var(--fm-gap-text); }
-.fm-gap-type-badge.to-check { background: var(--fm-warn-bg); color: var(--fm-warn-text); }
-.syl-gap-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
-.syl-gap-terms-label { font-size: 11px; font-weight: 600; color: var(--text-dim); margin-right: 2px; }
-.fm-co-row.syl-co-row { grid-template-columns: 60px 1fr auto; }
-.syl-co-reason { display: block; margin-top: 3px; font-size: 11px; color: var(--text-dim); opacity: 0.85; }
-.syl-ai-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: var(--fm-radius-pill); background: var(--fm-warn-bg); color: var(--fm-warn-text); font-size: 10px; font-weight: 700; }
-.fm-status-check { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: var(--fm-warn-bg); color: var(--fm-warn-text); font-size: 11px; font-weight: 700; white-space: nowrap; }
-.fm-status-unchecked { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: rgba(142,142,147,0.14); color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
-.syl-co-row .fm-status-ok, .syl-co-row .fm-status-gap { white-space: nowrap; }
-/* Question-paper table (BLOOM-ROWS): "Please confirm", where a level came from, "Or" alternatives */
-.clo-level-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.clo-level-controls { display: inline-flex; align-items: center; gap: 6px; }
-.clo-confirm-badge { display: inline-block; padding: 2px 8px; border-radius: var(--fm-radius-pill); font-size: 10px; font-weight: 700; white-space: nowrap; }
-.clo-confirm-badge.amber { background: var(--fm-warn-bg); color: var(--fm-warn-text); }
-.clo-confirm-badge.red { background: var(--fm-gap-bg); color: var(--fm-gap-text); }
-.clo-confirm-btn { padding: 2px 8px; border-radius: var(--fm-radius-sm); border: 1px solid var(--fm-border-soft); background: transparent; color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.clo-confirm-btn:hover { background: var(--accent-primary); color: #fff; border-color: transparent; }
-.clo-level-note { font-size: 11px; color: var(--fm-warn-text); line-height: 1.4; }
-.clo-level-source { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
-.clo-alt-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: var(--fm-radius-pill); background: var(--bg-input); color: var(--text-dim); font-size: 10px; font-weight: 700; }
-.clo-alt-row td, .clo-section-row td { padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--text-dim); background: var(--bg-input); }
+/* BLOOM-UI Syllabus Doctor statuses and BLOOM-ROWS question-paper table: their rules now live in design.css
+   (sections "Pass 2" and "HERO-TABLE"), in the design layer's tokens for both themes */

@@ -35,11 +35,11 @@ const VaultModule = (() => {
 
         // Update page title
         const titles = {
-          all: '📋 All Items', favorites: '⭐ Favorites',
-          password: '🔑 Passwords', note: '📝 Notes', link: '🔗 Links'
+          all: 'All items', favorites: 'Favorites',
+          password: 'Passwords', note: 'Notes', link: 'Links'
         };
         const titleEl = document.getElementById('vault-page-title');
-        if (titleEl) titleEl.textContent = titles[currentFilter] || '📋 All Items';
+        if (titleEl) titleEl.textContent = titles[currentFilter] || 'All items';
 
         renderItems();
       });
@@ -112,7 +112,7 @@ const VaultModule = (() => {
     document.getElementById('btn-vault-change-location')?.addEventListener('click', async () => {
       const btn     = document.getElementById('btn-vault-change-location');
       const pathEl  = document.getElementById('vault-location-path');
-      btn.textContent = '⏳ Choosing...';
+      btn.textContent = 'Choosing…';
       btn.disabled = true;
       try {
         const res = await window.api.vault.changePath();
@@ -127,7 +127,7 @@ const VaultModule = (() => {
             const notice = document.createElement('div');
             notice.className = 'vault-restart-notice';
             notice.style.cssText = 'margin-top:12px;padding:10px 14px;background:var(--bg-warning,rgba(245,158,11,.15));border:1px solid var(--warning,#f59e0b);border-radius:8px;font-size:13px;color:var(--warning,#f59e0b);';
-            notice.innerHTML = '✅ Vault moved. <strong>Restart FacultyMind</strong> to use the new location.';
+            notice.innerHTML = 'Vault moved. <strong>Restart FacultyMind</strong> to use the new location.';
             modal.querySelector('.modal-body, .modal-content')?.appendChild(notice)
               || modal.appendChild(notice);
           }
@@ -137,7 +137,7 @@ const VaultModule = (() => {
       } catch(e) {
         alert(window.plainErrorText(e && e.message, 'The vault location was not changed. Try again.'));
       }
-      btn.textContent = '📁 Change';
+      btn.textContent = 'Change';
       btn.disabled = false;
     });
 
@@ -217,7 +217,7 @@ const VaultModule = (() => {
 
   async function handleSaveItem() {
     const btn = document.getElementById('btn-vault-save');
-    btn.textContent = '⏳ Encrypting...';
+    btn.textContent = 'Encrypting…';
 
     const record = {
       title: document.getElementById('v-title').value.trim(),
@@ -232,10 +232,10 @@ const VaultModule = (() => {
     // DASH-2: File type keeps the file itself (encrypted); the title defaults to the file name
     if (record.type === 'file') {
       const picked = document.getElementById('v-file')?.files?.[0];
-      if (!picked) { alert('Choose a file first.'); btn.textContent = '🔒 Encrypt & Save'; return; }
+      if (!picked) { alert('Choose a file first.'); btn.textContent = 'Encrypt and save'; return; }
       const res = await window.api.vault.saveFile({ name: picked.name, mime: picked.type, title: record.title || picked.name,
         data: new Uint8Array(await picked.arrayBuffer()) });
-      btn.textContent = '🔒 Encrypt & Save';
+      btn.textContent = 'Encrypt and save';
       if (!res.ok) { alert(window.plainErrorText(res.error, 'The file was not saved to your Vault. Try again.')); return; }
       if (record.favorite) await window.api.vault.favorite(res.id, true);
       closeAddModal();
@@ -245,7 +245,7 @@ const VaultModule = (() => {
 
     if (!record.title) {
       alert('Title is required.');
-      btn.textContent = '🔒 Encrypt & Save';
+      btn.textContent = 'Encrypt and save';
       return;
     }
 
@@ -265,7 +265,7 @@ const VaultModule = (() => {
       updateStats();
     }
 
-    btn.textContent = '🔒 Encrypt & Save';
+    btn.textContent = 'Encrypt and save';
   }
 
   // ── Render Items Grid ─────────────────────────────────────────────────────
@@ -302,9 +302,14 @@ const VaultModule = (() => {
     });
   }
 
+  // UI-DARK pass 2: line icons (js/icons.js) instead of emoji, in the text colour beside them
+  const TYPE_ICON = { link: 'link', password: 'key', note: 'note', post: 'message', file: 'paperclip' };
+  const ico = (name, label) => (typeof window.fmIcon === 'function' ? window.fmIcon(name, label) : '');
+  const typeIcon = (type) => ico(TYPE_ICON[type] || 'file-text');
+  const favIcon = (on) => (typeof window.fmIcon === 'function' ? window.fmIcon(on ? 'star-filled' : 'star', on ? 'Favorite' : 'Not a favorite') : (on ? 'Favorite' : 'Add to favorites'));
+
   function createItemCard(item) {
-    const typeIcons = { link: '🔗', password: '🔑', note: '📝', post: '💬', file: '📎' };
-    const icon = typeIcons[item.type] || '📋';
+    const icon = typeIcon(item.type);
     const isFav = item.is_favorite === 1;
 
     const div = document.createElement('div');
@@ -315,8 +320,8 @@ const VaultModule = (() => {
       <div class="vic-header">
         <span class="vic-type-icon">${icon}</span>
         <h3 class="vic-title">${escHtml(item.title)}</h3>
-        <button class="vic-fav-btn ${isFav ? 'active' : ''}" data-action="fav" title="Toggle favorite">
-          ${isFav ? '⭐' : '☆'}
+        <button class="vic-fav-btn ${isFav ? 'active' : ''}" data-action="fav" title="Toggle favorite" aria-label="Toggle favorite">
+          ${favIcon(isFav)}
         </button>
       </div>
 
@@ -328,8 +333,8 @@ const VaultModule = (() => {
         <div class="vic-password-row">
           <span class="vic-password-val" id="pwval-${item.id}">••••••••••••</span>
           <div class="vic-password-actions">
-            <button class="vic-icon-btn" data-action="reveal" title="Reveal/Hide">👁️</button>
-            <button class="vic-icon-btn" data-action="copy-pw" title="Copy password">📋</button>
+            <button class="vic-icon-btn" data-action="reveal" title="Reveal/Hide" aria-label="Reveal or hide the password">${ico('eye') || 'Show'}</button>
+            <button class="vic-icon-btn" data-action="copy-pw" title="Copy password" aria-label="Copy password">${ico('copy') || 'Copy'}</button>
           </div>
         </div>
         <div class="vic-countdown hidden" id="countdown-${item.id}">
@@ -346,8 +351,8 @@ const VaultModule = (() => {
           ${icon} ${capitalize(item.type)}
         </span>
         <div class="vic-actions">
-          <button class="vic-icon-btn" data-action="unlock" title="View Decrypted">🔓</button>
-          <button class="vic-icon-btn danger" data-action="delete" title="Delete">🗑️</button>
+          <button class="vic-icon-btn" data-action="unlock" title="View Decrypted" aria-label="View decrypted">${ico('unlock') || 'Open'}</button>
+          <button class="vic-icon-btn danger" data-action="delete" title="Delete" aria-label="Delete">${ico('trash') || 'Delete'}</button>
         </div>
       </div>
     `;
@@ -492,8 +497,7 @@ const VaultModule = (() => {
     const bodyEl  = document.getElementById('vault-view-body');
     if (!modal || !bodyEl) return;
 
-    const typeIcons = { link: '🔗', password: '🔑', note: '📝', file: '📎' };
-    titleEl.textContent = (typeIcons[item.type] || '📋') + ' ' + item.title;
+    titleEl.textContent = item.title;
     bodyEl.innerHTML = '';
 
     // Type badge
@@ -501,7 +505,7 @@ const VaultModule = (() => {
     badge.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:20px;font-size:12px;';
     badge.style.background = typeBadgeBg(item.type);
     badge.style.color = typeBadgeColor(item.type);
-    badge.textContent = (typeIcons[item.type] || '📋') + ' ' + capitalize(item.type);
+    badge.innerHTML = typeIcon(item.type) + ' ' + escHtml(capitalize(item.type));
     bodyEl.appendChild(badge);
 
     function makeRow(label, value, isSecret) {
@@ -525,12 +529,13 @@ const VaultModule = (() => {
         const eyeBtn = document.createElement('button');
         eyeBtn.className = 'btn-ghost small';
         eyeBtn.style.flexShrink = '0';
-        eyeBtn.textContent = '👁';
+        const eyeFace = (shown) => { eyeBtn.innerHTML = ico(shown ? 'eye-off' : 'eye') || (shown ? 'Hide' : 'Show'); eyeBtn.setAttribute('aria-label', shown ? 'Hide' : 'Show'); eyeBtn.title = shown ? 'Hide' : 'Show'; };
+        eyeFace(false);
         let revealed = false;
         eyeBtn.addEventListener('click', () => {
           revealed = !revealed;
           valEl.textContent = revealed ? value : '••••••••••••';
-          eyeBtn.textContent = revealed ? '🙈' : '👁';
+          eyeFace(revealed);
         });
         row.appendChild(eyeBtn);
       }
@@ -538,11 +543,12 @@ const VaultModule = (() => {
       const copyBtn = document.createElement('button');
       copyBtn.className = 'btn-ghost small';
       copyBtn.style.flexShrink = '0';
-      copyBtn.textContent = '📋';
+      const copyFace = (done) => { copyBtn.innerHTML = ico(done ? 'check' : 'copy') || (done ? 'Copied' : 'Copy'); copyBtn.setAttribute('aria-label', done ? 'Copied' : 'Copy'); copyBtn.title = done ? 'Copied' : 'Copy'; };
+      copyFace(false);
       copyBtn.addEventListener('click', () => {
         navigator.clipboard.writeText(value);
-        copyBtn.textContent = '✓';
-        setTimeout(() => { copyBtn.textContent = '📋'; }, 1500);
+        copyFace(true);
+        setTimeout(() => copyFace(false), 1500);
       });
       row.appendChild(copyBtn);
 
@@ -568,7 +574,7 @@ const VaultModule = (() => {
       wrap.style.cssText = 'background:var(--bg-tertiary);border-radius:8px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;';
       const name = document.createElement('span');
       name.style.cssText = 'flex:1;font-size:14px;color:var(--text-primary);word-break:break-all;';
-      name.textContent = info.ok ? `📎 ${info.data.name} (${formatBytes(info.data.size)})` : `⚠️ ${info.error}`;
+      name.textContent = info.ok ? `${info.data.name} (${formatBytes(info.data.size)})` : `Could not read this file: ${info.error}`;
       wrap.appendChild(name);
       const status = document.createElement('div');
       status.style.cssText = 'width:100%;font-size:12px;color:var(--text-dim);';
@@ -619,7 +625,7 @@ const VaultModule = (() => {
     item.is_favorite = item.is_favorite === 1 ? 0 : 1;
     const btn = cardEl.querySelector('[data-action="fav"]');
     if (btn) {
-      btn.textContent = item.is_favorite === 1 ? '⭐' : '☆';
+      btn.innerHTML = favIcon(item.is_favorite === 1);
       btn.classList.toggle('active', item.is_favorite === 1);
     }
     // Persist to DB
@@ -726,10 +732,9 @@ const VaultModule = (() => {
     }
 
     container.innerHTML = results.slice(0, 10).map(item => {
-      const icons = { password: '🔑', note: '📝', link: '🔗', file: '📎' };
       return `
         <div class="vault-search-result" data-action="vault-scroll" data-arg="${item.id}">
-          <span>${icons[item.type] || '📋'}</span>
+          <span class="vault-search-icon">${typeIcon(item.type)}</span>
           <span style="flex:1; min-width:0">${escHtml(item.title)}${snippets[item.id] ? `<div style="font-size:12px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escHtml(snippets[item.id])}</div>` : ''}</span>
           <span style="font-size:11px; color:var(--text-dim); text-transform:capitalize">${item.type}</span>
         </div>

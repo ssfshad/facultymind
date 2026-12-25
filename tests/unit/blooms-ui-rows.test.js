@@ -112,12 +112,17 @@ describe('BLOOM-ROWS: where a level came from, and "Please confirm"', () => {
     assert.match(q1, /The wording suggests C1 Remember/);
     assert.match(q1, /<option value="C3" selected>/, 'the printed level is shown');
     assert.match(q1, /<option value="C1">C1 Remember \(the wording\)<\/option>/, 'the suggested level is offered');
-    // the screen still marks medium rows itself (src/renderer/js/blooms.js levelCell: confidence === 'medium')
-    assert.match(rowHtml(html, 'Q2'), /Please confirm[\s\S]*from the wording/);
+    // BLOOM-CONFIRM-LOW / HERO-TABLE: the row's own needs_confirm decides; medium rows the engine does not mark
+    // (Q2, Q5) show their level and source quietly, with the dropdown but no "Please confirm"
+    const q2 = rowHtml(html, 'Q2');
+    assert.doesNotMatch(q2, /Please confirm|clo-confirm-btn/, 'a medium level nothing disagrees with asks nothing');
+    assert.match(q2, /from the wording/);
     const q3a = rowHtml(html, 'Q3(a)');
     assert.doesNotMatch(q3a, /Please confirm/, 'a sure level asks nothing');
     assert.match(q3a, /from the wording/);
-    assert.match(rowHtml(html, 'Q5'), /Please confirm[\s\S]*Several levels: C1, C5/);
+    const q5 = rowHtml(html, 'Q5');
+    assert.doesNotMatch(q5, /Please confirm/);
+    assert.match(q5, /Several levels: C1, C5/, 'the several levels are still named');
   });
 
   test('the exports mark "(to confirm)" exactly where the screen says "Please confirm", also without needs_confirm', () => {
@@ -155,8 +160,8 @@ describe('BLOOM-ROWS: where a level came from, and "Please confirm"', () => {
   test('Confirm keeps the level shown and settles the row; the saved analysis no longer asks', async () => {
     const s = show(paperResult(), 7);
     const c = controls(s);
-    assert.ok(c.confirm.Q1 && c.confirm.Q2, 'a Confirm button on rows that have a level to confirm');
-    assert.ok(!c.confirm['Q3(a)'] && !c.confirm.Q4, 'none on sure rows or rows without a level');
+    assert.ok(c.confirm.Q1, 'a Confirm button on rows that have a level to confirm');
+    assert.ok(!c.confirm.Q2 && !c.confirm['Q3(a)'] && !c.confirm.Q4, 'none on rows the engine does not mark, sure rows or rows without a level');
     await c.confirm.Q1.click();
     pick(c.select.Q5, 'C5');
     const edited = s.T.buildEditedResult();

@@ -8,9 +8,19 @@
 // ─── Screen & View Routing ────────────────────────────────────────────────────
 
 // ─── Theme Toggle (read before render to prevent flash) ───────────────────────
+// TITLEBAR-THEME: the native minimise / maximise / close buttons (the window's title bar overlay) take the
+// theme's colours too; they stayed dark in the light theme. An older preload without the call is ignored.
+function applyTitleBarTheme(theme) {
+  try {
+    const w = window.api && window.api.window;
+    if (w && typeof w.setTitleBarTheme === 'function') w.setTitleBarTheme(theme === 'light' ? 'light' : 'dark');
+  } catch (_) { /* the buttons keep their colours; the page itself is themed */ }
+}
+
 (function initTheme() {
   const saved = localStorage.getItem('fm-theme');
   if (saved === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  applyTitleBarTheme(saved === 'light' ? 'light' : 'dark');
 })();
 
 const screens = {
@@ -150,10 +160,12 @@ if (themeBtn) {
       html.removeAttribute('data-theme');
       localStorage.setItem('fm-theme', 'dark');
       themeBtn.querySelector('.nav-icon').innerHTML = MOON_SVG;
+      applyTitleBarTheme('dark');
     } else {
       html.setAttribute('data-theme', 'light');
       localStorage.setItem('fm-theme', 'light');
       themeBtn.querySelector('.nav-icon').innerHTML = SUN_SVG;
+      applyTitleBarTheme('light');
     }
     setTimeout(() => html.classList.remove('theme-transitioning'), 300);
   });

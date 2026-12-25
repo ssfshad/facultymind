@@ -606,6 +606,10 @@ input::placeholder, textarea::placeholder { color: var(--ui-text-3); opacity: 1;
 input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: not-allowed; }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--ui-bad) !important; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--ui-accent); }
+/* SELECT-LIGHT: the field rule above forces every select's background, so its text colour is forced with it.
+   The Bloom's level dropdown wrote an inline white text colour for a coloured pill whose colour this rule
+   had already replaced: near-white text on the light theme's white field. */
+select { color: var(--ui-text) !important; }
 select option { background: var(--ui-surface); color: var(--ui-text); }
 select:not([multiple]) {
   -webkit-appearance: none;
@@ -953,8 +957,7 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
   transition: background-color var(--ui-fast) var(--ui-ease), color var(--ui-fast) var(--ui-ease) !important;
 }
 .fm-tab:hover { background: var(--ui-raised-2) !important; color: var(--ui-text) !important; }
-.fm-tab.active,
-.fm-tab-bar:not(:has(.fm-tab.active)) .fm-tab.active-mode {   /* first load marks Lesson Plan with active-mode */
+.fm-tab.active {
   background: var(--ui-surface) !important;
   color: var(--ui-text) !important;
   box-shadow: 0 0 0 1px var(--ui-line-strong) !important;
@@ -1248,3 +1251,278 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
 .pin-lock-wrap h2 { font-size: var(--ui-fs-xl) !important; font-weight: 600 !important; color: var(--ui-text) !important; }
 .key-field label { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; }
 .settings-hint { color: var(--ui-text-2) !important; }
+
+/* ══ HERO-TABLE: the CLO Mapper result, Bloom's level per question (renderer/js/blooms.js) ══════════ */
+/* ShadSync's CLO list (schedule-shadsync.css) styles .clo-row as a flex box. The question rows carry the same
+   class, so each row collapsed into the first column while the header spread over the whole width. */
+.clo-map-table tr.clo-row { display: table-row !important; padding: 0 !important; border: 0 !important; }
+.clo-map-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 6px; }
+.clo-map-head h3 { margin: 0; font-size: var(--ui-fs-lg); font-weight: 600; color: var(--ui-text); }
+/* the line counted from the rows (HERO-HEADER) */
+.clo-map-summary {
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: var(--ui-r-sm);
+  background: var(--ui-raised); color: var(--ui-text-2);
+  font-size: var(--ui-fs-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.clo-map-summary.open { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.clo-map-summary.done { background: var(--ui-ok-soft); color: var(--ui-ok); }
+.clo-map-hint { margin: 0; font-size: var(--ui-fs-sm); color: var(--ui-text-2); }
+.clo-map-hint:empty { display: none; }
+.clo-map-scroll { overflow-x: auto; margin-top: 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); }
+.clo-map-table { width: 100%; table-layout: auto; font-size: var(--ui-fs-sm); }
+.clo-map-table th, .clo-map-table td { text-align: left; vertical-align: top; }
+.clo-map-table th { white-space: nowrap; position: static; }
+.clo-map-table .col-q { width: 1%; white-space: nowrap; font-weight: 600; color: var(--ui-text); }
+.clo-map-table td.col-text { min-width: 260px; color: var(--ui-text-2); line-height: 1.45; }
+.clo-map-table .col-marks { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.clo-map-table .col-level { width: 1%; }
+.clo-map-table td.col-verbs { width: 12%; min-width: 100px; color: var(--ui-text-2); }
+.clo-map-table td.col-suggest { width: 15%; min-width: 130px; color: var(--ui-accent); }
+/* the level cell: the dropdown and Confirm on one line, then the badge, notes and source in small type */
+.clo-level-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.clo-level-controls { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* HERO-SELECT: wide enough for "C4 Analyze (the wording)"; the theme's field and text colours (SELECT-LIGHT),
+   the level's colour as a thin mark on the left edge */
+.clo-bloom-select {
+  min-width: 150px; height: 30px; padding: 0 30px 0 10px !important;
+  font-size: var(--ui-fs-sm) !important; font-weight: 600; font-variant-numeric: tabular-nums;
+  box-shadow: inset 3px 0 0 var(--lvl, transparent) !important;
+  background-position: right 9px center !important;
+}
+.clo-bloom-select:focus { box-shadow: inset 3px 0 0 var(--lvl, transparent), 0 0 0 3px var(--ui-accent-soft) !important; }
+.clo-confirm-badge {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: var(--ui-fs-xs); font-weight: 600; white-space: nowrap;
+}
+.clo-confirm-badge.amber { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.clo-confirm-badge.red { background: var(--ui-bad-soft); color: var(--ui-bad); }
+.clo-confirm-btn {
+  height: 30px; padding: 0 12px; border-radius: var(--ui-r); border: 1px solid var(--ui-control-line);
+  background: transparent; color: var(--ui-text); font: inherit; font-size: var(--ui-fs-sm); font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color var(--ui-fast) var(--ui-ease), border-color var(--ui-fast) var(--ui-ease);
+}
+.clo-confirm-btn:hover { background: var(--ui-accent); color: var(--ui-on-accent); border-color: transparent; }
+.clo-confirm-btn:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.clo-level-note { max-width: 240px; font-size: var(--ui-fs-xs); line-height: 1.4; color: var(--ui-warn); white-space: normal; }
+.clo-level-source { font-size: var(--ui-fs-xs); color: var(--ui-text-3); white-space: nowrap; font-weight: 400; }
+.clo-alt-tag {
+  display: inline-flex; margin-left: 4px; padding: 1px 6px; border-radius: var(--ui-r-sm);
+  background: var(--ui-raised); color: var(--ui-text-2); font-size: var(--ui-fs-xs); font-weight: 600;
+}
+.clo-map-table .clo-alt-row td, .clo-map-table .clo-section-row td {
+  padding: 6px 12px; background: var(--ui-raised); color: var(--ui-text-2);
+  font-size: var(--ui-fs-xs); font-weight: 600;
+}
+.clo-map-table .clo-align-row td { padding: 6px 12px; background: var(--ui-warn-soft); color: var(--ui-warn); font-size: var(--ui-fs-xs); }
+.clo-align-row .fm-icon { width: 14px; height: 14px; margin-right: 6px; vertical-align: -0.2em; }
+.clo-align-row strong { margin-right: 4px; font-weight: 600; }
+.clo-suggested-edit { display: inline-block; min-width: 120px; padding: 2px 6px; border: 1px dashed transparent; border-radius: var(--ui-r-sm); }
+.clo-suggested-edit:hover { border-color: var(--ui-line-strong); }
+.clo-ai-changes { margin-top: 10px; padding: 10px 12px; background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-r); }
+.clo-ai-changes summary { cursor: pointer; font-size: var(--ui-fs-sm); font-weight: 600; color: var(--ui-text); }
+.clo-ai-changes ul { margin: 8px 0 0; padding-left: 18px; font-size: var(--ui-fs-xs); color: var(--ui-text-2); }
+.clo-dist-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.clo-dist-label { margin-right: 4px; font-size: var(--ui-fs-sm); font-weight: 500; color: var(--ui-text-2); }
+.clo-dist-empty { font-size: var(--ui-fs-sm); color: var(--ui-text-3); }
+
+/* ══ Pass 2 (UI-DARK, 25 Dec evening): icons, settings rows, recovery, chat, portals, Bloom's rows ══ */
+
+/* Line icons written by JS (js/icons.js) and inline in index.html; they take the text colour beside them */
+.fm-icon { width: 1em; height: 1em; flex: none; display: inline-block; vertical-align: -0.14em; }
+.fm-icon-filled { fill: currentColor; }
+.drop-overlay-icon { width: 44px; height: 44px; margin-bottom: 14px; color: var(--ui-accent); }
+.vault-drag-content .drop-overlay-icon { display: block; margin: 0 auto 12px; }
+.modal-hero-icon { display: block; width: 32px; height: 32px; margin: 0 auto 12px; color: var(--ui-text-2); }
+.btn-ghost.icon-only { width: 30px; padding: 0 !important; justify-content: center; }
+.btn-ghost.icon-only .fm-icon { width: 16px; height: 16px; }
+
+/* Status words with a dot (Settings: API keys, Ollama); the word carries the meaning, the dot repeats it */
+.ks-set, .ks-unset, .status-line { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ui-fs-sm); font-weight: 600; }
+.ks-set, .status-line.ok { color: var(--ui-ok); }
+.ks-unset { color: var(--ui-text-3); }
+.status-line.warn { color: var(--ui-warn); }
+.ks-set .status-dot, .ks-unset .status-dot, .status-line .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* ShadSync: the below-threshold mark; the marks-sheet join (where each CLO came from) */
+.ss-below-badge {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px;
+  border-radius: var(--ui-r-sm); background: var(--ui-bad-soft); color: var(--ui-bad);
+  font-size: var(--ui-fs-xs); font-weight: 600; white-space: nowrap;
+}
+.at-risk-check .fm-icon { width: 14px; height: 14px; }
+.ss-join-source[data-source="printed"] { color: var(--ui-text-2) !important; }
+.ss-join-source[data-source="suggested"] { color: var(--ui-warn) !important; }
+.ss-join-source[data-source="teacher"] { color: var(--ui-accent) !important; }
+.blooms-save-target { margin-left: 8px; font-size: var(--ui-fs-xs); color: var(--ui-text-2); }
+
+/* Vault: icon buttons and type marks */
+.vic-type-icon, .vault-search-icon { display: inline-flex; color: var(--ui-text-2); }
+.vic-type-icon .fm-icon { width: 18px; height: 18px; }
+.vault-item-card .vic-fav-btn { color: var(--ui-text-3); display: inline-flex; align-items: center; justify-content: center; }
+.vault-item-card .vic-fav-btn.active { color: var(--ui-warn); }
+.vault-item-card .vic-fav-btn .fm-icon, .vic-icon-btn .fm-icon { width: 16px; height: 16px; }
+.vic-icon-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--ui-text-2); }
+.vic-icon-btn:hover { color: var(--ui-text); transform: none !important; }
+.vic-icon-btn.danger:hover { color: var(--ui-bad); }
+.vic-category-badge .fm-icon { width: 13px; height: 13px; }
+.vault-search-input-wrap .fm-icon { width: 16px; height: 16px; color: var(--ui-text-3); }
+
+/* Email: attachment marks and the summary tag */
+.email-clip { display: inline-flex; color: var(--ui-text-3); font-size: 13px; }
+.email-summary-tag { margin-right: 4px; color: var(--ui-accent); font-size: var(--ui-fs-xs); font-weight: 600; }
+.email-att-icon { display: inline-flex; color: var(--ui-text-2); }
+.email-att-icon .fm-icon { width: 16px; height: 16px; }
+.email-att-title .fm-icon, .email-filter-text .fm-icon { width: 14px; height: 14px; color: var(--ui-text-3); }
+
+/* Settings: a checkbox or radio sits at the start of its row with the words right after it (the global
+   input width stretched the box across the row, and settings.css spread .toggle-row to both ends) */
+.settings-group label:not(.toggle-switch):has(> input[type="checkbox"]),
+.settings-group label:not(.toggle-switch):has(> input[type="radio"]),
+.settings-screen .toggle-row, .toggle-row {
+  display: flex !important; align-items: center !important; justify-content: flex-start !important;
+  gap: 10px !important; text-align: left; color: var(--ui-text); font-size: var(--ui-fs-sm) !important;
+}
+.settings-group label:not(.toggle-switch) > input[type="checkbox"],
+.settings-group label:not(.toggle-switch) > input[type="radio"],
+.toggle-row > input[type="checkbox"], .toggle-row > input[type="radio"],
+.form-row label > input[type="checkbox"] {
+  width: 16px !important; height: 16px !important; min-width: 16px; flex: 0 0 16px !important;
+  margin: 0 !important; padding: 0 !important;
+}
+.toggle-row .toggle-label { margin: 0 !important; text-align: left; color: var(--ui-text); }
+
+/* Recovery screen: one column of actions with one even gap; the primary action first */
+#recovery-card { display: flex; flex-direction: column; gap: 12px; }
+#recovery-card > h2, #recovery-card > p { margin: 0 !important; }
+#recovery-card > p:empty { display: none; }
+#recovery-card .btn-primary, #recovery-card .btn-ghost { margin-top: 0 !important; height: 40px; }
+#recovery-card > .btn-ghost { border: 1px solid var(--ui-control-line) !important; }
+#recovery-card > #btn-recovery-fresh { border-color: transparent !important; color: var(--ui-text-2) !important; }
+#recovery-card .key-field { display: flex; flex-direction: column; gap: 8px; margin: 0 !important; }
+#recovery-card .key-field.hidden, #recovery-card .hidden { display: none !important; }
+
+/* DASH chat screen: the intro in the app's type, sentence case, quiet suggestion chips */
+#view-chat .db-kicker { color: var(--ui-accent) !important; font-size: var(--ui-fs-sm) !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important; }
+#view-chat .db-intro h1 { font-family: var(--ui-font) !important; font-size: var(--ui-fs-3xl) !important; font-weight: 600 !important; letter-spacing: -0.02em; color: var(--ui-text) !important; }
+#view-chat .db-sub-line { color: var(--ui-text-2) !important; font-size: var(--ui-fs-md) !important; }
+#view-chat .db-try-label { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; letter-spacing: 0 !important; text-transform: none !important; }
+#view-chat .db-chip {
+  padding: 8px 12px !important; border-radius: var(--ui-r) !important;
+  background: var(--ui-surface) !important; border: 1px solid var(--ui-line-strong) !important;
+  color: var(--ui-text) !important; font-size: var(--ui-fs-sm) !important;
+}
+#view-chat .db-chip:hover { background: var(--ui-raised) !important; border-color: var(--ui-text-3) !important; }
+#view-chat .db-chip:focus-visible { outline: 2px solid var(--ui-accent) !important; outline-offset: 2px; }
+
+/* Floating DASH panel: the app's surfaces, no gradient header or bubbles, one accent on Send */
+#fc-panel, .fc-panel { background: var(--ui-surface) !important; border: 1px solid var(--ui-line-strong) !important; border-radius: var(--ui-r-xl) !important; box-shadow: var(--ui-shadow-pop) !important; }
+[data-theme="light"] #fc-panel, [data-theme="light"] .fc-panel { box-shadow: 0 16px 40px rgba(24, 24, 27, 0.14), 0 0 0 1px var(--ui-line) !important; }
+#fc-header { background: var(--ui-surface) !important; border-bottom: 1px solid var(--ui-line) !important; }
+.fc-header-avatar, .fc-avatar-sm { background: var(--ui-accent) !important; color: var(--ui-on-accent) !important; font-weight: 650 !important; }
+.fc-header-name { color: var(--ui-text) !important; }
+.fc-header-status { color: var(--ui-text-3) !important; }
+#fc-close { color: var(--ui-text-2) !important; display: inline-flex; align-items: center; justify-content: center; }
+#fc-close:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+#fc-close .fm-icon { width: 16px; height: 16px; }
+.fc-bubble-ai { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+.fc-bubble-user { background: var(--ui-accent-soft) !important; color: var(--ui-text) !important; border: 1px solid var(--ui-accent-line); }
+.fc-action-btn { background: transparent !important; border: 1px solid var(--ui-control-line) !important; color: var(--ui-text) !important; border-radius: var(--ui-r-sm) !important; }
+.fc-action-btn:hover { background: var(--ui-raised) !important; border-color: var(--ui-text-3) !important; }
+#fc-input-row { border-top: 1px solid var(--ui-line) !important; align-items: center !important; }
+#fc-input { background: var(--ui-input) !important; border: 1px solid var(--ui-control-line) !important; color: var(--ui-text) !important; border-radius: var(--ui-r) !important; }
+#fc-attach-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--ui-text-2) !important; border-radius: var(--ui-r) !important; }
+#fc-attach-btn:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+#fc-attach-btn .fm-icon, #fc-send .fm-icon { width: 17px; height: 17px; }
+#fc-send { background: var(--ui-accent) !important; color: var(--ui-on-accent) !important; border-radius: var(--ui-r) !important; }
+#fc-send:hover { background: var(--ui-accent-hover) !important; transform: none !important; box-shadow: none !important; }
+#fc-file-preview { background: var(--ui-surface) !important; border-top: 1px solid var(--ui-line) !important; }
+.fc-file-chip { background: var(--ui-raised) !important; border: 1px solid var(--ui-line-strong) !important; color: var(--ui-text) !important; border-radius: var(--ui-r-sm) !important; }
+.fc-file-chip button { color: var(--ui-text-2) !important; display: inline-flex; }
+.fc-file-chip .fm-icon { width: 13px; height: 13px; }
+
+/* Quick Portal: a tab pair and a quiet address bar */
+#view-portal .portal-tabs { background: transparent !important; border-bottom: 1px solid var(--ui-line) !important; gap: 4px; padding: 0 16px !important; }
+#view-portal .portal-tab { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; border-bottom: 2px solid transparent !important; background: transparent !important; }
+#view-portal .portal-tab:hover { color: var(--ui-text) !important; }
+#view-portal .portal-tab.active { color: var(--ui-text) !important; border-bottom-color: var(--ui-accent) !important; }
+#view-portal .portal-nav-bar { background: var(--ui-surface) !important; border-bottom: 1px solid var(--ui-line) !important; gap: 4px; }
+#view-portal .portal-nav-btn { width: 30px; height: 30px; border-radius: var(--ui-r-sm) !important; background: transparent !important; border: none !important; color: var(--ui-text-2) !important; font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif !important; }
+#view-portal .portal-nav-btn:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+#view-portal .portal-url { background: var(--ui-input) !important; border: 1px solid var(--ui-line-strong) !important; border-radius: var(--ui-r) !important; color: var(--ui-text-2) !important; font-family: var(--ui-mono) !important; font-size: var(--ui-fs-xs) !important; }
+
+/* DIU Teachers Portal (demo stand-in): the app's surfaces and type instead of a navy web-portal skin.
+   The printable grade sheet (#diu-gs-print) stays a white page. */
+#view-diu-portal, #view-diu-portal .diu-layout, #view-diu-portal .diu-content { background: var(--ui-page) !important; font-family: var(--ui-font) !important; color: var(--ui-text); }
+#view-diu-portal .diu-sidebar { background: var(--ui-surface) !important; border-right: 1px solid var(--ui-line) !important; }
+#view-diu-portal .diu-sidebar-header { border-bottom: 1px solid var(--ui-line) !important; }
+#view-diu-portal .diu-brand-text { color: var(--ui-text) !important; }
+#view-diu-portal .diu-logo-badge { background: var(--ui-accent) !important; color: var(--ui-on-accent) !important; }
+#view-diu-portal .diu-nav-item { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; border-left: 2px solid transparent !important; }
+#view-diu-portal .diu-nav-item:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
+#view-diu-portal .diu-nav-item.active { background: var(--ui-raised) !important; color: var(--ui-text) !important; border-left-color: var(--ui-accent) !important; }
+#view-diu-portal .diu-nav-icon { display: inline-flex; color: var(--ui-text-3); font-size: 16px; }
+#view-diu-portal .diu-nav-item.active .diu-nav-icon { color: var(--ui-accent); }
+#view-diu-portal .diu-nav-divider { border-color: var(--ui-line) !important; }
+#view-diu-portal .diu-topbar { background: transparent !important; border-bottom: 1px solid var(--ui-line) !important; box-shadow: none !important; }
+#view-diu-portal .diu-topbar h2 { color: var(--ui-text) !important; font-weight: 600 !important; }
+#view-diu-portal .diu-course-select label { color: var(--ui-text-2) !important; }
+#view-diu-portal .diu-stat-card { background: var(--ui-surface) !important; border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-lg) !important; box-shadow: none !important; }
+#view-diu-portal .diu-stat-card .stat-label { color: var(--ui-text-2) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: var(--ui-fs-sm) !important; }
+#view-diu-portal .diu-stat-card .stat-value { color: var(--ui-text) !important; font-variant-numeric: tabular-nums; }
+#view-diu-portal .diu-stat-card .stat-sub { color: var(--ui-text-3) !important; }
+#view-diu-portal .diu-stat-card.green .stat-value { color: var(--ui-ok) !important; }
+#view-diu-portal .diu-stat-card.orange .stat-value { color: var(--ui-warn) !important; }
+#view-diu-portal .diu-stat-card.red .stat-value { color: var(--ui-bad) !important; }
+#view-diu-portal .diu-card { background: var(--ui-surface) !important; border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-lg) !important; box-shadow: none !important; overflow: hidden; }
+#view-diu-portal .diu-card-header { background: transparent !important; color: var(--ui-text) !important; font-weight: 600 !important; border-bottom: 3px double var(--ui-line-strong) !important; }
+#view-diu-portal .diu-card-body, #view-diu-portal .diu-card-body td, #view-diu-portal .diu-stub-msg h3 { color: var(--ui-text) !important; }
+#view-diu-portal .diu-stub-msg p, #view-diu-portal .diu-stub-msg .stub-icon { color: var(--ui-text-2) !important; }
+#view-diu-portal .diu-stub-msg .stub-icon .fm-icon { width: 36px; height: 36px; }
+#view-diu-portal .diu-table th { background: var(--ui-surface) !important; color: var(--ui-text-2) !important; font-weight: 600 !important; border-bottom: 3px double var(--ui-line-strong) !important; }
+#view-diu-portal .diu-table td { color: var(--ui-text) !important; border-color: var(--ui-line) !important; background: transparent; font-variant-numeric: tabular-nums; }
+#view-diu-portal .diu-table td.auto-calc { background: var(--ui-accent-soft) !important; color: var(--ui-text) !important; }
+#view-diu-portal .diu-table tr:hover td.auto-calc { background: var(--ui-accent-soft) !important; }
+#view-diu-portal input:not([type="checkbox"]):not([type="radio"]), #view-diu-portal select, #view-diu-portal textarea {
+  background: var(--ui-input) !important; color: var(--ui-text) !important; border-color: var(--ui-control-line) !important; font-family: var(--ui-font) !important;
+}
+#view-diu-portal input::placeholder { color: var(--ui-text-3) !important; }
+#view-diu-portal .att-present { background: var(--ui-ok-soft) !important; color: var(--ui-ok) !important; }
+#view-diu-portal .att-absent { background: var(--ui-bad-soft) !important; color: var(--ui-bad) !important; }
+#view-diu-portal .diu-btn { font-family: var(--ui-font) !important; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--ui-r) !important; }
+#view-diu-portal .diu-btn-primary { background: var(--ui-primary) !important; color: var(--ui-on-primary) !important; border-color: transparent !important; }
+#view-diu-portal .diu-btn-outline { background: transparent !important; color: var(--ui-text) !important; border: 1px solid var(--ui-control-line) !important; }
+#view-diu-portal #diu-gs-print, #view-diu-portal #diu-gs-print * { color-scheme: light; }
+/* striped rows (one is an inline light stripe in diu-portal.js's Course Information table) */
+#view-diu-portal .diu-card-body tr[style*="background"], #view-diu-portal .diu-table tr:nth-child(even) td { background: var(--ui-raised) !important; }
+#view-diu-portal .diu-card-body td { color: var(--ui-text) !important; font-family: var(--ui-font) !important; }
+#view-diu-portal .diu-card-body td:nth-child(odd) { color: var(--ui-text-2) !important; }
+
+/* Syllabus Doctor findings and outcome statuses (BLOOM-UI), folded into the design layer from the block at the
+   end of main.css: the same marks in both themes, the design's 6 px badges (the question-paper rows are in
+   the HERO-TABLE section above) */
+.fm-status-check, .fm-status-unchecked, .syl-ai-tag {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: var(--ui-fs-xs); font-weight: 600; white-space: nowrap; letter-spacing: 0; text-transform: none;
+}
+.fm-status-check, .syl-ai-tag { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.fm-status-unchecked { background: var(--ui-raised); color: var(--ui-text-2); }
+.syl-ai-tag { margin-right: 6px; }
+.fm-gap-card.not-covered { background: var(--ui-bad-soft); border: 1px solid color-mix(in srgb, var(--ui-bad) 30%, transparent); }
+.fm-gap-card.not-covered::before { background: var(--ui-bad); }
+.fm-gap-card.to-check { background: var(--ui-warn-soft); border: 1px dashed color-mix(in srgb, var(--ui-warn) 45%, transparent); }
+.fm-gap-card.to-check::before { background: var(--ui-warn); }
+.fm-gap-type-badge.not-covered { background: var(--ui-bad-soft); color: var(--ui-bad); }
+.fm-gap-type-badge.to-check { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.syl-gap-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.syl-gap-terms-label { font-size: var(--ui-fs-xs); font-weight: 600; color: var(--ui-text-2); margin-right: 2px; }
+.fm-co-row.syl-co-row { grid-template-columns: 60px 1fr auto; }
+.syl-co-reason { display: block; margin-top: 3px; font-size: var(--ui-fs-xs); color: var(--ui-text-3); }
+.syl-co-row .fm-status-ok, .syl-co-row .fm-status-gap { white-space: nowrap; }
+
+/* Bloom's Engine: the section labels and small headings that blooms.js used to write in inline uppercase */
+.blooms-field-label { display: block; font-size: var(--ui-fs-sm); font-weight: 500; color: var(--ui-text-2); }
+.blooms-quiz-label { font-size: var(--ui-fs-xs); font-weight: 600; color: var(--ui-text-2); }
+.fm-tab .fm-icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -0.2em; }
+.fm-tab { filter: none !important; }
+#btn-analyze-clos .fm-icon, #blooms-kb-section .fm-icon, #blooms-syllabus-section .fm-icon { width: 15px; height: 15px; margin-right: 4px; vertical-align: -0.2em; }
