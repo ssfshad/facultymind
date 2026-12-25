@@ -54,28 +54,90 @@ const SYSTEM = [
   '"search youtube for study music and play one" (later step, results on screen): "Picking a focus mix. [DO:click {"id": 41}]" then, once it plays, the done line names it by the title on screen: "Done, <that title> is playing in Chrome. [DONE]"',
 ].join('\n');
 
+// ---------------------------------------------------------------------------------------------
+// DASH-TOOLS (2026-12-25): the actions that do not need the screen (hands/docs.js, web.js,
+// controls.js, and FacultyMind itself). Each block is added only when its actions are wired, so
+// the prompt never names an action the registry does not have. The base prompt above is kept
+// word for word (it is cached, and its rules were each earned live); these go after it, always
+// in this order, so the text for one set of actions is always the same string.
+// ---------------------------------------------------------------------------------------------
+const EXTRA_ACTIONS = [
+  ['read_file', '[DO:read_file {"path": "Downloads/report.pdf"}]: the text inside a file (PDF, Word, Excel, PowerPoint, plain text, and pictures by reading the picture), up to 6,000 characters at a time; "start": 6000 gives the next part. Use it for "what does this file say" and "summarize report.pdf" instead of opening the file and reading the window. If the result says the file holds student records, tell the user it stays inside FacultyMind and stop: never try another way to read it.'],
+  ['doc_write', '[DO:doc_write {"path": "Documents/Plan.docx", "title": "Plan", "content": "# Aim\\nOne paragraph.\\n- a point\\n- another\\n| Week | Topic |\\n| 1 | Arrays |"}]: creates a Word document (.docx), or a PDF when the path ends in .pdf, from simple Markdown: # headings, paragraphs, - bullets, 1. numbered items, **bold**, *italic* and | tables |. You write the whole content in that one action, from what the user asked for; ask only for what you cannot know. The user sees a card first.'],
+  ['sheet_write', '[DO:sheet_write {"path": "Documents/Budget.xlsx", "rows": [["Item", "Cost"], ["Paper", 120]]}]: creates an Excel workbook; "sheets": [{"name": "...", "rows": [...]}] for several sheets. The user sees a card first.'],
+  ['web_answer', '[DO:web_answer {"question": "..."}]: asks the web and gives back a short answer with its sources; it searches and reads pages for you and opens no browser. Use it for anything current or that you are not sure of: weather, news, prices, dates, scores, versions, opening hours, "look up". Put the whole question in, with the place and date when they matter.'],
+  ['web_fetch', '[DO:web_fetch {"url": "https://..."}]: the text of one web page, up to 6,000 characters at a time, without opening a browser. Use open_url or web_search only when the user wants to SEE the page.'],
+  ['download', '[DO:download {"url": "https://...", "to": "Downloads"}]: saves a file from the web. The user sees a card first; programs and scripts are refused.'],
+  ['volume', '[DO:volume {"level": 30}] or {"change": -10} or {"mute": true}: the PC\'s sound.'],
+  ['media', '[DO:media {"op": "play_pause"}]: op is play_pause, next, previous or stop, for whatever is playing.'],
+  ['brightness', '[DO:brightness {"level": 60}] or {"change": 10}: the screen\'s brightness (laptop screens).'],
+  ['theme', '[DO:theme {"mode": "dark"}]: Windows dark or light mode.'],
+  ['open_settings', '[DO:open_settings {"page": "bluetooth"}]: opens that page of Windows Settings (wifi, bluetooth, display, sound, battery, storage, apps, windows update, printers, and the like).'],
+  ['screenshot', '[DO:screenshot {}]: saves a picture of the screen into Pictures and tells you where.'],
+  ['system_info', '[DO:system_info {"what": "battery"}]: what is battery, disk, memory, cpu, network, wifi, uptime, os or all. Facts about this PC, with no card.'],
+  ['power', '[DO:power {"op": "lock"}]: op is lock, sleep, sign_out, restart, shut_down or cancel (calls off a restart or shut down). All but lock and cancel show the user a card first.'],
+  ['app', '[DO:app {"ask": "remind me at 4 to call the dean"}]: hands one request to FacultyMind itself, in plain words: its schedule and reminders, the Local Vault (save or find a note, a link, a file), email (find, read out, draft a reply or a new mail; nothing is ever sent without the user\'s yes), Bloom\'s levels, ShadSync reports and the portals. FacultyMind shows its own reply to the user; you only learn whether it took the request. Student names and marks never come back to you, so never ask for them.'],
+];
+const EXTRA_RULES = [
+  '- You do not always get a screenshot. When the prompt says you have not looked at the screen, every action that does not need the screen still works: files, the web, commands, the PC\'s settings, opening an app or a page. Clicking, scrolling, dragging and typing into a control need a look first: [DO:look {}] shows you the screen.',
+  '- Take the direct action when there is one, because it is faster and surer than driving a window: a file action rather than Explorer, read_file rather than opening a file to read it, web_answer rather than browsing, volume or theme or open_settings rather than clicking through Settings.',
+  '- A question is a task too: find out with your actions, then say the answer in one or two sentences and end with [DONE]. Never answer something current from memory when web_answer is there, and never guess what a file says.',
+  '- If nothing you have can do what was asked (another device, an account only the user can open, something physical, an action you do not have), or you have tried the ways you have and it is still not working, do not pretend and do not keep trying things that cannot work: say what is missing or what stopped you in one sentence and end with [CANT: that, in a few words]. Never say "I will" about something you cannot do, and never say it is done when it is not. The user can then teach you the steps or keep it on a list for later. A question to the user about what they want is not this: ask it in one sentence with no tag.',
+  '- When the prompt carries steps the user taught you for this kind of request, follow them with the actions you have.',
+];
+
+// The system prompt for a registry that has these action names. Same names, same string (it is cached).
+const systems = new Map();
+function systemFor(names) {
+  const have = new Set(Array.isArray(names) ? names : []);
+  const extra = EXTRA_ACTIONS.filter(([name]) => have.has(name));
+  if (!extra.length) return SYSTEM;
+  const k = extra.map(([name]) => name).join(',');
+  if (!systems.has(k)) systems.set(k, [SYSTEM, '', 'More actions, written the same way:', ...extra.map(([, text]) => text), '', 'More rules:', ...EXTRA_RULES].join('\n'));
+  return systems.get(k);
+}
+
 function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+// The same cap, but a table or a list keeps its lines.
+function clipKeep(s, n) { s = String(s == null ? '' : s).replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // turns so far: [{ reply, results:[{ action, report }] }]. elements: the controls with box fractions.
-function userTurn({ goal, request, window, elements, history, note, memory, scrolled }) {
+// blind: no screenshot was taken for this step (DASH-BLIND): the model is told so instead of being handed an empty list.
+// howto: steps the person taught DASH for this kind of request (learn/howtos.js). now: the date and time, in words.
+function userTurn({ goal, request, window, elements, history, note, memory, scrolled, blind, howto, now }) {
   const lines = [];
   if (memory) lines.push(memory, '');
+  if (now) lines.push('Now: ' + clip(now, 60));
   lines.push('Goal: ' + clip(goal || request, 300));
   if (request && goal && request !== goal) lines.push('The user said: ' + clip(request, 300));
+  if (howto) lines.push('Steps the user taught you for this kind of request (their own words; follow them): ' + clip(howto, 900));
   lines.push('Front window: ' + clip(window && window.title, 120) + (window && window.process ? ' (' + window.process + ')' : ''));
-  const els = elementLines(elements || []);
-  lines.push('Controls in the front window (id | type | name | box x,y,w,h as fractions of the screenshot):');
-  lines.push(els.length ? els.join('\n') : '(none listed: use x,y from the screenshot, or the keyboard)');
+  if (blind) lines.push('You have not looked at the screen in this task: no screenshot and no controls list this time. Actions that do not need the screen work as they are; [DO:look {}] shows it to you.');
+  else {
+    const els = elementLines(elements || []);
+    lines.push('Controls in the front window (id | type | name | box x,y,w,h as fractions of the screenshot):');
+    lines.push(els.length ? els.join('\n') : '(none listed: use x,y from the screenshot, or the keyboard)');
+  }
   if (history && history.length) {
     lines.push('', 'So far (step, what you did, what came back):');
     history.forEach((h, i) => {
-      const did = (h.results || []).map((r) => r.action + (r.report ? ': ' + clip(r.report, 160) : '')).join('; ');
+      // A read (a file, a page, the web, a command, a folder listing) IS what the user asked about, and until
+      // 2026-12-25 every report was cut to 160 characters here, so the model answered from the first line of
+      // it. The latest read is kept whole enough to use, with its line breaks; earlier ones keep a good part.
+      const last = i === history.length - 1;
+      const did = (h.results || []).map((r) => {
+        if (!r.report) return r.action;
+        // Why a step failed is what the next step is chosen from: it gets room too (it was cut mid-sentence).
+        return r.action + ': ' + (LONG_READS.has(r.action) ? clipKeep(r.report, last ? 7000 : 1200) : clip(r.report, r.ok === false ? 700 : 160));
+      }).join('; ');
       lines.push((i + 1) + '. ' + clip(h.prose, 120) + (did ? ' | ' + did : ''));
     });
   }
   if (note) lines.push('', note);
-  lines.push('', 'Here is the screen now. Take the next step, or finish with [DONE] if the goal is met.');
+  lines.push('', blind ? 'Take the next step, or finish with [DONE] if the goal is met.' : 'Here is the screen now. Take the next step, or finish with [DONE] if the goal is met.');
   return lines.join('\n');
 }
+// Actions whose report IS the content the user asked about.
+const LONG_READS = new Set(['read_file', 'web_fetch', 'web_answer', 'run_command', 'clipboard_read', 'list_files', 'find_files', 'system_info', 'list_windows']);
 
-module.exports = { SYSTEM, userTurn };
+module.exports = { SYSTEM, systemFor, userTurn, EXTRA_ACTIONS, EXTRA_RULES, LONG_READS };

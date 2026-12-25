@@ -53,6 +53,9 @@
     h+=learnedGroup('Your own words','alias',l.aliases,r=>q(r.say)+' means '+esc(r.means));
     h+=learnedGroup('Phrases you taught','taught',l.taught,r=>q(r.say)+' does '+esc(r.means));
     h+=learnedGroup('Tasks you repeat','macro',l.macros,r=>esc(r.goal)+' <small>'+r.steps+' step'+(r.steps===1?'':'s')+(r.shortcut?', now a quick command':', used '+r.uses+'x')+'</small>');
+    // DASH-TEACH: the tasks you explained to DASH, in your words, and the asks it could not do that you kept for later.
+    h+=learnedGroup('Tasks you taught me','howto',l.howtos,r=>q(r.goal)+' <small>'+esc(r.steps)+(r.uses?' (used '+r.uses+'x)':'')+'</small>');
+    h+=learnedGroup('On your list to teach me','wish',l.wishes,r=>q(r.text));
     h+=learnedGroup('Apps you use most','app',l.apps,r=>esc(r.name)+' <small>'+r.n+'x</small>');
     h+=learnedGroup('Folders you use most','folder',l.folders,r=>esc(r.name)+' <small>'+r.n+'x</small>');
     h+=learnedGroup('Sites you open most','site',l.sites,r=>esc(r.name)+' <small>'+r.n+'x</small>');

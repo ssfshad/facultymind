@@ -4,16 +4,18 @@
 //   [GOAL: find remote design jobs on indeed]   opens a task that runs until [DONE]
 //   [DO:click {"id": 12}]                       an action; several may follow each other
 //   [DONE]                                      the goal is met (checked before it is believed)
+//   [CANT: it needs your phone]                 nothing DASH has can do this (DASH-CANT): said plainly, never worked around
 //
 // Prose before the first tag streams to the voice as sentences; everything
 // from the first tag on is parsed when the reply is complete. Malformed tags
 // are dropped. Tool-call markup written as text mutes the rest.
 
 const SENTENCE_END = /[.!?…]+["'”’)\]]*\s+/;
-const TAG_START = /\[\s*(?:DO|DONE)\b/i;
+const TAG_START = /\[\s*(?:DO|DONE|CANT)\b/i;
 const GOAL_OPEN = /\[\s*GOAL\b/i;
 const GOAL_RE = /\[\s*GOAL\s*:\s*([^\]]{1,200})\]/i;
 const DONE_RE = /\[\s*DONE\s*\]/i;
+const CANT_RE = /\[\s*CANT\s*(?::\s*([^\]]{0,200}))?\]/i;
 const DO_HEAD = /\[\s*DO\s*:\s*([a-z][a-z_]{1,40})\s*/gi;
 const LEAK_RE = /<\s*(?:[\w-]+:)?(?:function_calls\s*>|invoke\s+name\s*=|parameter\s+name\s*=|tool_(?:use|call|code)\b)/i;
 const MIN_CHUNK = 24;
@@ -31,12 +33,14 @@ function jsonEnd(raw, start) {
 // Every [DO:name {json}] in order, plus goal and done.
 function parseTags(raw) {
   const s = String(raw || '');
-  const out = { goal: null, done: false, actions: [], muted: false, emptyType: false };
+  const out = { goal: null, done: false, cant: null, actions: [], muted: false, emptyType: false };
   const leak = LEAK_RE.exec(s);
   const text = leak ? s.slice(0, leak.index) : s;
   if (leak) out.muted = true;
   const g = GOAL_RE.exec(text); if (g) out.goal = g[1].replace(/\s+/g, ' ').trim();
   out.done = DONE_RE.test(text);
+  // What is missing, in the model's own few words ('' when it gave none). Never null once the tag is there.
+  const c = CANT_RE.exec(text); if (c) out.cant = String(c[1] || '').replace(/\s+/g, ' ').trim();
   DO_HEAD.lastIndex = 0;
   let m;
   // A type with nothing to type is the model not knowing what the user wants

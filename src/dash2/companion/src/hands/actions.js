@@ -124,7 +124,10 @@ function frontIs(fg, app) {
 
 const APP_FRONT_MS = 8000;       // a cold start of Word, Excel or a browser
 
-function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, launchBrowser, defaultBrowser, apps, searchFiles, openPath, refuseSite, system = null, log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), selfPid = -1 }) {
+// extras (DASH-TOOLS): action modules built like system.js and added beside it: [{ actions, plan, preview, stepLine }]
+// (hands/docs.js, hands/web.js, hands/controls.js, the FacultyMind bridge). Each plans its own actions and words its
+// own cards; a name a module shares with an earlier one is never taken over.
+function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, launchBrowser, defaultBrowser, apps, searchFiles, openPath, refuseSite, system = null, extras = [], log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), selfPid = -1 }) {
   const say = log;
   // Keys only ever go to the app the task opened (ctx.target). Live 2026-10-12:
   // a browser stayed behind a full-screen window, the next look landed on the
@@ -395,15 +398,35 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
   };
   // Files, commands, the clipboard and windows (system.js). Each is planned first; the plan is what the card shows and what runs.
   if (system && system.actions) Object.assign(actions, system.actions);
+  const mods = (Array.isArray(extras) ? extras : []).filter((m) => m && m.actions && typeof m.actions === 'object');
+  for (const m of mods) for (const [name, fn] of Object.entries(m.actions)) { if (typeof fn === 'function' && !actions[name]) actions[name] = fn; }
 
   async function run(name, args, ctx) {
     const fn = actions[name];
-    if (!fn) return { ok: false, report: 'no such action "' + clip(name, 30) + '"' };
+    // An action the model made up: the report names what there is, so the next reply can pick a real one.
+    if (!fn) return { ok: false, report: 'no such action "' + clip(name, 30) + '"; the actions are: ' + Object.keys(actions).join(', '), noLook: true };
     try { return await fn(args || {}, ctx || {}); }
     catch (e) { say('[hands] ' + name + ' failed: ' + e.message); return { ok: false, report: name + ' failed: ' + clip(e.message, 100) }; }
   }
 
-  return { run, names: Object.keys(actions), findElement, parseKeys, plan: system && system.plan ? system.plan : null, undo: system && system.undo ? system.undo : null, noteDone: system && system.noteDone ? system.noteDone : null };
+  // One plan per action, from whichever module owns it: system.js first, then the extras in order.
+  const planners = [system && system.plan ? system.plan : null].concat(mods.map((m) => (typeof m.plan === 'function' ? m.plan : null))).filter(Boolean);
+  async function plan(action, ctx) {
+    for (const p of planners) { const out = await p(action, ctx); if (out) return out; }
+    return null;
+  }
+  // The card for a plan an extra module made (system.js's own cards are worded in consent.js).
+  function preview(planObj, ctx) {
+    for (const m of mods) { if (typeof m.preview !== 'function') continue; const card = m.preview(planObj, ctx); if (card) return card; }
+    return null;
+  }
+  // The verb line of an extra module's action, for the task list ("Reading a file").
+  function stepLine(name, args) {
+    for (const m of mods) { if (typeof m.stepLine !== 'function') continue; try { const line = m.stepLine(name, args); if (line) return String(line); } catch (_) { /* a line is a courtesy */ } }
+    return null;
+  }
+
+  return { run, names: Object.keys(actions), findElement, parseKeys, plan: planners.length ? plan : null, preview: mods.length ? preview : null, stepLine, undo: system && system.undo ? system.undo : null, noteDone: system && system.noteDone ? system.noteDone : null };
 }
 
 // Windows search over the home folders, by name, newest first. PowerShell is

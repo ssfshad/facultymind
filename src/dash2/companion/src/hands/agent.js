@@ -17,6 +17,15 @@
 //   retract()                  -> bring the thread home
 //   memoryBlock()              -> what DASH knows about the person, for the prompt
 //   ledger, log, now, sleep
+//
+// Optional (DASH-BLIND, DASH-CANT, 2026-12-25); without them the loop is what it always was:
+//   glance()                   -> { fg } only: which window is in front, no screenshot, no controls
+//   needsLook(text)            -> false when the ask can start without seeing the screen (files, the web,
+//                                 the PC's settings); with glance(), such a task takes no screenshot until
+//                                 it does something on the screen or asks to look
+//   system                     -> the prompt for the actions this registry has (prompt.systemFor)
+//   howto(goal)                -> steps the person taught DASH for this kind of request, or ''
+//   clock()                    -> the date and time in words, for the prompt
 const { SYSTEM, userTurn } = require('./prompt');
 const { AgentStream } = require('./reply');
 const { settleSignature } = require('../guide/settle');
@@ -50,9 +59,33 @@ function isSwitcher(fg) {
 // Word and then the Claude app came to the front, and Hands clicked "Table
 // Grid" in Word and a row in Claude, then called it done. A window it did not
 // open coming to the front now stops the task instead.
-const OPENERS = new Set(['open_app', 'open_url', 'web_search', 'open_file', 'window']);
+// 'app' (hands/app-bridge.js): FacultyMind answers in its own window, which then comes to the front.
+// 'open_settings' and 'open_path' / 'reveal_file' bring a window up the same way.
+const OPENERS = new Set(['open_app', 'open_url', 'web_search', 'open_file', 'window', 'app', 'open_settings', 'open_path', 'reveal_file']);
 const OPEN_GRACE_READS = 3;        // looks after an opener in which a new app may come to the front
 function appOf(fg) { return fg ? String(fg.process || '').toLowerCase() : ''; }
+
+// DASH-BLIND: a task that has not needed the screen takes no screenshot (faster, and nothing on the
+// screen is sent anywhere). It starts to look as soon as it does something there.
+// ON_SCREEN: after one of these the next step is taken with eyes open.
+const ON_SCREEN = new Set(['click', 'type', 'press', 'scroll', 'drag', 'open_app', 'open_url', 'web_search', 'open_file', 'open_path', 'reveal_file', 'window', 'look']);
+// Never taken unseen: they aim at something on the screen.
+const NEEDS_EYES = new Set(['click', 'scroll', 'drag']);
+// Keys and typing go to whatever has focus. Unseen, that is only safe right after this same task
+// opened the window they are meant for (ctx.target), and never into a control named by id or text.
+function needsEyes(action, ctx) {
+  const name = String(action && action.name || '');
+  const a = (action && action.args) || {};
+  if (NEEDS_EYES.has(name)) return true;
+  if (name === 'type') return a.id != null || Boolean(a.text_target) || !(ctx && ctx.target);
+  if (name === 'press') return !(ctx && ctx.target);
+  return false;
+}
+// What a task has read that is the person's own (DASH-TAINT): after one of these, anything that sends
+// words to the web shows its card first, with exactly what would be sent (hands/consent.js).
+const PRIVATE_READS = new Set(['read_file', 'clipboard_read', 'run_command']);
+const LOCAL_MAX_TOKENS = 700;      // a local model writes slowly: a long reply would outlast the timeout
+const MAX_TOKENS = 4000;           // room for a document written in one action (doc_write)
 
 function withTimeout(promise, ms, label) {
   let t;
@@ -137,13 +170,19 @@ class HandsAgent {
     const gen = ++this.gen;
     this.runId++;
     const t0 = this.d.now();
-    this.task = { request: text, goal: opts.goal || text, source: source || 'typed', askedAt: opts.askedAt || t0, history: Array.isArray(opts.history) ? opts.history.slice() : [], steps: 0, spoke: false, apps: new Set(), openGrace: 0, repeats: new Map(), budget: this.d.maxSteps, rejections: 0, lastSig: null, sameScreen: 0, files: null, outcome: 'ok', note: '' };
+    this.task = { request: text, goal: opts.goal || text, source: source || 'typed', askedAt: opts.askedAt || t0, history: Array.isArray(opts.history) ? opts.history.slice() : [], steps: 0, spoke: false, apps: new Set(), openGrace: 0, repeats: new Map(), budget: this.d.maxSteps, rejections: 0, lastSig: null, sameScreen: 0, files: null, outcome: 'ok', note: '', sighted: true, tainted: false, howto: '' };
     this.setState('running');
     this.d.log('run: ' + text);
     try {
       // A ready-made run (spoken file work) or a saved one for these same words: no model, same cards.
       const T = this.task;
       T.carried = Boolean(opts.goal || (opts.history && opts.history.length));
+      // DASH-BLIND: an ask that can start without the screen takes no screenshot until it acts there.
+      // A task picked back up ("keep going", a follow-up) was on the screen already and stays sighted.
+      try { T.sighted = !(typeof this.d.glance === 'function' && typeof this.d.needsLook === 'function' && !T.carried && opts.look !== 'always' && this.d.needsLook(text) === false); } catch (_) { T.sighted = true; }
+      try { T.howto = typeof this.d.howto === 'function' ? String(this.d.howto(text) || '') : ''; } catch (_) { T.howto = ''; }
+      if (!T.sighted) this.d.log('starting without a look at the screen');
+      if (T.howto) this.d.log('taught steps apply: ' + clip(T.howto, 120));
       const prebaked = Array.isArray(opts.prebaked) && opts.prebaked.length ? opts.prebaked : null;
       const saved = !prebaked && !T.carried && this.d.macros ? this.d.macros.find(text) : null;
       const steps = prebaked || (saved && saved.steps) || null;
@@ -159,7 +198,7 @@ class HandsAgent {
     const T = this.task;
     for (let step = 0; gen === this.gen && this.active(); step++) {
       if (T.steps >= T.budget) { this.finish('budget', 'That is as far as I got in one go. Say "keep going" to continue.'); return; }
-      const screen = await this.d.read();
+      const screen = T.sighted ? await this.d.read() : await this.glanceAt();
       if (gen !== this.gen) return;
       // A window with no readable controls (the phantom "Settings" seen at the
       // start of voice tasks) or the bare desktop neither becomes the task's
@@ -175,14 +214,20 @@ class HandsAgent {
         }
       }
       if (T.openGrace > 0) T.openGrace--;
-      const sig = (screen.fg ? (screen.fg.title || '') + '|' : '') + settleSignature(screen.elements);
-      T.sameScreen = sig === T.lastSig ? T.sameScreen + 1 : 0;
-      T.lastSig = sig;
       let note = T.note; T.note = '';
-      if (T.sameScreen >= 2) note = (note ? note + ' ' : '') + 'Nothing on screen has changed for two steps: do something genuinely different, or stop and say what is in the way.';
+      // "Nothing has changed" only means something after a step that acted on the screen. A step that
+      // moved a file, read a page or ran a command leaves the screen as it was, and was being told to
+      // "do something genuinely different" two such steps into any file task (2026-12-25).
+      if (!screen.blind) {
+        const sig = (screen.fg ? (screen.fg.title || '') + '|' : '') + settleSignature(screen.elements);
+        T.sameScreen = T.actedOnScreen === false ? 0 : (sig === T.lastSig ? T.sameScreen + 1 : 0);
+        T.lastSig = sig;
+        if (T.sameScreen >= 2) note = (note ? note + ' ' : '') + 'Nothing on screen has changed for two steps: do something genuinely different, or stop and say what is in the way.';
+      }
       const llm = this.d.llm();
       if (!llm || !llm.ready) { this.finish('error', 'No AI is set up, so I cannot do that. Add a key or sign in to Claude (my login) in Settings.'); return; }
-      const prompt = userTurn({ goal: T.goal, request: T.request, window: screen.fg ? { title: screen.fg.title, process: screen.fg.process } : null, elements: screen.elements, history: T.history, note, memory: this.d.memoryBlock(T.goal) });
+      let nowText = ''; try { nowText = typeof this.d.clock === 'function' ? String(this.d.clock() || '') : ''; } catch (_) { nowText = ''; }
+      const prompt = userTurn({ goal: T.goal, request: T.request, window: screen.fg ? { title: screen.fg.title, process: screen.fg.process } : null, elements: screen.elements, history: T.history, note, memory: this.d.memoryBlock(T.goal), blind: Boolean(screen.blind), howto: T.howto, now: nowText });
       const rs = new AgentStream();
       let said = 0;
       const onDelta = (piece) => { if (gen !== this.gen) return; for (const s of rs.feed(piece)) this.d.speak(s, said++ === 0); };
@@ -190,7 +235,7 @@ class HandsAgent {
       let raw;
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       this.abort = ac;
-      try { raw = await withTimeout(llm.complete({ system: SYSTEM, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: 700, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
+      try { raw = await withTimeout(llm.complete({ system: this.d.system || SYSTEM, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: /^local/i.test(String(llm.provider || '')) ? LOCAL_MAX_TOKENS : MAX_TOKENS, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
       catch (e) { if (gen !== this.gen) return; this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(llm && llm.provider, e)); return; }
       finally { if (this.abort === ac) this.abort = null; }
       if (gen !== this.gen) return;
@@ -210,12 +255,31 @@ class HandsAgent {
       if (tags.muted) this.d.log('model wrote tool markup as text; the rest of that reply was dropped');
       if (tags.emptyType) { this.d.log('model sent an empty type; dropped'); T.note = 'You sent [DO:type] with no text. Never do that: if you do not know what the user wants typed, ask them in one sentence, with no action.'; }
 
+      // DASH-CANT: nothing DASH has can do this. It is said once, plainly, and no action written in
+      // the same reply is taken: a reply that says it cannot is not also allowed to try.
+      if (tags.cant != null) {
+        T.history.push({ prose, results: [], modelMs }); T.steps++;
+        this.d.log('cannot: ' + clip(tags.cant || prose, 120));
+        this.finish('cant', prose || 'That is not something I can do yet.', { quiet: said > 0, cant: tags.cant || '' });
+        return;
+      }
+
       // Carry out the actions in order; a card or a failure ends the chain.
-      const ctx = { elements: screen.elements, cap: screen.cap, originPhys: screen.originPhys, fg: screen.fg, files: T.files, browser: T.browser || null, target: T.target || null, runId: this.runId };
+      const ctx = { elements: screen.elements, cap: screen.cap, originPhys: screen.originPhys, fg: screen.fg, files: T.files, browser: T.browser || null, target: T.target || null, runId: this.runId, request: T.request, tainted: Boolean(T.tainted) };
       const results = [];
-      let halted = false, changed = null;
+      let halted = false, changed = null, blindBase = null;
       for (const action of tags.actions) {
         if (gen !== this.gen) return;
+        // DASH-BLIND: this step was taken without a look, and this action aims at the screen. It is not
+        // a failure and not held against the action: the next step simply comes with the screen.
+        if (screen.blind && needsEyes(action, ctx)) {
+          T.sighted = true;
+          T.note = 'You had not looked at the screen yet, so "' + action.name + '" was not taken. Here is the screen now: take that step from what you see.';
+          results.push({ action: action.name, ok: false, report: 'not taken yet: the screen had not been looked at' });
+          halted = true; break;
+        }
+        // An unseen step that changes the screen: a print of it from just before, so "did it move" can be answered.
+        if (screen.blind && ON_SCREEN.has(action.name) && !blindBase && this.d.watcher && typeof this.d.watcher.grab === 'function') { try { blindBase = await this.d.watcher.grab(); } catch (_) { blindBase = null; } if (gen !== this.gen) return; }
         const key = action.name + ' ' + JSON.stringify(action.args || {});
         const n = (T.repeats.get(key) || 0) + 1; T.repeats.set(key, n);
         if (n >= REPEAT_LIMIT) { results.push({ action: action.name, ok: false, report: 'that is the same action for the third time; it is not working, try another way or stop' }); halted = true; break; }
@@ -237,19 +301,23 @@ class HandsAgent {
         if (ctx.browser) T.browser = ctx.browser;
         if (ctx.target) T.target = ctx.target;
         if (r.ok && OPENERS.has(action.name)) T.openGrace = OPEN_GRACE_READS;
+        if (ON_SCREEN.has(action.name)) T.sighted = true;                 // from here on the task is on the screen
+        if (r.ok && PRIVATE_READS.has(action.name)) { T.tainted = true; ctx.tainted = true; }
         if (r.ok && this.d.actions.noteDone) { try { this.d.actions.noteDone(this.runId, action.name); } catch (_) { /* a note never breaks a step */ } }
         results.push({ action: action.name, ok: Boolean(r.ok), report: r.report || (r.ok ? 'done' : 'failed'), unverified: Boolean(r.unverified) });
-        this.d.log('do ' + action.name + ' ' + JSON.stringify(action.args || {}).slice(0, 120) + ' -> ' + (r.ok ? 'ok' : 'FAILED') + ': ' + (r.report || ''));
+        // The log stays on this PC, but a file's or a page's words are not what it is for: one line of them.
+        this.d.log('do ' + action.name + ' ' + JSON.stringify(action.args || {}).slice(0, 120) + ' -> ' + (r.ok ? 'ok' : 'FAILED') + ': ' + clip(r.report || '', 300));
         // Not a step to work around: the person asked to stay off this. The run ends on the line.
         if (r.guarded) { T.history.push({ prose, results, modelMs }); this.finish('guarded', r.report); return; }
         if (r.ok) (T.ran || (T.ran = [])).push({ name: action.name, args: JSON.parse(JSON.stringify(action.args || {})), app: appOf(screen.fg) });
         if (!r.ok) { (T.failed || (T.failed = new Set())).add(key); halted = true; break; }
-        if (!r.noLook) changed = await this.settle(r, screen, gen);
+        if (!r.noLook) changed = await this.settle(r, screen, gen, blindBase);
         if (gen !== this.gen) return;
       }
       T.history.push({ prose, results, modelMs });
       T.steps++;
       T.spoke = said > 0;
+      T.actedOnScreen = results.some((x) => ON_SCREEN.has(x.action));
       if (this.d.ledger) { try { this.d.ledger.record({ feature: 'hands', provider: llm.provider || '', outcome: results.every((x) => x.ok) ? 'ok' : 'step-failed', ms: this.d.now() - t0, timings: { model_done: modelMs, first_speech: said ? 1 : null }, warm: typeof llm.warmHint === 'function' ? llm.warmHint() === true : undefined, note: clip(T.goal, 80) }); } catch (_) { /* never breaks a step */ } }
 
       // A clearly progressing task earns a few more steps, once.
@@ -336,6 +404,13 @@ class HandsAgent {
     return 'fallback';
   }
 
+  // DASH-BLIND: which window is in front, and nothing else. No screenshot is taken and no control is read.
+  async glanceAt() {
+    let fg = null;
+    try { const g = await this.d.glance(); fg = g && g.fg ? g.fg : null; } catch (_) { fg = null; }
+    return { fg, cap: null, elements: [], originPhys: { x: 0, y: 0 }, blind: true };
+  }
+
   async cardFor(action, ctx) {
     let targetName = '', fieldName = '', toName = '', fileName = '';
     let plan = null;
@@ -349,7 +424,9 @@ class HandsAgent {
       if (action.name === 'drag') { const el = this.d.actions.findElement ? this.d.actions.findElement({ id: action.args.to_id, text: action.args.to_text }, ctx.elements) : null; if (el) toName = el.name || ''; }
       if (action.name === 'open_file') { const hit = ctx.files && ctx.files[Number(action.args.index) - 1]; if (hit) fileName = hit.name || ''; }
     } catch (_) { /* a name is a courtesy */ }
-    return this.d.consent.preview(action, { targetName, fieldName, toName, fileName, windowTitle: ctx.fg ? ctx.fg.title : '', process: ctx.fg ? ctx.fg.process : '', nearby: '', plan });
+    // tainted: this task has read something of the person's (DASH-TAINT). extraPreview: the cards of the
+    // action modules beside system.js (docs, web, controls), which each know their own plans.
+    return this.d.consent.preview(action, { targetName, fieldName, toName, fileName, windowTitle: ctx.fg ? ctx.fg.title : '', process: ctx.fg ? ctx.fg.process : '', nearby: '', plan, tainted: Boolean(ctx.tainted), extraPreview: typeof this.d.actions.preview === 'function' ? this.d.actions.preview : null });
   }
 
   // The card by DASH: Yes or Not now, or a spoken answer. Resolves true on yes.
@@ -371,12 +448,12 @@ class HandsAgent {
   // going to (live 2026-10-11: clicks and page opens sat out their whole 4 to
   // 5 s cap on a screen that never changed). -> true (moved), false (did not),
   // null (no watcher).
-  async settle(r, screen, gen) {
+  async settle(r, screen, gen, unseenBase) {
     const ms = Math.max(300, Number(r.settle) || 1500);
     const giveUpMs = Math.min(ms, Math.max(300, Number(r.giveUp) || Math.min(ms, 1200)));
     if (r.lookAfter) await this.d.sleep(r.lookAfter);
     if (!this.d.watcher) { await this.d.sleep(Math.min(ms, 800)); return null; }
-    const baseline = this.d.fingerprint && screen.cap ? this.d.fingerprint(screen.cap) : null;
+    const baseline = this.d.fingerprint && screen.cap ? this.d.fingerprint(screen.cap) : (unseenBase || null);
     try { const out = await this.d.watcher.waitForChange(ms, baseline, () => gen !== this.gen, { giveUpMs }); return Boolean(out.changed); }
     catch (_) { return null; }
   }
@@ -386,15 +463,19 @@ class HandsAgent {
     if (!T) return;
     T.outcome = outcome;
     this.d.retract();
-    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : '', kind: outcome === 'error' ? 'error' : '', actions: [{ id: 'dismiss', label: 'OK' }], sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
+    // DASH-CANT: a task DASH could not do (it said so, or it got stuck) ends on two ways forward
+    // besides OK: the person can teach it the steps, or keep the ask on a list for later.
+    const teachable = outcome === 'cant' || outcome === 'stuck';
+    const buttons = teachable ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
+    if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });
     this.d.log('finish ' + outcome + ' after ' + T.history.length + ' steps: ' + clip(text, 80));
     this.gen++;
     this.state = 'idle';
-    this.last = { goal: T.goal, request: T.request, source: T.source, outcome, steps: T.history.length, history: T.history.slice(-HISTORY_CARRY), endedAt: this.d.now() };
+    this.last = { goal: T.goal, request: T.request, source: T.source, outcome, steps: T.history.length, history: T.history.slice(-HISTORY_CARRY), endedAt: this.d.now(), cant: teachable ? String(opts.cant || text || '') : '' };
     this.task = null;
     this.d.send('guide:state', { state: 'idle', task: 'hands' });
     try { this.d.onActive(false); } catch (_) { /* a hook never breaks the loop */ }
   }
 }
 
-module.exports = { HandsAgent, isSwitcher, MAX_STEPS, EXTRA_STEPS, REPEAT_LIMIT, DONE_REJECTIONS, RESUME_WINDOW_MS };
+module.exports = { HandsAgent, isSwitcher, needsEyes, ON_SCREEN, PRIVATE_READS, MAX_STEPS, EXTRA_STEPS, REPEAT_LIMIT, DONE_REJECTIONS, RESUME_WINDOW_MS };

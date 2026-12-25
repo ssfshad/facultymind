@@ -524,6 +524,27 @@ async function complete(prompt, opts = {}) {
   return result;
 }
 
+// DASH-TOOLS (2026-12-25): an answer from the web, through the same Claude Code login, in a run that has only
+// the two web tools (src/modules/ai/claude-pool.js research: no files, no shell, nothing of the person's in
+// it but the question). The fast model unless the person picked one, because a spoken answer is waiting.
+// With no Claude Code there is no web answer: an API key alone cannot search from here.
+// The caller decides whether the question may leave the PC at all (the host's student-data shield).
+async function research(question, opts = {}) {
+  const t0 = Date.now();
+  const cliPath = await detectCli();
+  if (!cliPath) return { error: 'no_web', detail: 'Web answers need Claude (my login).' };
+  const pref = modelPref();
+  const model = policy.known(pref) ? pref : policy.FAST;
+  const r = await require('./claude-pool').research(question, { cliPath, env: cliEnv(), model, signal: opts.signal, timeoutMs: opts.timeoutMs, log: (m) => console.log('[ai] ' + m) });
+  if (r.error === 'cli_spawn_failed') cliPathCache = undefined;
+  noteCliResult(r);
+  if (r.error && r.error !== 'aborted') logAiError('research_' + r.error, r.detail);
+  if (callObserver) {
+    try { callObserver({ feature: 'research', model, requested: model, why: 'web answer', via: 'claude-code', usage: null, costUsd: typeof r.costUsd === 'number' ? r.costUsd : null, ms: Date.now() - t0, ok: !r.error, error: r.error || '', warm: false, effort: '' }); } catch (_) { /* a log never breaks an answer */ }
+  }
+  return r;
+}
+
 async function testConnection() {
   const result = await complete('Reply with exactly the word OK and nothing else.');
   if (result.error) return result;
@@ -538,4 +559,4 @@ async function extractSyllabus(text) {
   return parseModelJson(result.text);
 }
 
-module.exports = { setStruggling, setAutoOpus, setModelPreference, setCallObserver, status, setApiKey, clearApiKey, testConnection, extractSyllabus, complete, completeStream, cancelStream, warm, parseJsonBlock, MODEL, noteCliResult, signedOutResting, SIGNED_OUT_REST_MS };
+module.exports = { setStruggling, setAutoOpus, setModelPreference, setCallObserver, status, setApiKey, clearApiKey, testConnection, extractSyllabus, complete, completeStream, cancelStream, warm, research, parseJsonBlock, MODEL, noteCliResult, signedOutResting, SIGNED_OUT_REST_MS };

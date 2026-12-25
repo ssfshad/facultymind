@@ -65,6 +65,12 @@ const thanksText = () => '';
 const { HandsAgent, isSwitcher } = require('./src/hands/agent');
 const { createActions, createFileSearch, createBrowserLaunch, createDefaultBrowser, underHomeDir } = require('./src/hands/actions');
 const handsConsent = require('./src/hands/consent');
+// DASH-TOOLS, DASH-BLIND, DASH-ASK, DASH-TEACH (2026-12-25): the actions that need no screen, the prompt that
+// names them, the rules for which asks start without a look, and the "teach me" conversation.
+const { systemFor: handsSystemFor } = require('./src/hands/prompt');
+const HandsRoute = require('./src/hands/route');
+const { createAppBridge } = require('./src/hands/app-bridge');
+const { createTeach } = require('./src/teach');
 const Tour = require('./src/tour');
 const Hello = require('./src/hello');
 const Dictation = require('./src/dictation');
@@ -1771,6 +1777,14 @@ function registerIpc() {
     if (p && p.action === 'cal-later') { guideDismiss('calibration offer'); flash('Okay. Say "calibrate my voice" any time.', 3500); return; }
     if (p && p.action === 'hands-yes') { if (agent) agent.answer(true); return; }
     if (p && p.action === 'hands-no') { if (agent) agent.answer(false); return; }
+    // DASH-TEACH: the two ways forward on an "I cannot do that yet" bubble. The answer is spoken when the ask was.
+    if (p && (p.action === 'teach-me' || p.action === 'wish-keep')) {
+      guideDismiss('teach');
+      if (!learnOn()) { flash('Learning is off in DASH Settings, so I cannot keep that.', 4000); return; }
+      const how = agent && agent.last && agent.last.source === 'voice' ? 'voice' : 'typed';
+      try { if (p.action === 'teach-me') getTeach().start(how); else getTeach().keep(how); } catch (e) { routeLog('teach: ' + e.message); }
+      return;
+    }
     // A task card's buttons (the pill's list, or a bubble from an executor
     // that does not paint for itself): the answer goes through the supervisor.
     if (p && p.action && /^task-/.test(String(p.action))) { tasksAction(String(p.action), p); return; }
@@ -2306,7 +2320,7 @@ function warmRecallBrain() {
     const own = createLLM(store.getSettings());
     if (own.ready && !FORCE_CLAUDE_GUIDE) return;
     recallWarmedAt = Date.now();
-    Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, feature: 'answer', fast: true, system: guideSystemPrompt(answerSystem(ANSWER_SYSTEM)) })).catch(() => {});
+    Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, feature: 'answer', fast: true, system: guideSystemPrompt(answerSystem(plainAnswerSystem())) })).catch(() => {});
   } catch (_) { /* warming never breaks an ask */ }
 }
 // A memory ask ("what's my brief", "what did I ask Claude about ...", "merge
@@ -2484,6 +2498,95 @@ function handsLog(m) {
 // Hands' mouse moves in flight: the overlay never takes the mouse from one.
 let handsMouseOps = 0, handsMouseAt = 0;
 function pillMayTakeMouse() { return handsMouseOps === 0 && Date.now() - handsMouseAt > 800; }
+// ---- DASH-TOOLS (2026-12-25): the actions that need no screen ----
+// Documents, the web, the PC's own controls, and FacultyMind itself (hands/docs.js, web.js, controls.js,
+// app-bridge.js). Each module is optional: one that fails to load is left out, and the prompt then does not
+// name its actions either (prompt.systemFor), so a broken module can never stop Hands from starting.
+function runExec(execFile, file, args, o = {}) {
+  return new Promise((resolve) => {
+    try {
+      execFile(file, args, { windowsHide: true, timeout: Math.max(1000, Number(o.timeoutMs) || 15000), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, env: Object.assign({}, process.env, o.env || {}) },
+        // timedOut: the time limit ended it (a PC going to sleep never answers; that is not a failure).
+        (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(stdout || '') + (stderr ? String(stderr) : ''), timedOut: Boolean(err && err.killed) }));
+    } catch (e) { resolve({ code: 1, out: 'could not start: ' + e.message, timedOut: false }); }
+  });
+}
+// The script text is the module's own constant; every value travels in the environment (see hands/controls.js).
+const runPowerShell = (execFile, script, o) => runExec(execFile, 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', String(script)], o);
+// Media keys (play/pause, next, previous, stop) go out as key events for the whole PC from one constant script.
+// The key sidecar (reflex/hands.ps1) is for keys aimed at the task's own window: it refuses next, previous and
+// stop, and refuses every key while DASH itself is in front, and "pause the music" has no window to aim at.
+// Only these four keys can ever be sent this way.
+const MEDIA_VKS = new Set([0xB0, 0xB1, 0xB2, 0xB3]);
+const MEDIA_KEY_SCRIPT = "$ErrorActionPreference = 'Stop'; Add-Type -Namespace DashMedia -Name Keys -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);'; foreach ($k in ($env:DASH_MEDIA_VKS -split ',')) { $vk = [byte][int]$k; [DashMedia.Keys]::keybd_event($vk, 0, 1, [UIntPtr]::Zero); [DashMedia.Keys]::keybd_event($vk, 0, 3, [UIntPtr]::Zero) }; 'sent'";
+async function sendMediaKeys(execFile, vks) {
+  const keys = (Array.isArray(vks) ? vks : []).map(Number).filter((v) => MEDIA_VKS.has(v));
+  if (!keys.length) return { ok: false };
+  const r = await runPowerShell(execFile, MEDIA_KEY_SCRIPT, { env: { DASH_MEDIA_VKS: keys.join(',') }, timeoutMs: 20000 });
+  return { ok: r.code === 0 && /\bsent\b/.test(r.out) };
+}
+// A picture of the main screen, as PNG bytes (the "take a screenshot" action; it is saved on this PC, never sent).
+async function screenPng() {
+  try {
+    const d = screen.getPrimaryDisplay();
+    const size = { width: Math.round(d.size.width * (d.scaleFactor || 1)), height: Math.round(d.size.height * (d.scaleFactor || 1)) };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+    const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
+    return src && !src.thumbnail.isEmpty() ? src.thumbnail.toPNG() : null;
+  } catch (e) { console.log('[hands] screenshot: ' + e.message); return null; }
+}
+// A document DASH wrote, printed to PDF by a hidden page with scripts off: the HTML is ours, the text is the model's.
+async function htmlToPdf(html) {
+  let w = null;
+  try {
+    w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(String(html || '')));
+    return await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+  } finally { try { if (w && !w.isDestroyed()) w.destroy(); } catch (_) { /* already gone */ } }
+}
+function buildExtras(system, { execFile, handsApi }) {
+  const out = [];
+  const add = (name, make) => { try { const m = make(); if (m && m.actions) out.push(m); } catch (e) { console.log('[hands] the ' + name + ' actions are not loaded: ' + e.message); } };
+  const tools = system.tools;
+  const aiLabel = () => { try { const p = String(guideLlm('hands').provider || ''); return /local/i.test(p) ? 'the local model' : /claude/i.test(p) ? 'Claude' : /gemini/i.test(p) ? 'Gemini' : 'the AI'; } catch (_) { return 'the AI'; } };
+  // On its own DASH reads plain text only; inside FacultyMind the host supplies the app's readers (PDF, Word,
+  // sheets, slides, pictures by OCR) and its student-data check, which fails closed.
+  const plainText = async (buf, name) => (/\.(?:txt|md|markdown|csv|tsv|json|log|xml|ya?ml|ini|tex|html?)$/i.test(String(name)) ? buf.toString('utf8') : '');
+  add('document', () => require('./src/hands/docs').createDocs({
+    tools,
+    readText: typeof hooks.readFileText === 'function' ? (buf, name) => hooks.readFileText(buf, name) : plainText,
+    studentCheck: typeof hooks.studentCheck === 'function' ? (text, name) => hooks.studentCheck(text, name) : () => false,
+    htmlToPdf,
+    aiLabel,
+    log: (m) => console.log(m),
+  }));
+  add('web', () => require('./src/hands/web').createWeb({
+    tools,
+    downloadsDir: () => app.getPath('downloads'),
+    research: typeof hooks.desktopResearch === 'function' ? (question, o) => hooks.desktopResearch(question, o) : undefined,
+    log: (m) => console.log(m),
+  }));
+  add('PC control', () => require('./src/hands/controls').createControls({
+    runPs: (script, o) => runPowerShell(execFile, script, o),
+    run: (file, args, o) => runExec(execFile, file, args, o),
+    sendKeys: (vks) => sendMediaKeys(execFile, vks),
+    openUri: (uri) => shell.openExternal(uri),
+    capture: screenPng,
+    picturesDir: () => app.getPath('pictures'),
+    tools,
+    log: (m) => console.log(m),
+  }));
+  // FacultyMind's own requests (reminders, the vault, email, the schedule), from inside a longer task.
+  if (typeof hooks.routeToApp === 'function') add('FacultyMind', () => createAppBridge({ route: (text, meta) => hooks.routeToApp(text, meta), log: (m) => console.log(m) }));
+  return out;
+}
+// DASH-BLIND: a task that can start without the screen takes no screenshot until it acts there.
+const blindFirst = () => process.env.DASH_BLIND !== '0' && store.getSettings().blindFirst !== false;
+// The date and time as a person would say them, for prompts (a model does not know what day it is).
+function nowInWords() {
+  try { return new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return new Date().toString(); }
+}
+
 // What Hands can do, wired to this machine: the agent's, and the tour's demo.
 function buildActions() {
   const { execFile } = require('child_process');
@@ -2496,6 +2599,7 @@ function buildActions() {
     probe: probeApi,
     hands: handsApi,
     system,
+    extras: buildExtras(system, { execFile, handsApi }),
     shell,
     pointAt: (rect, o) => {
       if (!win || win.isDestroyed()) return;
@@ -2535,6 +2639,14 @@ function getAgent() {
     retract: () => send('guide:retract', { sessionId: null }),
     memoryBlock: (goal) => (memoryBlock().trim() + learnProfileFor(goal)).trim(),
     macros: learnOn() ? getLearn().macros : null,
+    // DASH-TOOLS: the prompt names exactly the actions this registry has.
+    system: handsSystemFor(actions.names),
+    // DASH-BLIND: which window is in front, with no screenshot; and which asks have to start with one.
+    glance: async () => ({ fg: await getGuide().foreground() }),
+    needsLook: (text) => (blindFirst() ? HandsRoute.looksFirst(text) : true),
+    // DASH-TEACH: the steps the person taught for this kind of ask ride along; using them is counted.
+    howto: (goal) => { if (!learnOn()) return ''; const H = getLearn().howtos; const steps = H.stepsFor(goal); if (steps) H.used(goal); return steps; },
+    clock: nowInWords,
     ledger: getLedger(),
     // Esc stops it from any window while it runs, then is handed back. The
     // run is timed for the stats (seconds only) between the two calls.
@@ -2894,7 +3006,8 @@ function warmGuideBrain() {
     Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, feature: 'guide', fast: true, system: guideSystemPrompt(base) })).catch(() => {});
     // With Hands on, a second spare holds the Hands prompt, so a task's first
     // step is not the cold start it was live 2026-10-11 (3.7 s against 1.5 s).
-    if (handsOn()) { const { SYSTEM: HANDS } = require('./src/hands/prompt'); Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, feature: 'hands', fast: true, system: guideSystemPrompt(HANDS) })).catch(() => {}); }
+    // The spare must hold the very prompt the agent will send (it names the actions that are wired), or it warms nothing.
+    if (handsOn()) { const HANDS = agent && agent.d && agent.d.system ? agent.d.system : require('./src/hands/prompt').SYSTEM; Promise.resolve(hooks.desktopWarm({ model: GUIDE_FAST_MODEL, feature: 'hands', fast: true, system: guideSystemPrompt(HANDS) })).catch(() => {}); }
   } catch (_) { /* warming never breaks an ask */ }
   // A plain spoken question (answerPlain) was only warmed when its partial
   // read as a memory ask, so general questions paid the ~3.5 s cold start.
@@ -4103,6 +4216,19 @@ function getLearned() {
   if (!learnedStore) learnedStore = require('./src/learned').createLearned({ file: path.join(app.getPath('userData'), 'companion', 'learned-phrases.json') });
   return learnedStore;
 }
+// DASH-TEACH: the conversation after "I cannot do that yet" (src/teach.js). The last "cannot" is the agent's.
+let teachFlow = null;
+function getTeach() {
+  if (!teachFlow) {
+    teachFlow = createTeach({
+      howtos: getLearn().howtos,
+      lastCant: () => (agent && agent.last && agent.last.cant ? { request: agent.last.request, endedAt: agent.last.endedAt } : null),
+      say: (line, source) => sayLong(line, source === 'voice' ? 'voice' : 'typed', Date.now(), 'teach'),
+      log: (m) => routeLog(m),
+    });
+  }
+  return teachFlow;
+}
 function sayLong(line, source, heardAt, what) {
   routeLog('-> ' + what + ': "' + String(line).slice(0, 120) + '"');
   noteAsk(askModeFor(source), 'chat');
@@ -4726,6 +4852,11 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // Hands whole, before the reflex layer can fire its first clause alone.
   // "Hello DASH": a hello back, in its voice. In front of an ask, it is just dropped.
   { const g = greeting(text); if (g) { if (!g.rest) { sayHello(source, heardAt); return; } routeLog('greeting dropped, rest "' + g.rest.slice(0, 80) + '"'); text = g.rest; } }
+  // DASH-TEACH: the steps for a task DASH could not do (after "Teach me"), "let me teach you", "what is on
+  // my list". Never from the open room mic, and never while a card is waiting for its own answer.
+  if (learnOn() && !(source === 'voice' && OPEN_MIC) && !(agent && (agent.active() || agent.asking()))) {
+    try { if (getTeach().intercept(text, source === 'typed' ? 'typed' : 'voice')) { routeLog('-> teach: "' + String(text).slice(0, 60) + '"'); restoreKnotState(); return; } } catch (e) { routeLog('teach: ' + e.message); }
+  }
   { const r = await taughtIntercept(text, source, heardAt); if (r === true) return; if (typeof r === 'string') text = r; }
   if (await learnedRoute(text, source, heardAt)) return;
   // FacultyMind seam (DASH2-2, for step 5): a spoken or typed ask goes to FacultyMind's own
@@ -5014,21 +5145,27 @@ function routeAnswer(kind, text, source, heardAt) {
     return undefined;
   }).catch(() => routeAnswerCore(kind, text, source, heardAt));
 }
+// An ask the agent takes: a task on the screen, a question that needs an action, or one a plain answer handed over.
+function startAgentAsk(ask, source, heardAt, why) {
+  // A task heard on the open mic may be anyone in the room: the talk key is
+  // the user's own hand, so Hands starts only from it (security audit 2026-11-01).
+  if (source === 'voice' && OPEN_MIC) { routeLog('open mic: Hands task not started: "' + ask.slice(0, 80) + '"'); flash('Hold the talk key to give Hands a task.', 3500); restoreKnotState(); return; }
+  routeLog('-> Hands' + (why ? ' (' + why + ')' : '') + ': "' + ask.slice(0, 80) + '"'); sayAck(messageAsk(ask) ? 'message' : 'hands', source, heardAt); noteAsk(askModeFor(source), 'hands');
+  // With the task system on, the ask is a task: journaled, supervised, and in
+  // the pill's list. Off, Hands takes it straight, as it always has.
+  if (tasksOn()) { submitHandsTask(ask, source); return; }
+  getAgent().run(ask, source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt });
+}
 function routeAnswerCore(kind, text, source, heardAt) {
   try { if (learnOn()) getLearn().habits.note(handsOn() && isTask(kind.text) ? 'hands' : 'ask'); } catch (_) { /* a habit is a courtesy */ }
   // Something to do on the screen, with Hands switched on: the agent takes it.
   // (No echo of the words by DASH first: it would sit in the screenshot
   // Hands reads a moment later, and the model took it for page text.)
-  if (handsOn() && isTask(kind.text)) {
-    // A task heard on the open mic may be anyone in the room: the talk key is
-    // the user's own hand, so Hands starts only from it (security audit 2026-11-01).
-    if (source === 'voice' && OPEN_MIC) { routeLog('open mic: Hands task not started: "' + kind.text.slice(0, 80) + '"'); flash('Hold the talk key to give Hands a task.', 3500); restoreKnotState(); return; }
-    routeLog('-> Hands: "' + kind.text.slice(0, 80) + '"'); sayAck(messageAsk(kind.text) ? 'message' : 'hands', source, heardAt); noteAsk(askModeFor(source), 'hands');
-    // With the task system on, the ask is a task: journaled, supervised, and in
-    // the pill's list. Off, Hands takes it straight, as it always has.
-    if (tasksOn()) { submitHandsTask(kind.text, source); return; }
-    getAgent().run(kind.text, source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return;
-  }
+  // DASH-ASK (2026-12-25): a question only an action can answer ("what is the weather in Dhaka", "what is
+  // in my Downloads folder", "how much battery is left") is the agent's too. It finds out, then answers.
+  // Until now such a question went to a model with no tools, which guessed or said it had no access.
+  const findOut = handsOn() && !isTask(kind.text) && HandsRoute.toolAsk(kind.text);
+  if (handsOn() && (isTask(kind.text) || findOut)) { startAgentAsk(kind.text, source, heardAt, findOut ? 'find out' : ''); return; }
   flash('"' + text.slice(0, 60) + '"', 2500);
   // A general question ("what's a pivot table") needs no screenshot: it is
   // answered in words, spoken as it streams, with no screen read at all.
@@ -5063,9 +5200,13 @@ const ANSWER_SYSTEM = [
   'Answer in two or three short spoken sentences, plain words, no lists, no markdown, no symbols that sound odd read aloud. Be direct and concrete. The first sentence is at most five words and is the answer itself, no preamble ("Paris.", "About 40 minutes.", "Lab 3, on Friday."), so the first word is heard at once; the next sentence adds one concrete detail. If the question really needs their screen, say so in one sentence and ask them to say "show me" or "how do I".',
   'For deadlines and what is due, use only the "This week" line below. If there is no such line, say no deadlines have been shared with DASH yet. Never make up a deadline or a date.',
 ].join('\n');
+// The prompt a plain question is answered with. With Hands on, it also carries the hand-over rule (DASH-ASK):
+// the same string is used to warm the spare (warmRecallBrain), so it must not change from ask to ask.
+function plainAnswerSystem() { return handsOn() ? ANSWER_SYSTEM + '\n' + HandsRoute.NEED_LINE : ANSWER_SYSTEM; }
 // opts (the page and recall paths): { system, prompt, feature, note, maxTokens, style }.
 async function answerPlain(text, source, heardAt, opts = {}) {
   const t0 = Date.now();
+  let handOver = false;
   state.busy = true;
   send('guide:state', { state: 'thinking', task: 'guide' });
   const { ReplyStream } = require('./src/guide/reply-stream');
@@ -5078,8 +5219,14 @@ async function answerPlain(text, source, heardAt, opts = {}) {
   try {
     if (!llm || !llm.ready) { noteNoProvider(askModeFor(source), opts.feature === 'recall' ? 'memory' : 'chat'); throw new Error(NO_KEY_COPY); }
     noteAsk(askModeFor(source), opts.feature === 'recall' ? 'memory' : 'chat');
-    const system = answerSystem(opts.system || ANSWER_SYSTEM);
-    answer = await llm.complete({ system, turns: [{ role: 'user', text: opts.prompt || text }], json: false, maxTokens: opts.maxTokens || 300, noFolders: !!opts.prompt, onDelta: (piece) => { for (const ev of rs.feed(piece)) sayEarly(ev); } });
+    // DASH-ASK: a plain answer has no tools. When the model says the ask needs one, its whole reply is the
+    // hand-over mark: it is never shown or spoken (hands/route.js needGate), and the agent takes the ask.
+    const mayHandOver = !opts.system && !opts.prompt && handsOn();
+    const system = answerSystem(opts.system || plainAnswerSystem());
+    const feed = (piece) => { for (const ev of rs.feed(piece)) sayEarly(ev); };
+    const gate = mayHandOver ? HandsRoute.needGate(feed) : null;
+    answer = await llm.complete({ system, turns: [{ role: 'user', text: opts.prompt || text }], json: false, maxTokens: opts.maxTokens || 300, noFolders: !!opts.prompt, onDelta: (piece) => { if (gate) gate.feed(piece); else feed(piece); } });
+    if (gate && (gate.end() || HandsRoute.isNeed(answer))) { outcome = 'handed'; handOver = true; return; }
     for (const ev of rs.end()) sayEarly(ev);
     const spoken = rs.spoken.join(' ').trim() || String(answer || '').trim();
     // Cut off with "stop" while it was still answering: nothing more pops up.
@@ -5095,6 +5242,9 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     state.busy = false;
     restoreKnotState();
     getLedger().record({ feature: opts.feature || 'answer', provider: llm && llm.provider || '', outcome, ms: Date.now() - (heardAt || t0), warm: llm && typeof llm.warmHint === 'function' ? llm.warmHint() === true : undefined, timings: { first_speech: firstAt || null, model_done: Date.now() - t0 }, note: opts.note || 'no screen' });
+    // DASH-ASK: the model said the ask needs a tool. Nothing was shown or spoken; the agent takes it from
+    // here, under the same rule as any task (the talk key's own hand, never the open room mic).
+    if (handOver) { try { startAgentAsk(String(text || ''), source, heardAt, 'handed over by the answer'); } catch (e) { routeLog('hand-over failed: ' + e.message); } }
   }
 }
 

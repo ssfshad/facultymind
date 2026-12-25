@@ -29,6 +29,8 @@ const PENDING_TTL_MS = 120000;
 // Files Windows runs rather than shows (security validation 2026-11-01, L1).
 const RUNS_CODE = /\.(exe|msi|bat|cmd|com|scr|pif|ps1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|cpl|jar|reg|msc)$/i;
 const ENTER_KEY = /^(?:enter|return)$/i;
+// Actions that carry words out of the PC: an address, a search, a question (DASH-TAINT).
+const SENDS_OUT = new Set(['open_url', 'web_search', 'web_fetch', 'web_answer', 'download']);
 
 function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
@@ -61,6 +63,13 @@ function preview(action, ctx = {}) {
   // names the real paths and the exact command, and that same plan is what then runs. A plan with an error
   // changes nothing, so there is nothing to approve.
   const plan = ctx.plan || null;
+  // DASH-TAINT (2026-12-25): once a task has read something of the person's (a file, the clipboard, a
+  // command's output), a page it also read could try to walk that out in an address or a search. From then
+  // on, anything that sends words to the web shows exactly what would be sent, and waits for a yes.
+  if (ctx.tainted && SENDS_OUT.has(name) && !(plan && plan.error)) {
+    const what = clip(a.url || a.question || a.query || '', 220);
+    return { title: name === 'download' ? 'Download this?' : 'Send this to the web?', detail: (what ? '"' + what + '". ' : '') + 'This task has read something of yours, so I am asking first.', firm: false };
+  }
   if (plan) {
     if (plan.error) return null;
     const base = (p) => { const n = String(String(p || '').split(/[\\/]/).filter(Boolean).pop() || p); return n.length > 50 ? n.slice(0, 30) + '…' + n.slice(-19) : n; };
@@ -75,6 +84,9 @@ function preview(action, ctx = {}) {
     if (plan.kind === 'run_command' && plan.mode !== 'readonly') return { title: 'Run this command?', detail: '"' + clip(plan.command, 220) + '". Its output is sent to Claude.', firm: true };
     if (plan.kind === 'clipboard_read') return { title: 'Read your clipboard?', detail: 'What you copied is sent to Claude. Anything that looks like a password or key is held back.', firm: false };
     if (plan.kind === 'window' && plan.op === 'close') return { title: 'Close "' + clip(plan.title, 50) + '"?', detail: 'It may ask to save first.', firm: false };
+    // The action modules beside system.js (documents, the web, the PC's controls) word their own cards
+    // from their own plans; the rule is the same: what the card says is what runs.
+    if (typeof ctx.extraPreview === 'function') { try { const c = ctx.extraPreview(plan); if (c && c.title) return { title: clip(c.title, 90), detail: clip(c.detail || '', 260), firm: Boolean(c.firm) }; } catch (_) { /* no card from a module that threw: its action will refuse */ } }
     return null;
   }
   if (name === 'click') {

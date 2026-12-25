@@ -37,6 +37,8 @@ function stepLine(action, ctx, agent) {
     }
   } catch (_) { target = ''; }
   const q = (s) => (s ? ' "' + clip(s, 40) + '"' : '');
+  // The action modules beside system.js (documents, the web, the PC's controls) name their own steps.
+  try { const own = agent && agent.d && agent.d.actions && typeof agent.d.actions.stepLine === 'function' ? agent.d.actions.stepLine(name, a) : null; if (own) return clip(own, 80); } catch (_) { /* the default below */ }
   switch (name) {
     case 'click': return 'Clicking' + q(target || a.text);
     case 'type': return 'Typing' + (target ? ' into' + q(target) : '');
