@@ -438,9 +438,10 @@ describe('EMAIL_MEMORY intent and DASH command', () => {
 
   test('rules: drafting, filtering and inbox checks keep their intents', () => {
     const KEEP = [
-      ['draft a reply to the registrar about the exam', 'EMAIL_DRAFT'],
-      ['reply to the registrar saying I will attend', 'EMAIL_DRAFT'],
-      ['write an email to the dean asking for leave', 'EMAIL_DRAFT'],
+      // EMAIL-P4: drafting sentences reach the real draft path (a reply to a person, or a new email)
+      ['draft a reply to the registrar about the exam', 'EMAIL_REPLY'],
+      ['reply to the registrar saying I will attend', 'EMAIL_REPLY'],
+      ['write an email to the dean asking for leave', 'EMAIL_SEND'],
       ['ignore emails from the shop', 'EMAIL_RULE'],
       ['any new emails?', 'EMAIL_FETCH'],
       ['check my inbox', 'EMAIL_FETCH'],

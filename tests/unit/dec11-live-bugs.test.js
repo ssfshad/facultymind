@@ -215,11 +215,11 @@ describe('SEND: a new email by chat or voice', () => {
     assert.equal(P.addressIn('it is rahim.uddin@diu.edu.bd.'), 'rahim.uddin@diu.edu.bd');
     assert.equal(P.addressIn('rahim underscore uddin at gmail dot com'), 'rahim_uddin@gmail.com');
   });
-  test('routing: the chat rules and DASH voice both hand it to FacultyMind, "draft a reply" stays as it was', () => {
+  test('routing: the chat rules and DASH voice both hand it to FacultyMind; a reply to a named person is a reply (EMAIL-P4)', () => {
     assert.equal(rules.classifyByRules('send an email to rahim@diu.edu.bd saying the class is cancelled')?.intent, 'EMAIL_SEND');
     assert.equal(rules.classifyByRules('email the dean about the lab budget')?.intent, 'EMAIL_SEND');
-    assert.equal(rules.classifyByRules('Draft a reply to the last email from the department head')?.intent, 'EMAIL_DRAFT');
-    assert.equal(rules.classifyByRules('reply to the registrar saying I will attend')?.intent, 'EMAIL_DRAFT');
+    assert.equal(rules.classifyByRules('Draft a reply to the last email from the department head')?.intent, 'EMAIL_REPLY');
+    assert.equal(rules.classifyByRules('reply to the registrar saying I will attend')?.intent, 'EMAIL_REPLY');
     assert.equal(decide('send an email to the dean about the lab budget').intent, 'EMAIL_SEND');
     assert.equal(decide('send an email in gmail to rahim saying hi').handled, false, 'Gmail in the browser is DASH\'s');
   });

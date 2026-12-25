@@ -1680,6 +1680,12 @@ function setupIpcHandlers() {
     try { return require('../modules/email/email-draft').discardPending(String(draftId || '')); }
     catch (e) { return { ok: false, error: e.message }; }
   });
+  // EMAIL-P5: the draft card's edit box. With text it replaces the pending draft's text and gives the draft a
+  // new id (the old card's Send can no longer send); without text it returns the current text for the box.
+  ipcMain.handle('email:update-draft', async (_, draftId, text) => {
+    try { return require('../modules/email/email-draft').updatePendingText(String(draftId || ''), text); }
+    catch (e) { return { ok: false, error: e.message }; }
+  });
   // ── EMAIL-MEMORY: Settings controls ──────────────────────────────────────
   ipcMain.handle('email-memory:status', () => {
     if (!dbHandle) return { ok: false, error: 'Database unavailable' };

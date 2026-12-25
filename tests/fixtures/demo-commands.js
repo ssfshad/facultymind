@@ -64,6 +64,16 @@ const FM = {
     'respond to the last email', 'reply to the recent email', 'reply to the last one', 'reply to that last email',
     'reply to the newest email', 'reply to the last email and say thank you', 'answer the latest mail',
     'reply to the last email, tell them I will join', 'reply to the last email: noted, thank you',
+    // EMAIL-P4: a reply to a named person (it used to reach the EMAIL_DRAFT stub)
+    'reply to the registrar saying yes', 'draft a reply to Rahim saying I will be late', 'reply to the dean saying I will attend the meeting',
+    'write back to the registrar saying thank you', 'draft a reply to the last email from the department head',
+  ],
+  // EMAIL-P4: a new email by chat or voice; draft / write / compose start the same card as "send"
+  EMAIL_SEND: [
+    'draft an email to the dean about the lab budget', 'write an email to the registrar asking for the exam dates',
+    'compose a mail to the department head about the meeting', 'send an email to the dean saying the lab is ready',
+    'email the registrar about the transcript', 'write an email to rahim@diu.edu.bd saying the class is cancelled',
+    'draft a mail to Karim saying the quiz is on Sunday', 'write Rahim an email about the quiz',
   ],
   VAULT_SAVE: [
     'save it in the vault', 'save the video link in the vault', 'save this link in the vault', 'save the link to my vault',

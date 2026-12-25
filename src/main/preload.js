@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld('api', {
     summarize:       (id) => ipcRenderer.invoke('email:summarize', id),
     sendReply:       (draftId) => ipcRenderer.invoke('email:send-reply', draftId),      // EMAIL-REPLY
     discardReply:    (draftId) => ipcRenderer.invoke('email:discard-reply', draftId),   // EMAIL-REPLY
+    updateDraft:     (draftId, text) => ipcRenderer.invoke('email:update-draft', draftId, text),   // EMAIL-P5: the card's edit box
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),
     onOpen:          (cb) => ipcRenderer.on('email:open',         (_, data) => cb(data)),   // EMAIL-P3: a notification was clicked

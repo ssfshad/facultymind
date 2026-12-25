@@ -82,7 +82,7 @@ const EMAIL_REPLY_RE = new RegExp('^(?:(?:hey|ok|okay) )?(?:dash,? )?(?:(?:pleas
   + '(?:'
   + '(?:(?:reply|respond|answer)(?: back)? to|(?:draft|write|compose|prepare|send) (?:a |the )?(?:reply|response) to) '
   + "(?:(?:this|that|it)(?: (?:e-?mail|mail|message))?|(?:the )?(?:last |latest |new |recent |same |newest |most recent )?(?:e-?mail|mail|message|one)(?! from)"
-  + "|(?:the )?[\\p{L}.' -]{2,40}?(?:'s|’s|s')? (?:e-?mail|mail|message)(?! from))"
+  + "|(?:the )?[\\p{L}\\p{M}.' -]{2,40}?(?:'s|’s|s')? (?:e-?mail|mail|message)(?! from))"
   + '|(?:reply|respond|answer)(?: back)? to (?:the )?(?:last |latest |new |recent )?(?:e-?mail|mail|message) from \\S+'
   // DEMO-CORPUS: "answer the last email", "answer the latest mail" (no "to")
   + '|answer (?:the )?(?:last |latest |new |recent |newest |most recent )(?:e-?mail|mail|message)'
@@ -167,13 +167,17 @@ const RULES = [
     return null;
   },
 
-  // ── EMAIL_RULE: which emails to show / hide ──────────────────────────────
-  // "only student mails today", "no advertisements today", "show all emails": read by rules (email-filter.js).
-  (m) => (require('../email/email-filter').parseFilterCommand(m) ? { intent: 'EMAIL_RULE' } : null),
+  // ── EMAIL_RULE: which emails to show / hide, by category or sender, and VIPs ──
+  // "only student mails today", "no advertisements today", "show all emails", EMAIL-P9: "only show me emails
+  // from Rahim today", "mute X", "make the dean a VIP", "what are my email rules": read by rules (email-filter.js).
+  // Every rule sentence is classified here, so none of them goes to a model for its intent either.
+  (m) => (require('../email/email-filter').parseRuleCommand(m) ? { intent: 'EMAIL_RULE' } : null),
   (m, t) => {
-    if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;
     if (/\b(draft|write|compose|reply|respond)\b/.test(t)) return null;
-    if (/\b(ignore|hide|mute|block|filter out|stop showing|don'?t show|never show|only show|prioriti[sz]e|low priority|don'?t notify|dekhabe na|ignore koro|priority dao|shudhu .* dekhao)\b/.test(t)) {
+    // a VIP sentence the rules could not read still goes to the rule handler (it answers with the forms)
+    if (/\bvips?\b/.test(t) && /\b(make|add|remove|mark|set|list|show|who|my|delete|unmark)\b/.test(t)) return { intent: 'EMAIL_RULE' };
+    if (!/\b(e-?mails?|mails?)\b/.test(t)) return null;
+    if (/\b(ignore|hide|mute|unmute|block|filter out|stop showing|don'?t show|never show|only show|prioriti[sz]e|low priority|don'?t notify|dekhabe na|ignore koro|priority dao|shudhu .* dekhao)\b/.test(t)) {
       return { intent: 'EMAIL_RULE' };
     }
     return null;
@@ -181,15 +185,22 @@ const RULES = [
 
   // ── EMAIL_REPLY (EMAIL-REPLY) ────────────────────────────────────────────
   // A reply to a real email: "reply to it / this email / Rahim's email / the email from Rahim [saying …]".
-  // "reply to the registrar saying …" (no email named) stays EMAIL_DRAFT below.
-  (m, t) => (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) || require('../email/email-focus').isOrdinalReply(t) ? { intent: 'EMAIL_REPLY' } : null),
+  // EMAIL-P4: "reply to the registrar saying …" / "draft a reply to Rahim …" too: email-draft answers the
+  // person's newest email, asks "Which Rahim?" when two people match, or asks for an address when none does.
+  (m, t) => {
+    if (EMAIL_REPLY_RE.test(t) || EMAIL_REPLY_BN.test(t) || require('../email/email-focus').isOrdinalReply(t)) return { intent: 'EMAIL_REPLY' };
+    const P = require('../email/email-send-parse');
+    return P.isReplyToPerson(m) || P.isReplyToPerson(t) ? { intent: 'EMAIL_REPLY' } : null;
+  },
 
   // ── EMAIL_SEND (EMAIL-SEND, live 2026-12-11): "send an email to X saying Y" / "email the dean about Y" ──
   // Read by email-send-parse.js (rules). Shown as a draft with [Send]; a missing address is asked for, typed.
+  // EMAIL-P4: "draft / write / compose an email to X …" is the same new email (it used to reach a stub).
   (m) => (require('../email/email-send-parse').parseSendRequest(m) ? { intent: 'EMAIL_SEND' } : null),
 
-  // ── EMAIL_DRAFT ──────────────────────────────────────────────────────────
+  // ── EMAIL_DRAFT: writing an email with no recipient yet (email-draft asks who it goes to) ──
   (m, t) => {
+    if (HOW_QUESTION.test(t)) return null;   // "how do I write an email to a professor" is a question
     if (/\b(ignore|hide|mute|block|filter)\b/.test(t)) return null;
     if (/\b(draft|compose)\b.*\b(e-?mail|mail|reply|message|response|note)\b/.test(t)) return { intent: 'EMAIL_DRAFT' };
     if (/\b(write|prepare|help me write)\b.*\b(e-?mail|mail|message)\b/.test(t)) return { intent: 'EMAIL_DRAFT' };

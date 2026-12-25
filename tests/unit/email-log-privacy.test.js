@@ -38,11 +38,15 @@ describe('email logs are content-free (DASH-UI8)', () => {
     for (const l of lines) assert.ok(!l.includes('SECRETSUBJ'), 'log leaked content: ' + l);
   });
 
-  test('rule parser error logs no AI output', async () => {
-    const { parseAndAddRule } = h.src('modules/email/rule-engine');
-    const router = { send: async () => ({ text: SECRET }) };
-    const { r, lines } = await captureLogs(() => parseAndAddRule(router, 'mute ads', 'k', 'ollama'));
-    assert.match(r, /couldn't understand/);
+  // EMAIL-P9: the AI rule parser is gone; a rule sentence is read by code, calls no model and logs no words,
+  // even when the database is not there (the reply says nothing was saved).
+  test('rule sentences call no model and log no content, even when saving fails', async () => {
+    const mr = h.src('modules/ai/module-router');
+    const router = { send: async () => { throw new Error('a model was called'); } };
+    const { r, lines } = await captureLogs(() => mr.route({ intent: 'EMAIL_RULE', raw_query: 'only show me emails from SECRETSUBJ Dean today', entities: {} },
+      { aiRouter: router, apiKey: 'k', activeModel: 'claude' }));
+    assert.doesNotMatch(r.text, /a model was called/);
+    assert.match(r.text, /could not be read or saved|Saved/);
     for (const l of lines) assert.ok(!l.includes('SECRETSUBJ') && !l.includes('Dean'), 'log leaked content: ' + l);
   });
 });

@@ -13,7 +13,6 @@
 // ─── Handler registry ─────────────────────────────────────────────────────────
 // Each handler receives: (intent, db, apiKey, activeModel)
 // Stub handlers are used for modules not yet built (Sprint 2+).
-const { parseAndAddRule } = require('../email/rule-engine');
 const studentCrypto = require('../security/student-crypto');
 const dash = require('./dash-commands');
 const { parseJsonLoose } = require('../../utils/json-loose');   // BUG-MR1: small models wrap JSON in prose
@@ -656,34 +655,29 @@ async function handleEmailSearch(intent, deps = {}) {
   };
 }
 
-async function handleEmailRule(intent, { aiRouter, apiKey, activeModel }) {
-  // EMAIL-FILTER: "only student mails today" / "no advertisements today" / "show all emails" are
-  // read by rules, saved, and applied to the inbox list and alerts at once. No model, works offline.
-  try {
-    const said = require('../email/rule-engine').applyFilterCommand(intent.raw_query || '');
-    if (said) {
-      try { require('../email/notifications').republish(); } catch (_) { /* no window yet */ }
-      return { text: said, data: { action: 'email:refresh' } };
-    }
-  } catch (e) { console.error('[EmailFilter]', e.name); }
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
-    return { text: 'AI is not available. Please set your API key in Settings to save rules.' };
+// EMAIL-FILTER / EMAIL-P9 (audit D4): every email rule ("only student mails today", "only show me emails from
+// Rahim today", "mute X", "make the dean a VIP", "what are my email rules", "clear my email rules") is read by
+// code, saved locally and applied to the inbox list and alerts at once. No model is ever called: a teacher's
+// sentence can name a student. A sentence that does not read as a rule gets the list of forms, nothing saved.
+async function handleEmailRule(intent) {
+  const R = require('../email/rule-engine');
+  let said;
+  try { said = R.applyRuleCommand(intent.raw_query || ''); }
+  catch (e) {
+    console.error('[EmailRule]', e.name);   // no words of the sentence in the log
+    return { text: 'Your email rules could not be read or saved just now (the database is not ready). Nothing was changed.' };
   }
-  const resultText = await parseAndAddRule(aiRouter, intent.raw_query, apiKey, activeModel);
-  return { text: resultText };
+  if (!said) return { text: R.notUnderstood() };
+  if (!said.changed) return { text: said.text };
+  try { require('../email/notifications').republish(); } catch (_) { /* no window yet */ }
+  return { text: said.text, data: { action: 'email:refresh' } };
 }
 
-async function handleEmailDraft(intent, { aiRouter, apiKey, activeModel }) {
-  if (!aiRouter || (!apiKey && activeModel !== 'ollama' && activeModel !== 'claude-login')) {
-    return { text: 'AI is not available. Please set your API key in Settings to draft emails.' };
-  }
-  const prompt = `Write a professional faculty email reply based on this intent/request: "${intent.raw_query}". Output ONLY the email body without any markdown wrap.`;
-  const resp = await aiRouter.send(prompt, {}, { apiKey, model: activeModel });
-  
-  return { 
-    text: `Here's a draft based on your request:\n\n${resp.text}\n\n(I've loaded this into the Email generator.)`,
-    data: { action: 'open_email', draft: resp.text }
-  };
+// EMAIL-P4 (audit D3): "draft / write / compose an email …" goes to the one drafting path in email-draft.js
+// (a reply when a person is named, a new email when a recipient is named, otherwise one question back).
+// The draft card has [Send]; nothing is sent without it. The old stub here wrote unsendable text.
+function handleEmailDraft(intent, deps = {}) {
+  return require('../email/email-draft').handleDraft(intent, deps);
 }
 
 function stubHandler(message) {
