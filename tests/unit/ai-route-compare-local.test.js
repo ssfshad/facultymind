@@ -12,6 +12,7 @@ const http = require('http');
 const { EventEmitter } = require('events');
 
 const bodies = [];
+let modelMissing = false;   // Ollama running, but the configured model not installed
 const realGet = http.get, realRequest = http.request;
 http.get = function (url, opts, cb) {
   if (String(url).includes('11434')) {
@@ -27,6 +28,11 @@ http.request = function (opts, cb) {
     req.write = (b) => { raw += b; }; req.destroy = () => {};
     req.end = () => setImmediate(() => {
       const body = JSON.parse(raw);
+      if (modelMissing) {   // what Ollama answers for a model that was never pulled
+        const res = new EventEmitter(); res.statusCode = 404;
+        cb(res); res.emit('data', JSON.stringify({ error: `model "${body.model}" not found, try pulling it first` })); res.emit('end');
+        return;
+      }
       bodies.push(body);
       const system = String((body.messages[0] || {}).content || '');
       let content = 'A plain local answer.';
@@ -84,5 +90,17 @@ describe('AI-COMPARE: the local half through the real router (Ollama faked in-pr
     const plain = run.cells.find(x => x.task === 'plain' && x.side === 'local');
     assert.equal(plain.n, 10);
     assert.equal(plain.firstMedianS, undefined, 'no first-text time on the router\'s local route');
+  });
+
+  test('Ollama running without the model: the half stops after 3 calls and says how to install it (no empty "measured" table)', async () => {
+    modelMissing = true;
+    try {
+      const r = await runCompare({ sides: ['local'], backends: { local: localBackend(router) }, tasks: ['bloom'],
+        machine: { name: 'laptop', cpu: 'x', cores: 4, ramGb: 8, os: 'y' }, commit: 'abc', at: '2026-12-26T08:00:00.000Z' });
+      const c = r.cells.find(x => x.side === 'local');
+      assert.equal(c.status, 'stopped');
+      assert.match(c.note, new RegExp(`ollama pull ${router.getOllamaModel().replace(/[.]/g, '\\.')}`));
+      assert.equal(r.calls.local, 3);
+    } finally { modelMissing = false; }
   });
 });

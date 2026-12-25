@@ -124,6 +124,11 @@ function localBackend(router) {
       const t0 = Date.now();
       try {
         const r = await withLimit(router.send(user, {}, { ...opts, model: 'ollama' }), LOCAL_LIMIT_MS, 'The local model');
+        // The router reads Ollama's "model not found" reply as an empty answer, not an error: a table of empty
+        // answers would look measured. Count it as a failed call that says what to do (3 in a row stop the half).
+        if (!String((r && r.text) || '').trim()) {
+          throw new Error(`The local model gave an empty answer. Is ${router.getOllamaModel()} installed? Run: ollama pull ${router.getOllamaModel()}`);
+        }
         return { text: r.text, ms: Date.now() - t0, firstMs: null, tokens: r.tokens, model: r.model };
       } catch (e) { e.ms = Date.now() - t0; throw e; }
     },
