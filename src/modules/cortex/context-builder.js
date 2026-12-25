@@ -20,7 +20,6 @@
 'use strict';
 
 const { buildRulesContext } = require('./rules-engine');
-const { buildThoughtsContext } = require('./thought-journal');
 const { getTodaySummary, getRecentEvents } = require('./activity-logger');
 
 const DAY_NAMES = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -155,12 +154,8 @@ function buildMemoryContext(db) {
       });
     }
 
-    const reflection = db.prepare(`
-      SELECT synthesis_text FROM ai_reflections ORDER BY created_at DESC LIMIT 1
-    `).get();
-    if (reflection) {
-      out += `LAST DAILY REFLECTION:\n"${reflection.synthesis_text}"\n`;
-    }
+    // CORTEX-REFLECT (with SHELL-P9): a stored "daily reflection" is a model's text about the teacher that the
+    // teacher never saw, so it is not put into prompts any more (the daily trainer no longer writes one either).
 
     return out;
   } catch (_) { return 'FACULTY PROFILE:\nNot available.\n'; }
@@ -174,6 +169,19 @@ function buildMemoryContext(db) {
  * @param {object}  extras  — optional extra snippets (e.g. { emailSummary: '...' })
  * @returns {string} — the full context block
  */
+// CORTEX-REFLECT: the daily trainer's observations (triggered_by "daily_train...") are for the teacher to read in the
+// Cortex screen; they are not put back into prompts. Other thoughts are listed as before.
+function buildPromptThoughts(db) {
+  let rows;
+  try {
+    rows = db.prepare(`SELECT category, thought, created_at FROM ai_thoughts
+      WHERE triggered_by IS NULL OR triggered_by NOT LIKE 'daily_train%' ORDER BY id DESC LIMIT 8`).all();
+  } catch (_) { return 'AI THOUGHT JOURNAL:\nNot available.'; }
+  if (!rows.length) return 'AI THOUGHT JOURNAL:\nNo observations yet.';
+  return 'AI THOUGHT JOURNAL (your own observations):\n'
+    + rows.map(t => `[${String(t.created_at || '').slice(0, 10)}][${t.category}] ${t.thought}\n`).join('');
+}
+
 function buildFullContext(db, extras = {}) {
   const sections = [
     '=== FACULTYMIND LIVE CONTEXT ===',
@@ -181,7 +189,7 @@ function buildFullContext(db, extras = {}) {
     buildActivityContext(db),
     buildMemoryContext(db),
     buildRulesContext(db),
-    buildThoughtsContext(db),
+    buildPromptThoughts(db),
   ];
 
   if (extras.emailSummary) {

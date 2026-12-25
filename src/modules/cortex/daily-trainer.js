@@ -6,19 +6,20 @@
  *   1. Identify patterns ("Faculty checks email every morning before anything else")
  *   2. Detect open loops ("Marks entry for ICE301 was started but not completed")
  *   3. Suggest rules ("Faculty dismissed OTP notifications 4 times — add a filter rule?")
- *   4. Write a day summary to ai_reflections
+ *   4. (no longer stored: a day summary for ai_reflections, CORTEX-REFLECT)
  *   5. Write individual thoughts to ai_thoughts
  *
- * The AI's output is stored and then read back tomorrow as context.
- * This is how it gets "smarter" — not by retraining weights, but by
- * accumulating structured self-written observations.
+ * CORTEX-REFLECT (2026-12-25): the output is stored for the teacher to read in the Cortex screen only; it is
+ * not read back into prompts (nothing a model writes about the teacher goes into a prompt unseen).
  */
 
 'use strict';
 
 const { getEventsForDate } = require('./activity-logger');
 const { writeThought, pruneThoughts } = require('./thought-journal');
-const { learnBatch, pruneKnowledge } = require('../memory/memory-manager');
+const { pruneKnowledge } = require('../memory/memory-manager');
+
+const TRAINER_CONFIDENCE = 0.5;   // CORTEX-REFLECT: below the memory prompt's 0.6, so shown in Cortex, never prompted
 
 const TRAINING_SYSTEM_PROMPT = `You are the FacultyMind intelligence engine performing your daily self-training.
 You have been given yesterday's activity log — a timeline of what the faculty did in the app.
@@ -117,42 +118,23 @@ async function runDailyTraining(db, aiRouter, apiKey, activeModel) {
       return;
     }
 
-    // Write patterns as thoughts
-    if (Array.isArray(parsed.patterns)) {
-      parsed.patterns.forEach(p => {
-        if (p && p.trim()) writeThought(db, 'pattern', p.trim(), `daily_training_${dateStr}`);
-      });
-    }
-
-    // Write open loops
-    if (Array.isArray(parsed.open_loops)) {
-      parsed.open_loops.forEach(ol => {
-        if (ol && ol.trim()) writeThought(db, 'open_loop', ol.trim(), `daily_training_${dateStr}`);
-      });
-    }
-
-    // Write rule suggestion as a thought (faculty will confirm via UI)
-    if (parsed.rule_suggestion && parsed.rule_suggestion.trim()) {
-      writeThought(db, 'rule_suggestion', parsed.rule_suggestion.trim(), `daily_training_${dateStr}`);
-    }
-
-    // Store the daily reflection
-    if (parsed.daily_summary) {
-      db.prepare(`
-        INSERT INTO ai_reflections (reflection_date, synthesis_text, action_items)
-        VALUES (?, ?, ?)
-      `).run(dateStr, parsed.daily_summary, (parsed.open_loops || []).join('; '));
-    }
-
-    // Write durable knowledge facts to the knowledge base
-    if (Array.isArray(parsed.knowledge)) {
-      learnBatch(parsed.knowledge.map(k => ({
-        topic:      k.topic || 'general',
-        fact:       k.fact,
-        source:     `daily_training_${dateStr}`,
-        confidence: 0.7,
-      })));
-    }
+    // CORTEX-REFLECT (with SHELL-P9): nothing a model writes about the teacher goes back into a prompt unseen. What
+    // the trainer found is kept as thoughts for the teacher to read in the Cortex screen, at a confidence below the
+    // memory prompt's threshold (0.6, memory-manager) and marked "daily_training_..." (context-builder leaves those
+    // out). No daily reflection is stored, and the trainer's "facts" no longer go into the knowledge base, whose
+    // entries every chat prompt carries.
+    const seenOnly = (category, text) => {
+      const t = String(text || '').trim();
+      if (!t) return;
+      try {
+        db.prepare(`INSERT INTO ai_thoughts (category, thought, triggered_by, confidence) VALUES (?, ?, ?, ?)`)
+          .run(category, t.slice(0, 500), `daily_training_${dateStr}`, TRAINER_CONFIDENCE);
+      } catch (_) { /* best effort, as writeThought */ }
+    };
+    if (Array.isArray(parsed.patterns)) parsed.patterns.forEach(p => seenOnly('pattern', p));
+    if (Array.isArray(parsed.open_loops)) parsed.open_loops.forEach(ol => seenOnly('open_loop', ol));
+    if (typeof parsed.rule_suggestion === 'string') seenOnly('rule_suggestion', parsed.rule_suggestion);   // the faculty confirms via UI
+    if (Array.isArray(parsed.knowledge)) parsed.knowledge.forEach(k => seenOnly('knowledge', k && k.fact));
 
     // Prune old data
     pruneThoughts(db, 30);
