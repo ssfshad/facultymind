@@ -64,6 +64,8 @@ const handlers = {
  */
 // S2: refusals from the local-only policy / PII guard go to the user as-is
 const isPolicyError = (e) => !!e && (e.code === 'LOCAL_ONLY_UNAVAILABLE' || e.code === 'PII_GUARD_BLOCKED');
+const HANDLER_FAILED = 'Sorry, that did not work: FacultyMind ran into a problem while answering. Please ask again. '
+  + 'If the same thing happens again, restart FacultyMind and ask once more.';
 
 async function route(intent, deps) {
   const handler = handlers[intent.intent] || handlers.GENERAL_CHAT;
@@ -75,8 +77,10 @@ async function route(intent, deps) {
     return mark(await handler(intent, deps));
   } catch (err) {
     if (isPolicyError(err)) return mark({ text: err.message, data: { action: 'local_ai_required', code: err.code } });
-    console.error(`[module-router] Handler error for ${intent.intent}:`, err.message);
-    return mark({ text: `Something went wrong processing your request: ${err.message}` });
+    // CHAT-HISTORY-ERR: no raw error text for the teacher (a broken chat-history entry gave "Cannot read properties
+    // of undefined ..."), and none in the log either (it can quote what was asked): the error's class and code only
+    console.error(`[module-router] Handler error for ${intent.intent}:`, (err && err.name) || 'Error', (err && err.code) || '');
+    return mark({ text: HANDLER_FAILED });
   }
 }
 
