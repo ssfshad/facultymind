@@ -26,7 +26,18 @@ const MAX_TEXT = 1500;           // one type action; the sidecar sends it as one
 const NOT_A_FIELD = /^(?:tab ?item|tab|button|menu ?item|menu ?bar|menu|hyperlink|list ?item|tree ?item|header ?item|check ?box|radio ?button|split ?button|title ?bar|scroll ?bar|slider|image|separator)$/i;
 const HOME_FOLDERS = ['Documents', 'Desktop', 'Downloads'];
 
-function underHomeDir(p) { const h = require('os').homedir().toLowerCase().replace(/[\\/]+$/, ''); const x = path.resolve(String(p || '')).toLowerCase(); return x === h || x.startsWith(h + path.sep); }
+// Inside the person's own profile folder: both ends are resolved to where the disk really has them first
+// (DASH-GUARD-CANON), so a link inside the profile that points outside it does not count, and neither does a
+// folder that merely starts with the same letters ("C:\Users\sam2" is not inside "C:\Users\sam").
+function underHomeDir(p, homeDir) {
+  const fs = require('fs');
+  const realOf = (x) => { try { return fs.realpathSync.native(x); } catch (_) { return x; } };
+  const lower = (x) => path.resolve(String(x || '')).toLowerCase().replace(/[\\/]+$/, '');
+  if (!p) return false;
+  const h = lower(realOf(homeDir || require('os').homedir()));
+  const x = lower(realOf(path.resolve(String(p))));
+  return x === h || x.startsWith(h + path.sep);
+}
 function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 function centre(rect) { return { x: Math.round(rect.x + rect.w / 2), y: Math.round(rect.y + rect.h / 2) }; }
 
@@ -167,6 +178,8 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
   // that window back in front if the Companion has taken it, and never types
   // into the Companion itself.
   const keyTarget = (ctx) => ({ hwnd: ctx && ctx.fg && ctx.fg.hwnd ? ctx.fg.hwnd : undefined, selfPid: selfPid > 0 ? selfPid : undefined });
+  // The same refusals the file actions use (hands/system.js): app data, credentials, system folders, other users.
+  const guardedPath = (p) => { try { return system && typeof system.denyReason === 'function' ? system.denyReason(p, {}) : null; } catch (_) { return null; } };
 
   // The point to act on, from an element (its centre) or a fraction of the screen.
   async function resolvePoint(args, ctx) {
@@ -357,6 +370,7 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
     async open_path(args) {
       const p = String(args.path || '');
       if (!underHomeDir(p) || !require('fs').existsSync(p)) return { ok: false, report: 'that is not in your own folders' };
+      { const why = guardedPath(p); if (why) return { ok: false, report: why }; }
       const before = await frontHwnd();
       const err = await openPath(p);
       return err ? { ok: false, report: 'could not open it: ' + clip(err, 80) } : { ok: true, report: 'opened ' + path.basename(p) + await frontAfterOpen(path.basename(p), path.basename(p), before), lookAfter: 800, settle: 4000 };
@@ -364,6 +378,7 @@ function createActions({ probe, hands, shell, pointAt, settleThread, launchApp, 
     async reveal_file(args) {
       const p = String(args.path || '');
       if (!underHomeDir(p) || !require('fs').existsSync(p)) return { ok: false, report: 'that is not in your own folders' };
+      { const why = guardedPath(p); if (why) return { ok: false, report: why }; }
       const before = await frontHwnd();
       try { shell.showItemInFolder(p); } catch (e) { return { ok: false, report: 'could not show it: ' + clip(e && e.message, 80) }; }
       // The Explorer window is titled with the folder's name.
@@ -475,4 +490,4 @@ function createDefaultBrowser({ execFile }) {
   };
 }
 
-module.exports = { createActions, createFileSearch, cleanFileQuery, FILE_SEARCH_SCRIPT, createBrowserLaunch, createDefaultBrowser, browserFor, frontIs, parseKeys, findElement, fractionToPhys, HOME_FOLDERS, VK, MAX_TEXT, BROWSERS, APP_FRONT_MS };
+module.exports = { createActions, createFileSearch, cleanFileQuery, FILE_SEARCH_SCRIPT, createBrowserLaunch, createDefaultBrowser, browserFor, frontIs, parseKeys, findElement, fractionToPhys, underHomeDir, HOME_FOLDERS, VK, MAX_TEXT, BROWSERS, APP_FRONT_MS };

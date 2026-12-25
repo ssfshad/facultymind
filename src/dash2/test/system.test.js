@@ -89,6 +89,63 @@ test('paths: system folders, drive roots, credentials and other users are denied
   assert.ok(sys.denyReason(home, { write: true, container: true }));
 });
 
+// DASH-GUARD-CANON: the path being checked is resolved to where it really is, so the home folder it is
+// compared with has to be too. Here the app is told a home that is a junction to the real profile (the
+// same shape as a moved profile, or an 8.3 short name such as C:\Users\LONGNA~1): every rule must hold
+// for both spellings of the same place.
+test('paths: a home folder reached through another spelling keeps every home rule', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-canon-'));
+  const realHome = path.join(base, 'disk', 'tester');
+  for (const d of ['Desktop', 'Documents', 'Downloads', 'AppData', '.ssh']) fs.mkdirSync(path.join(realHome, d), { recursive: true });
+  fs.mkdirSync(path.join(base, 'disk', 'other'), { recursive: true });
+  fs.mkdirSync(path.join(base, 'Users'), { recursive: true });
+  const home = path.join(base, 'Users', 'tester');
+  fs.symlinkSync(realHome, home, 'junction');
+  const sys = createSystem({ home, userData: path.join(home, 'AppData', 'Roaming', 'DASH'), getPath: (n) => path.join(home, n[0].toUpperCase() + n.slice(1)), trash: async () => {}, driveKind: async () => 'Fixed' });
+  for (const h of [home, realHome]) {
+    assert.ok(sys.denyReason(path.join(h, 'AppData', 'Local', 'x'), {}), 'app data through ' + h);
+    assert.ok(sys.denyReason(path.join(h, '.ssh', 'id_rsa'), {}), 'credentials through ' + h);
+    assert.ok(sys.denyReason(path.join(h, 'Documents'), { write: true, container: true }), 'a main folder through ' + h);
+    assert.ok(sys.denyReason(h, { write: true, container: true }), 'the home folder through ' + h);
+    assert.equal(sys.denyReason(path.join(h, 'Documents', 'ok.txt'), { write: true }), null, 'an own file through ' + h);
+  }
+  // A profile beside the real one belongs to another user, whichever parent the given path names.
+  assert.ok(sys.denyReason(path.join(base, 'disk', 'other', 'secret.txt'), {}));
+  // The action refuses too, not only the check.
+  const r = await sys.actions.file_delete({ path: 'Documents' }, {});
+  assert.equal(r.ok, false); assert.match(r.report, /main folders/);
+  assert.ok(fs.existsSync(path.join(realHome, 'Documents')));
+});
+
+test('paths: "inside the profile" is decided on the real folders, not on how the path is spelled', async () => {
+  const { underHomeDir, createActions } = require('../companion/src/hands/actions');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-home-'));
+  const home = path.join(base, 'Users', 'sam'); const twin = path.join(base, 'Users', 'sam2'); const outside = path.join(base, 'elsewhere');
+  for (const d of [path.join(home, 'Documents'), twin, outside]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(home, 'Documents', 'a.txt'), 'x'); fs.writeFileSync(path.join(twin, 'b.txt'), 'x'); fs.writeFileSync(path.join(outside, 'c.txt'), 'x');
+  fs.symlinkSync(outside, path.join(home, 'link'), 'junction');
+  assert.equal(underHomeDir(path.join(home, 'Documents', 'a.txt'), home), true);
+  assert.equal(underHomeDir(home, home), true);
+  assert.equal(underHomeDir(path.join(twin, 'b.txt'), home), false, 'a folder that only starts with the same letters');
+  assert.equal(underHomeDir(path.join(home, 'link', 'c.txt'), home), false, 'a link that leaves the profile');
+  assert.equal(underHomeDir('', home), false);
+  // open_path and reveal_file use the file rules as well when the system module is there: app data is refused.
+  const realHome = require('os').homedir();
+  const dir = fs.mkdtempSync(path.join(realHome, 'dash-guard-test-'));
+  try {
+    const file = path.join(dir, 'notes.txt'); fs.writeFileSync(file, 'x');
+    const opened = [], shown = [];
+    const win = { hwnd: 5, title: 'notes.txt - Notepad', process: 'notepad' };
+    const mk = (system) => createActions({ probe: { request: async () => win }, hands: { request: async () => ({ ok: true, found: true, hwnd: 5, title: win.title }) }, shell: { showItemInFolder: (p) => shown.push(p) }, launchApp() {}, apps: [], openPath: async (p) => { opened.push(p); return ''; }, sleep: async () => {}, system });
+    const refusing = mk({ actions: {}, denyReason: () => 'that holds app data or credentials' });
+    const o = await refusing.run('open_path', { path: file }, {}); assert.equal(o.ok, false); assert.match(o.report, /app data/);
+    const s = await refusing.run('reveal_file', { path: file }, {}); assert.equal(s.ok, false);
+    assert.deepEqual(opened, []); assert.deepEqual(shown, []);
+    const allowing = mk({ actions: {}, denyReason: () => null });
+    assert.equal((await allowing.run('open_path', { path: file }, {})).ok, true); assert.deepEqual(opened, [file]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('files: list, mkdir, and #N from a listing', async () => {
   const t = setup(); t.w('Downloads/b.txt'); t.w('Downloads/a.txt'); fs.mkdirSync(path.join(t.home, 'Downloads', 'Sub'));
   const ctx = {};

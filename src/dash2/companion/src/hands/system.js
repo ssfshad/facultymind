@@ -129,19 +129,42 @@ function createSystem(o = {}) {
   const drive = env.SystemDrive || 'C:';
   const systemRoots = [env.SystemRoot || env.windir || drive + '\\Windows', env.ProgramFiles || drive + '\\Program Files', env['ProgramFiles(x86)'] || drive + '\\Program Files (x86)',
     env.ProgramData || drive + '\\ProgramData', drive + '\\$Recycle.Bin', drive + '\\System Volume Information', drive + '\\Recovery', drive + '\\Boot'];
-  const usersRoot = path.dirname(home);
   const sensitiveRoots = () => [path.join(home, 'AppData'), path.join(home, '.ssh'), path.join(home, '.gnupg'), path.join(home, '.aws'), path.join(home, '.azure'), path.join(home, '.kube'), o.userData || getPath('userData')].filter(Boolean);
   const containers = () => [home, ...NAMED.map((n) => { try { return getPath(n); } catch (_) { return ''; } })].filter(Boolean);
   const isRoot = (p) => /^[a-z]:[\\/]?$/i.test(p) || /^\\\\[^\\]+\\[^\\]+\\?$/.test(p);
+
+  // DASH-GUARD-CANON (2026-12-25): the path being checked is always resolved to where it really is (real()),
+  // so every root it is compared with is tried in both spellings: as it was handed over, and as the disk has
+  // it. Before, a home folder in another spelling (an 8.3 short name such as C:\Users\LONGNA~1, a junction,
+  // a moved profile) matched none of the home rules, and the refusals for app data, other users and the
+  // main folders silently stopped firing. A root's real spelling is kept for a few seconds: one plan asks
+  // about the same roots several times.
+  const ROOT_TTL_MS = 5000;
+  const rootCache = new Map();
+  function realRoot(base) {
+    const hit = rootCache.get(base);
+    if (hit && Date.now() - hit.at < ROOT_TTL_MS) return hit.value;
+    let value = base;
+    try { value = real(base); } catch (_) { value = base; }
+    rootCache.set(base, { at: Date.now(), value });
+    if (rootCache.size > 200) rootCache.delete(rootCache.keys().next().value);
+    return value;
+  }
+  const underRoot = (base, r) => under(base, r) || under(realRoot(base), r);
+  const sameRoot = (base, r) => key(base) === key(r) || key(realRoot(base)) === key(r);
+  // The folder that holds every user's profile, in the spelling given and as the disk has it (a profile
+  // behind a junction lives under another parent than the one its path names).
+  const usersRoots = () => [...new Set([path.dirname(home), path.dirname(realRoot(home))])];
+  const underHome = (r) => underRoot(home, r);
 
   // null = fine, else the reason. write = the path will be changed; container = it is the thing being moved or deleted.
   function denyReason(p, { write, container } = {}) {
     const r = real(p);
     if (isRoot(r)) return 'that is a whole drive';
-    for (const s of systemRoots) if (under(s, r)) return 'that is part of Windows or an installed program';
-    for (const s of sensitiveRoots()) if (under(s, r)) return 'that holds app data or credentials';
-    if (under(usersRoot, r) && !under(home, r)) return 'that belongs to another user';
-    if (write && container) for (const c of containers()) if (key(c) === key(r)) return 'that is one of your main folders, not something to move or delete';
+    for (const s of systemRoots) if (underRoot(s, r)) return 'that is part of Windows or an installed program';
+    for (const s of sensitiveRoots()) if (underRoot(s, r)) return 'that holds app data or credentials';
+    if (!underHome(r)) for (const u of usersRoots()) if (underRoot(u, r)) return 'that belongs to another user';
+    if (write && container) for (const c of containers()) if (sameRoot(c, r)) return 'that is one of your main folders, not something to move or delete';
     return null;
   }
 
@@ -253,11 +276,14 @@ function createSystem(o = {}) {
       const st = statOf(r.path); if (!st) return bad('that does not exist');
       const nn = String(a.new_name == null ? '' : a.new_name).trim();
       if (!nn || nn === '.' || nn === '..' || nn.length > 200 || BAD_NAME_CHARS.test(nn) || RESERVED_NAMES.test(nn) || /[. ]$/.test(nn)) return bad('that is not a valid new name');
-      const to = path.join(path.dirname(real(r.path)), nn);
-      const caseOnly = key(to) === key(r.path) && norm(to) !== norm(r.path);
+      // Both ends in the disk's own spelling (DASH-GUARD-CANON): compared with the path as it was given, a
+      // case-only rename under a home folder in another spelling read as "already there".
+      const from = real(r.path);
+      const to = path.join(path.dirname(from), nn);
+      if (norm(to) === norm(from)) return bad('that is already its name');
+      const caseOnly = key(to) === key(from);
       if (exists(to) && !caseOnly) return bad('something called "' + nn + '" is already there');
-      if (key(to) === key(r.path) && !caseOnly) return bad('that is already its name');
-      return { kind: name, from: real(r.path), to, isDir: st.isDirectory() };
+      return { kind: name, from, to, isDir: st.isDirectory() };
     }
     // Every file of one type in a folder, under ONE card: {from: folder, to: existing folder, kind: 'pdf'}.
     // Never replaces anything (a name already there is skipped), never touches sub-folders.
@@ -624,7 +650,10 @@ function createSystem(o = {}) {
     },
   };
 
-  return { actions, plan, undo, noteDone, journalSize: () => journal.length, classifyCommand, resolveArg, denyReason, names: Object.keys(actions) };
+  // tools: the same path rules, Recycle Bin and undo journal, for the action modules built beside this one
+  // (hands/docs.js, hands/web.js, hands/controls.js), so nothing there resolves or guards a path its own way.
+  const tools = { home, resolveArg, denyReason, real, norm, key, under, underHome, exists, statOf, isDirPath, canTrash, trash, trashAside, restoreFromBin, note, runProc, nameOf };
+  return { actions, plan, undo, noteDone, journalSize: () => journal.length, classifyCommand, resolveArg, denyReason, tools, names: Object.keys(actions) };
 }
 
 module.exports = { createSystem, classifyCommand, looksSensitive, MAX_OUT, MAX_CLIP };

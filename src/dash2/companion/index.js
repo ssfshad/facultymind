@@ -63,7 +63,7 @@ const { parseReminder, createReminders, whenLabel, durationWords, describeList, 
 const tellText = (text) => String(text || '').trim();
 const thanksText = () => '';
 const { HandsAgent, isSwitcher } = require('./src/hands/agent');
-const { createActions, createFileSearch, createBrowserLaunch, createDefaultBrowser } = require('./src/hands/actions');
+const { createActions, createFileSearch, createBrowserLaunch, createDefaultBrowser, underHomeDir } = require('./src/hands/actions');
 const handsConsent = require('./src/hands/consent');
 const Tour = require('./src/tour');
 const Hello = require('./src/hello');
@@ -2508,7 +2508,9 @@ function buildActions() {
     apps: () => handsAppList(),
     searchFiles: createFileSearch({ homedir: os.homedir(), execFile }),
     refuseSite: guardLine,
-    openPath: async (p) => { const home = os.homedir().toLowerCase(); if (!String(p).toLowerCase().startsWith(home)) return 'outside your home folder'; return shell.openPath(p); },
+    // DASH-GUARD-CANON: a real "inside the profile" check, not a prefix of the path's text (which let
+    // "C:\Users\sam2\x" through for a profile at "C:\Users\sam", and followed a link out of the profile).
+    openPath: async (p) => { if (!underHomeDir(p, os.homedir())) return 'outside your home folder'; return shell.openPath(p); },
     log: (m) => console.log(m),
     selfPid: process.pid,
   });
