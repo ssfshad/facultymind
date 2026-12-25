@@ -1,0 +1,437 @@
+{
+ "cells": {
+  "plain/rules": {
+   "task": "plain",
+   "side": "rules",
+   "label": "Rules alone",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-applicable",
+   "note": "n/a (needs a model)"
+  },
+  "plain/cloud": {
+   "task": "plain",
+   "side": "cloud",
+   "label": "Claude (signed-in login)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "model": "claude-opus-5-5",
+   "calls": 8,
+   "cached": 2,
+   "n": 10,
+   "medianS": 4.36,
+   "p90S": 5.58,
+   "perMin": 14.3,
+   "firstMedianS": 1.56,
+   "firstP90S": 2.2,
+   "timeouts": 0,
+   "errors": 0,
+   "notRun": 0,
+   "details": [
+    "Answer length: median 816 characters."
+   ]
+  },
+  "bloom/rules": {
+   "task": "bloom",
+   "side": "rules",
+   "label": "Rules alone",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "n": 58,
+   "correct": 58,
+   "details": [
+    "dev: 58/58 right (these questions were used to tune the rules); held-out test: 17/23.",
+    "Whole split for context (high-confidence questions included): dev 103/104, test 35/41.",
+    "Low-confidence questions (the only ones the app sends to a model today): dev 0, test 1."
+   ],
+   "failures": [],
+   "test": {
+    "n": 23,
+    "correct": 17
+   }
+  },
+  "syllabus/rules": {
+   "task": "syllabus",
+   "side": "rules",
+   "label": "Rules alone",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "n": 142,
+   "correct": 141,
+   "details": [
+    "28 profiles, 142 outcomes; outcome lists exactly right in 27/28 profiles.",
+    "Outcomes read by rules in every profile (no model).",
+    "Weeks: read by text-regex; week count exact in 28/28.",
+    "Syllabus Doctor gaps after this reading: precision 97.1% (33/34), recall 82.5% (33/40)."
+   ],
+   "failures": [
+    "sp15: 4/5 outcomes right, 0 extra"
+   ],
+   "unit": "outcomes"
+  },
+  "intent/rules": {
+   "task": "intent",
+   "side": "rules",
+   "label": "Rules alone",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "n": 36,
+   "correct": 5,
+   "details": [
+    "36 commands; none was held back as student data."
+   ],
+   "failures": [
+    "\"wat is my next class\" (typo): expected SCHEDULE_QUERY, got GENERAL_CHAT",
+    "\"brig up the DIU portal\" (typo): expected PORTAL_OPEN, got GENERAL_CHAT",
+    "\"what Blloom's level does 'Design a database schema' sit at\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"am I free at 10:30 on Thursday?\" (clean): expected SCHEDULE_QUERY, got GENERAL_CHAT",
+    "\"I need a reminder for the department seminar tooday\" (typo): expected REMINDER_SET, got GENERAL_CHAT",
+    "\"what bloom's level does 'evaluate sorting algorithms' sit at\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"wite an email to my students about extending the deadline\" (typo): expected EMAIL_DRAFT, got GENERAL_CHAT",
+    "\"whihc room is my HUM101 lecture in on Monday\" (typo): expected SCHEDULE_QUERY, got GENERAL_CHAT",
+    "\"brng up the DIU portal\" (typo): expected PORTAL_OPEN, got GENERAL_CHAT",
+    "\"what Bloom's level does 'Evluate sorting algorithms' sit at\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"what Bloom's level does 'Design a database schema' sit at\" (clean): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"alerrt me 10 minutes before the EEE1345 lecture\" (typo): expected REMINDER_SET, got GENERAL_CHAT",
+    "\"has anyone emaled me\" (typo): expected EMAIL_FETCH, got GENERAL_CHAT",
+    "\"am I free at 3:15pm on Monday?\" (clean): expected SCHEDULE_QUERY, got GENERAL_CHAT",
+    "\"Map my CLOs to Blloom's levels\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"what Blom's level does 'Explain the OSI model' sit at\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"how many clases do I have on Monday\" (typo): expected SCHEDULE_QUERY, got GENERAL_CHAT",
+    "\"I want to talk to the local modeel instead\" (typo): expected MODEL_SWITCH, got GENERAL_CHAT",
+    "\"has anyonne emailed me\" (typo): expected EMAIL_FETCH, got GENERAL_CHAT",
+    "\"corrcet Mehedi's ID in MAT2137\" (typo): expected DATA_EDIT, got GENERAL_CHAT",
+    "\"whaat's the pass rate for CSE221\" (typo): expected DIU_PORTAL_QUERY, got GENERAL_CHAT",
+    "\"what Bloo'ms level does 'Explain the OSI model' sit at\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"strt the BLC portal\" (typo): expected PORTAL_OPEN, got GENERAL_CHAT",
+    "\"start usinng Gemini\" (typo): expected MODEL_SWITCH, got GENERAL_CHAT",
+    "\"Switch to Gemni\" (typo): expected MODEL_SWITCH, got GENERAL_CHAT",
+    "\"has anyone emaailed me\" (typo): expected EMAIL_FETCH, got GENERAL_CHAT",
+    "\"Who failled ICE205 in the portal results?\" (typo): expected DIU_PORTAL_QUERY, got GENERAL_CHAT",
+    "\"what Bloom's level does 'Apply Ohm's law to solve circuits' sit at\" (clean): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"suggest better action versb for HUM101 CLOs\" (typo): expected BLOOM_CLO_MAP, got GENERAL_CHAT",
+    "\"compose a polite emil declining the invitation\" (typo): expected EMAIL_DRAFT, got GENERAL_CHAT",
+    "\"amar somporke koto jano?\" (banglish): expected MEMORY_STATUS, got GENERAL_CHAT"
+   ]
+  },
+  "explain/rules": {
+   "task": "explain",
+   "side": "rules",
+   "label": "Rules alone",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-applicable",
+   "note": "n/a (with no local model the app writes a plain explanation by code)"
+  },
+  "bloom/cloud": {
+   "task": "bloom",
+   "side": "cloud",
+   "label": "Claude (signed-in login)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "model": "claude-opus-5-5",
+   "calls": 81,
+   "cached": 0,
+   "n": 58,
+   "medianS": 2.39,
+   "p90S": 3.77,
+   "perMin": 22.6,
+   "timeouts": 0,
+   "errors": 0,
+   "notRun": 0,
+   "correct": 56,
+   "details": [
+    "dev: rules alone 58/58, rules + model 56/58; the model answered 58/58 and changed 2 rule answers (2 right to wrong, 0 wrong to right).",
+    "held-out test (counts only): rules alone 17/23, rules + model 23/23; 0 right to wrong, 6 wrong to right.",
+    "Low-confidence questions only (what the app sends today): dev 0/0 (rules 0), test 1/1 (rules 0).",
+    "Whole split for context: dev rules 103/104 vs rules + model 101/104; test rules 35/41 vs rules + model 41/41.",
+    "Unreadable answers (rules kept): 0."
+   ],
+   "failures": [
+    "b004 expected C2, got C4 (model said C4; rules said C2/medium): In a large-scale Flutter application handling sensitive user information, determine the es",
+    "b087 expected C4, got C5 (model said C5; rules said C4/medium): Categorize the given set of requirements into functional and non-functional requirements a"
+   ],
+   "test": {
+    "n": 23,
+    "correct": 23
+   },
+   "dev": {
+    "n": 58,
+    "rules": 58,
+    "hybrid": 56,
+    "answered": 58,
+    "broke": 2,
+    "fixed": 0,
+    "routedN": 0,
+    "routedRules": 0,
+    "routedHybrid": 0,
+    "wholeN": 104,
+    "wholeRules": 103,
+    "wholeHybrid": 101
+   },
+   "testCounts": {
+    "n": 23,
+    "rules": 17,
+    "hybrid": 23,
+    "answered": 23,
+    "broke": 0,
+    "fixed": 6,
+    "routedN": 1,
+    "routedRules": 0,
+    "routedHybrid": 1,
+    "wholeN": 41,
+    "wholeRules": 35,
+    "wholeHybrid": 41
+   }
+  },
+  "syllabus/cloud": {
+   "task": "syllabus",
+   "side": "cloud",
+   "label": "Claude (signed-in login)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "model": "claude-opus-5-5",
+   "calls": 28,
+   "cached": 0,
+   "n": 142,
+   "medianS": 3.19,
+   "p90S": 5.98,
+   "perMin": 16,
+   "timeouts": 0,
+   "errors": 0,
+   "notRun": 0,
+   "details": [
+    "28 profiles, 142 outcomes; outcome lists exactly right in 27/28 profiles.",
+    "Outcomes read by the model in 28/28 profiles (in the rest the model gave nothing usable and the rules read them, as in the app).",
+    "Weeks: read by text-regex; week count exact in 28/28.",
+    "Syllabus Doctor gaps after this reading: precision 97.1% (33/34), recall 82.5% (33/40)."
+   ],
+   "failures": [
+    "sp15: 4/5 outcomes right, 0 extra"
+   ],
+   "unit": "outcomes",
+   "timeUnit": "profile",
+   "correct": 141,
+   "profiles": 28
+  },
+  "intent/cloud": {
+   "task": "intent",
+   "side": "cloud",
+   "label": "Claude (signed-in login)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "measured",
+   "model": "claude-opus-5-5",
+   "calls": 34,
+   "cached": 0,
+   "n": 34,
+   "medianS": 2.5,
+   "p90S": 3.46,
+   "perMin": 22.1,
+   "timeouts": 0,
+   "errors": 0,
+   "notRun": 0,
+   "correct": 34,
+   "details": [
+    "36 commands; 2 about student records were not sent (local only)."
+   ],
+   "failures": [],
+   "keptLocal": 2
+  },
+  "explain/cloud": {
+   "task": "explain",
+   "side": "cloud",
+   "label": "Claude (signed-in login)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-sent",
+   "note": "not sent to a cloud model: student results stay on this computer",
+   "calls": 0,
+   "cached": 0
+  },
+  "bloom/local": {
+   "task": "bloom",
+   "side": "local",
+   "label": "Local model (Ollama, qwen2.5:3b-instruct)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-measured",
+   "note": "Ollama is not running on this machine"
+  },
+  "syllabus/local": {
+   "task": "syllabus",
+   "side": "local",
+   "label": "Local model (Ollama, qwen2.5:3b-instruct)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-measured",
+   "note": "Ollama is not running on this machine"
+  },
+  "intent/local": {
+   "task": "intent",
+   "side": "local",
+   "label": "Local model (Ollama, qwen2.5:3b-instruct)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-measured",
+   "note": "Ollama is not running on this machine"
+  },
+  "plain/local": {
+   "task": "plain",
+   "side": "local",
+   "label": "Local model (Ollama, qwen2.5:3b-instruct)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-measured",
+   "note": "Ollama is not running on this machine"
+  },
+  "explain/local": {
+   "task": "explain",
+   "side": "local",
+   "label": "Local model (Ollama, qwen2.5:3b-instruct)",
+   "machine": {
+    "name": "razi-aopl",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1334U",
+    "cores": 12,
+    "ramGb": 16,
+    "os": "Windows_NT 10.0.26300"
+   },
+   "date": "2026-12-25T11:58:46.323Z",
+   "commit": "be65658 (+ uncommitted changes)",
+   "status": "not-measured",
+   "note": "Ollama is not running on this machine"
+  }
+ },
+ "tasks": [
+  {
+   "id": "bloom",
+   "title": "Bloom's level: questions the rules are not sure of (medium and low confidence)",
+   "about": "Each question the rule engine answers with medium or low confidence is sent to the model with the app's own one-question request (blooms-engine leanRequest, answer read by parseChunkAnswers). \"Rules + model\" keeps the rules' answer when the model gives none, as the app does. Ambiguous questions (two defensible levels) are left out, as in the eval. Since BUG-BL9 (2026-11-28) the app itself sends only the low-confidence questions to a model and keeps the rules' medium answers; both views are below."
+  },
+  {
+   "id": "syllabus",
+   "title": "Syllabus Doctor: reading outcomes and weeks from a course profile (dev split, 28 invented profiles)",
+   "about": "The whole profile text goes through the app's upload path (syllabus-mapper analyzeSyllabusText). On that path the model is asked for the course outcomes (one call per profile); the weeks are read by rules, and the model is asked for them only when the rules find none (0 of these profiles). An outcome counts as right when its number and its wording match the profile's own (case and punctuation ignored). The Syllabus Doctor gap precision and recall that follow from each reading are given too. Test-split profiles are not sent, to stay within the call budget."
+  },
+  {
+   "id": "intent",
+   "title": "Intent of a typed command the rules leave open (dev split)",
+   "about": "Commands from the intent eval for which the rule fast path gives no answer (intent-rules classifyByRules returns nothing). The model gets the app's classifier request (the one model-router classifyIntent sends). A command about student records is never sent to a cloud model; it is counted apart. With no model the app treats such a command as general chat, which is the \"rules alone\" figure. Test-split commands are not sent (call budget)."
+  },
+  {
+   "id": "plain",
+   "title": "Plain answers to ten short general questions (time only)",
+   "about": "Ten short general questions (eval/compare/plain-questions.json) through the model router with the app's own chat system prompt, as a chat message is sent. No accuracy is scored. \"First text\" is when the first words arrive; the router receives a local answer in one piece, so only the whole-answer time exists for the local model on this route."
+  },
+  {
+   "id": "explain",
+   "title": "Weak-CLO explanation (why a CLO is weak, what to change): local only by design",
+   "about": "The explanation is written from a class's results, so the app sends it to the local model only (shadsync/explain.js, localOnly). The request is the app's (prompt, JSON schema, 900 tokens), one attempt per scenario; \"right\" means it passed the automatic fact check (explain-check.js: every weak CLO covered, no invented numbers). 8 synthetic scenarios (eval/data/explain-scenarios.json)."
+  }
+ ],
+ "updated": "2026-12-25T11:58:46.323Z"
+}
