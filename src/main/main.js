@@ -831,6 +831,35 @@ function setupIpcHandlers() {
 
   // ── AI ────────────────────────────────────────────────────────────────────
 
+  // PRIV-EMAIL-HISTORY: a reply that came out of an email (summary, whole email, draft, search list, memory
+  // answer, a DASH voice turn about mail) never reaches a cloud model as chat history. Main remembers those
+  // replies (hashes only) and marks every history entry that matches, whatever the renderer kept or flagged;
+  // sendCloud sends a placeholder for a marked entry. The local model still sees the text.
+  const keepLocalTurns = require('../modules/security/pii-guard').createTurnRegistry();
+  const KEEP_KINDS = new Set(['email', 'student']);
+  function markHistory(history) {
+    return history.filter(e => e && typeof e === 'object').map((e) => {
+      const { keepLocal, ...entry } = e;
+      const kind = keepLocalTurns.kindOf(entry.content) || (KEEP_KINDS.has(keepLocal) ? keepLocal : null);
+      return kind ? { ...entry, keepLocal: kind } : entry;
+    });
+  }
+  const keptKind = (history) => (Array.isArray(history)
+    ? (history.some(e => e.keepLocal === 'student') ? 'student' : history.some(e => e.keepLocal) ? 'email' : null) : null);
+  // an email handler's reply: remembered, and flagged for the renderer's own copy
+  function keepEmailReply(result) {
+    if (!result || !result.emailDerived) return {};
+    keepLocalTurns.add(result.text, 'email');
+    return { keepLocal: 'email' };
+  }
+  // a local answer that read kept history is kept too (a cloud answer never saw that text)
+  function keepLocalAnswer(history, resp) {
+    const kind = keptKind(history);
+    if (!kind || !/^ollama\b/.test(String(resp && resp.model))) return {};
+    keepLocalTurns.add(resp.text, kind);
+    return { keepLocal: kind };
+  }
+
   // DASH2-5: the body of 'ai:send', shared with DASH's voice/typed asks (dash2-app-router.js).
   // presetIntent is main-process only (the voice router's vault title hit); the IPC never passes it.
   async function handleAiSend({ message, context, options }, presetIntent) {
@@ -847,6 +876,7 @@ function setupIpcHandlers() {
 
       // Build full options — including conversation history
       const fullOpts = { apiKey, model: activeModel, ...options };
+      if (Array.isArray(options?.history)) fullOpts.history = markHistory(options.history);   // PRIV-EMAIL-HISTORY
 
       // Vision fast-path: skip intent classifier, send directly to AI model with image+history
       if (options?.imageBase64) {
@@ -863,7 +893,7 @@ function setupIpcHandlers() {
           : emailDraft.followUpIntent(message) || (typedReply && /^EMAIL_(REPLY|FOCUS|SEND)$/.test(typedReply.intent) ? typedReply : null);
         if (replyIntent && moduleRouter) {
           const result = await moduleRouter.route(replyIntent, { db: dbHandle, aiRouter, moduleRouter, apiKey, activeModel, vaultDir: vaultDir() });
-          return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email' };
+          return { ok: true, text: result.text, intent: replyIntent.intent, data: result.data || null, branch: 'email', ...keepEmailReply(result) };
         }
       }
 
@@ -880,7 +910,7 @@ function setupIpcHandlers() {
       const isCommand = (!!ruleHit && midChatCommand(ruleHit, message)) || !!titleHit;
       if (options?.history && options.history.length > 0 && !isCommand) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
-        return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
+        return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null, ...keepLocalAnswer(fullOpts.history, resp) };
       }
 
       // Step 1: Classify intent (first message, or a clear command mid-conversation)
@@ -914,7 +944,7 @@ function setupIpcHandlers() {
       } catch (_) {}
 
       return { ok: true, text: result.text, intent: intent.intent, data: result.data || null,
-        branch: require('../modules/ai/intent-branch').intentToBranch(intent.intent, message) };
+        branch: require('../modules/ai/intent-branch').intentToBranch(intent.intent, message), ...keepEmailReply(result) };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   }
   // CHAT-ROUTE: a typed PC ask (browser, URL, file on the PC) goes to DASH's Hands, not the chat's vault search.

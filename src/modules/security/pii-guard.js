@@ -22,8 +22,13 @@
  *
  * Local-only policy helpers (isStudentDataText, looksLikeStudentTable,
  * isSpreadsheet) decide which requests must never go to a cloud model.
+ *
+ * Turns that stay on this computer (createTurnRegistry, PRIV-EMAIL-HISTORY): main.js
+ * records every chat reply that came out of an email. When such a text comes back as
+ * chat history, main marks the entry keepLocal and sendCloud sends a placeholder instead.
  */
 
+const crypto = require('crypto');
 const sc = require('./student-crypto');
 
 const STORED_TOKEN = /^(?:Student_)?[SE]\d+$/;     // seed/anon tokens — not identifiers
@@ -197,6 +202,40 @@ function isSpreadsheet(mimeType, fileName) {
   return SPREADSHEET_MIME.test(mimeType || '') || SPREADSHEET_EXT.test(fileName || '');
 }
 
+// ─── Turns that stay on this computer (PRIV-EMAIL-HISTORY) ────────────────────
+
+const LINE_MIN = 24;   // shorter lines ("No action needed") are too common to mark a turn by themselves
+const normText = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+const digest = (s) => crypto.createHash('sha256').update(s).digest('base64');
+
+/**
+ * What main.js remembers about chat replies that must never reach a cloud model as history.
+ * add(text, kind) records a reply; kindOf(text) is that kind for a history entry, or null.
+ * Only hashes are kept: of the whole text (whitespace folded) and of each line of 24+ characters,
+ * so a copy that was trimmed, re-wrapped or cut short is still recognised. Bounded (oldest dropped).
+ */
+function createTurnRegistry({ max = 500 } = {}) {
+  const whole = new Map();   // hash -> kind
+  const lines = new Map();
+  const put = (m, h, kind, cap) => { m.delete(h); m.set(h, kind); while (m.size > cap) m.delete(m.keys().next().value); };
+  const longLines = (text) => String(text == null ? '' : text).split(/\r?\n/).map(normText).filter(l => l.length >= LINE_MIN);
+  function add(text, kind = 'email') {
+    const t = normText(text);
+    if (!t) return;
+    put(whole, digest(t), kind, max);
+    for (const l of longLines(text)) put(lines, digest(l), kind, max * 40);
+  }
+  function kindOf(text) {
+    const t = normText(text);
+    if (!t) return null;
+    const k = whole.get(digest(t));
+    if (k) return k;
+    for (const l of longLines(text)) { const lk = lines.get(digest(l)); if (lk) return lk; }
+    return null;
+  }
+  return { add, kindOf, get size() { return whole.size; } };
+}
+
 /**
  * Tabular text with a name column and an ID/roll column, or many rows that
  * carry student-ID-shaped values → a roster or marks sheet.
@@ -216,4 +255,5 @@ function looksLikeStudentTable(text) {
 module.exports = {
   setDbSource, knownIdentifiers, createRedactor, PiiGuardError,
   isStudentDataText, hasStudentIdentifier, looksLikeStudentTable, isSpreadsheet,
+  createTurnRegistry,
 };

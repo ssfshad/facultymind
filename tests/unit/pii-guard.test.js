@@ -113,6 +113,28 @@ describe('pii-guard: names as they really appear', () => {
   });
 });
 
+describe('pii-guard: turns that stay on this computer (PRIV-EMAIL-HISTORY)', () => {
+  const REPLY = '**CT2 retake request**\nFrom: Rahim Uddin <rahim.uddin.cse@gmail.com>\n\nI missed the CT2 because of fever.\nNo action needed';
+  test('a recorded reply is recognised whole, re-wrapped, or cut to its first lines; other text is not', () => {
+    const reg = guard.createTurnRegistry();
+    reg.add(REPLY, 'email');
+    assert.equal(reg.kindOf(REPLY), 'email');
+    assert.equal(reg.kindOf(REPLY.replace(/\n+/g, '   ')), 'email', 'whitespace folded');
+    assert.equal(reg.kindOf(REPLY.split('\n').slice(0, 2).join('\n')), 'email', 'a long line on its own');
+    assert.equal(reg.kindOf('No action needed'), null, 'short common lines do not mark a turn');
+    assert.equal(reg.kindOf('Here is a plan for your week.'), null);
+    assert.equal(reg.kindOf(''), null);
+  });
+  test('bounded: the oldest replies are forgotten first', () => {
+    const reg = guard.createTurnRegistry({ max: 2 });
+    reg.add('first reply, long enough to count as a line', 'email');
+    reg.add('second reply, long enough to count as a line', 'email');
+    reg.add('third reply, long enough to count as a line', 'student');
+    assert.equal(reg.size, 2);
+    assert.equal(reg.kindOf('third reply, long enough to count as a line'), 'student');
+  });
+});
+
 describe('pii-guard: local-only detectors', () => {
   test('rosters and marks sheets are recognised, with names that are NOT in the DB', () => {
     assert.equal(guard.looksLikeStudentTable('Student ID,Name,CT1\n221-15-9010,Sadia Afrin Lima,12\n221-15-9011,Arif Mahmud,14'), true);

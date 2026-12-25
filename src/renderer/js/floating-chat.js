@@ -242,7 +242,8 @@ const FloatingChat = (() => {
       }
 
       // ── Push AI response into history ──────────────────────────────────────
-      window.sharedHistory.push({ role: 'assistant', content: result.text });
+      // PRIV-EMAIL-HISTORY: an email reply is flagged; main also recognises it without the flag
+      window.sharedHistory.push(result.keepLocal ? { role: 'assistant', content: result.text, keepLocal: result.keepLocal } : { role: 'assistant', content: result.text });
       branch = result.branch;
 
       // reply text + buttons + side effects, shared with the main chat (js/dash-actions.js)
