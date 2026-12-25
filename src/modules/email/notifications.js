@@ -65,11 +65,16 @@ let _classifying = null;
 // category; the model reads the body and decides.
 const CODE_WORDS = /\b(otp|one[- ]time (password|passcode|code|pin)|verification code|security code|login code|sign[- ]in code|confirmation code|authentication code|verification pin|your code is|code to (sign in|log in|verify|confirm))\b/;
 const CODE_DIGITS = /\b\d{4,8}\b|\b\d{3}[ -]\d{3}\b/;
+// EMAIL-TRIAGE-ORDER: the address-shaped words of a text (a trailing full stop dropped)
+const addressesIn = (s) => (String(s || '').match(/[^\s<>()[\]"',;:]+@[^\s<>()[\]"',;:]+/g) || []).map(a => a.replace(/\.+$/, ''));
 function quickCategory(e) {
   const t = `${e.subject} ${e.snippet} ${e.from_email}`.toLowerCase();
   if (CODE_WORDS.test(t) && CODE_DIGITS.test(`${e.subject} ${e.snippet}`)) return 'OTP';
   if (/\b(bkash|nagad|rocket|transaction|invoice|receipt|payment|debited|credited|bill|subscription)\b/.test(t)) return 'Payments';
-  if (/(@s\.diu\.edu\.bd|@std\.diu\.edu\.bd)/.test(t)) return 'Students';
+  // EMAIL-TRIAGE-ORDER: the one rule for a student's address (student-mail.js: also @diu.edu.bd with a digit in the
+  // name part), for the sender and for any address written in the subject or snippet
+  const SM = require('./student-mail');
+  if (SM.isStudentAddress(e.from_email) || addressesIn(`${e.subject} ${e.snippet}`).some(SM.isStudentAddress)) return 'Students';
   if (/@daffodilvarsity\.edu\.bd/.test(t)) return 'Work';   // staff domain; @diu.edu.bd is shared with students → AI decides
   if (/\b(unsubscribe|newsletter|% off|discount|sale|offer|deal|webinar|promo)\b/.test(t) || (e.labels || []).includes('CATEGORY_PROMOTIONS')) return 'Advertisement';
   return null;
@@ -95,6 +100,10 @@ function classifyInBackground(emails) {
       const { getApiKey, isUsable } = require('../ai/api-key');
       const apiKey = await getApiKey(_keychain, activeModel);
       if (!isUsable(activeModel, apiKey)) return;
+      // EMAIL-TRIAGE-ORDER (audit D8): ask the classifier first. While it backs off (no local model) nothing
+      // would be classified, so no message body is downloaded either.
+      const { classifyBatch, shouldClassify } = require('./email-classifier');
+      if (!await shouldClassify(_aiRouter)) return;
       // EMAIL-CAT: the inbox list carries no body (headers + snippet only), so fetch the body text of the
       // messages being categorised; it goes to the local model only and is not kept in the cache.
       let toClassify = todo;
@@ -104,10 +113,11 @@ function classifyInBackground(emails) {
           toClassify = todo.map(e => (bodies.get(e.id) ? { ...e, body: bodies.get(e.id) } : e));
         }
       } catch (err) { console.error('[Email] body fetch for categorising failed:', err.message); }
-      const { classifyBatch } = require('./email-classifier');
       const done = await classifyBatch(_aiRouter, toClassify, apiKey, activeModel);
       for (const e of done) {
-        if (e.ai_category) _classified.set(e.id, { ai_category: e.ai_category, ai_priority: e.ai_priority, ai_summary: e.ai_summary });
+        // EMAIL-TRIAGE-ORDER: only what the model decided is kept for good; an instant category handed back
+        // untouched (model down, garbled reply) is shown, and the email is tried again on a later sync
+        if (e.ai_classified && e.ai_category) _classified.set(e.id, { ai_category: e.ai_category, ai_priority: e.ai_priority, ai_summary: e.ai_summary });
       }
       _cachedEmails = applyCategories(_cachedEmails.length ? _cachedEmails : emails);
       pushInbox(_cachedEmails);

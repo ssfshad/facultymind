@@ -1643,10 +1643,11 @@ function setupIpcHandlers() {
                        ...notif.emailButtons(id, d.attachments || []).slice(2)];
 
       const addr = String(d.from_email || '').toLowerCase();
-      const student = notif.quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }) === 'Students'
-        || /@(s|std)\.diu\.edu\.bd$/.test(addr)
-        || (/@diu\.edu\.bd$/.test(addr) && /\d/.test(addr.split('@')[0]))
-        || /\b\d{3}-\d{2}-\d{3,5}\b/.test(`${addr} ${subject} ${body}`)
+      // EMAIL-TRIAGE-ORDER: the one student-mail rule (student-mail.js: sender, Reply-To, To and Cc addresses, a DIU ID
+      // or a known student in the text, the address itself included), plus what a summary has always also kept
+      // local: a student address written in the text, and any student-record words
+      const student = require('../modules/email/student-mail').isStudentMail(d, { text: `${addr}\n${body}` })
+        || notif.quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }) === 'Students'
         || piiGuard.isStudentDataText(`${subject}\n${body}`);
 
       const codeSummary = (why) => {
