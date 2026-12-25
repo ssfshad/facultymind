@@ -24,7 +24,7 @@ Daffodil International University) · team **X Dimension**
 > The plan, the decisions taken and the live checks for the second PC: [docs/PRODUCTION-PLAN.md](docs/PRODUCTION-PLAN.md).
 > The congress build `v1.0.0-rc1` is not changed by anything here.
 
-**Last updated: 25 Dec 2026, 19:59 (Dhaka). State: ready to be tested on the second PC.**
+**Last updated: 25 Dec 2026, 20:42 (Dhaka). State: ready to be tested on the second PC.**
 
 | Stage | State |
 |---|---|
@@ -32,15 +32,15 @@ Daffodil International University) · team **X Dimension**
 | 2. DASH privacy: student guard on every cloud call, records never read out, fast answer when offline | Done. |
 | 3. Bloom's question-paper engine and Syllabus Doctor engine, with their screens and exports | Done. Question extraction 126 of 126 on held-out papers; Syllabus gaps 88% precision, 94% recall (target 90%, not met yet). |
 | 4. The hero flow with the demo files gives the rehearsed numbers, pinned by a test, and was driven by the screen in the real app | Done: 9.9 s from choosing the paper to the attainment screen, no page errors. |
-| 5. Claude first, local as backup, for the Bloom's questions the rules are unsure of; typed chat answers at once with no internet | Done. Held-out questions: rules alone 17 of 23, with Claude 23 of 23. |
+| 5. Claude first, local as backup, for the Bloom's questions the rules are unsure of; typed chat answers at once with no internet | Done. Held-out questions: rules alone 17 of 23, with Claude 23 of 23, measured with the one request per paper the app sends. The time limit grows with the paper. Off for one start with `FM_BLOOMS_CLOUD_PASS=0`. |
 | 6. Email (sync, connection, decoding, drafting, sending, rules, headers) | Done. Tested with a fake Gmail only: **not yet run against a real account.** |
 | 7. Chat privacy; safe start-up, shutdown and database recovery | Done. |
 | 8. Every other menu and every button, crawled in the real app | Done: 133 controls, 0 faults at the end. |
 | 9. Cloud and local AI measured side by side (`npm run compare`, [docs/AI-COMPARISON.md](docs/AI-COMPARISON.md)) | Claude half measured. **The local half needs a PC with Ollama.** |
-| 10. Dark-first redesign, two passes | Done. Left: emoji in Knowledge Base and chat action text; the DASH chat screen's heading. |
+| 10. Dark-first redesign, two passes | Done. The last pass (emoji left in the Knowledge Base, the Syllabus buttons and chat action text) is running now. |
 
 **Checked state of the branch:** every pushed commit passed the full suites in a clean checkout
-(`npm test`: 1619 tests, 0 failed, 1 skipped; DASH suite: 381 tests, 0 failed; head `2544248`).
+(`npm test`: 1626 tests, 0 failed, 1 skipped; DASH suite: 381 tests, 0 failed; head `2e7aa46`).
 
 **For the second PC:** `git fetch && git checkout fable/dec25 && npm ci && npm test`, then the numbered list at the end of
 [docs/PRODUCTION-PLAN.md](docs/PRODUCTION-PLAN.md). The first four steps are commands; the rest takes about twenty minutes by hand.
