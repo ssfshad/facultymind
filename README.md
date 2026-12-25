@@ -16,6 +16,34 @@ Daffodil International University) · team **X Dimension**
 
 ---
 
+<!-- progress:start -->
+## Progress on this branch (`fable/dec25`)
+
+> A work log, kept while the production work is going on. It comes out of the README before a release.
+> Timeline with one entry per milestone: [issue #8](https://github.com/ssfshad/facultymind/issues/8).
+> The congress build `v1.0.0-rc1` is not changed by anything here.
+
+**Last updated: 25 Dec 2026, 17:21 (Dhaka).**
+
+| Stage | State |
+|---|---|
+| 1. DASH as an agent: files, documents, the web, PC controls, FacultyMind itself; "I cannot" leads to **Teach me** | Done. Tested, and driven in the real app four times; six faults found that way are fixed. |
+| 2. DASH privacy: student guard on every cloud call, records never read out, fast answer when offline | Done. |
+| 3. Bloom's question-paper engine and Syllabus Doctor engine | Agents finished; under review before commit. |
+| 4. Email (sync, drafting, rules), chat privacy, app start-up and shutdown | Agents still working. |
+| 5. Every other menu and every button (Schedule, Vault, Portal, Settings, onboarding) | Next. |
+| 6. Cloud and local AI measured side by side; a DASH speed and accuracy benchmark | Next. |
+| 7. Dark-first redesign | Last, as agreed. |
+
+**Checked state of the branch:** every pushed commit passed the full suites in a clean checkout
+(`npm test`: 1162 tests, 0 failed, 1 skipped; DASH suite: 378 tests, 0 failed; head `5e5f998`).
+
+**For the second PC, once this table says "ready":** `git fetch && git checkout fable/dec25 && npm ci && npm test`, then start
+the app with `npm start`. The numbered live checks will be in a `fable-task` issue.
+<!-- progress:end -->
+
+---
+
 ## Contents
 
 - [The problem](#the-problem)
