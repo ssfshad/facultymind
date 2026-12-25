@@ -11,6 +11,7 @@
 //   4. Bangla-script, ALL-CAPS and first-name-only mentions are caught.
 //   5. PRIV-ATTACH: a student file in the floating chat is read by the local model only.
 //   6. PRIV-IMAGE: a picture goes to a cloud model only after a yes for that picture.
+//   7. PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statistics.
 
 const h = require('../helpers/harness');
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -475,5 +476,47 @@ describe('PRIV-IMAGE: a picture goes to a cloud model only after a yes for that 
         imageConsent: true, [guard.IMAGE_CONSENT]: () => false }), (e) => e.code === 'PICTURE_CONSENT_REQUIRED', `${provider}: a no stays a no`);
     }
     assert.equal(cloudSent().length, 0);
+  });
+});
+
+// ── 7. PRIV-AGGREGATES: grade statistics in the chat system prompt ───────────
+describe('PRIV-AGGREGATES: a cloud-bound system prompt carries no grade statistics; the local one keeps them', () => {
+  const chatTurn = () => h.invoke('ai:send', { message: 'Plan my week', context: {}, options: { history: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }] } });
+  const STATS = [/Students with marks: \d/, /Class average: [\d.]+/, /Passing \(≥40\): \d/, /Failing \(<40\): \d/, /Grade distribution: [A-F]/];
+  before(() => {
+    // portal marks for three students (a fresh DB fills diu_marks only at the next start)
+    const ids = db.prepare('SELECT id FROM students WHERE course_id=? LIMIT 3').all(cid).map(r => r.id);
+    const ins = db.prepare(`INSERT OR REPLACE INTO diu_marks (student_id, course_id, attendance, ct1, ct2, ct3, presentation, assignment, midterm, final_exam)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    ins.run(ids[0], cid, 7, 15, 15, 15, 8, 5, 25, 35);   // 95
+    ins.run(ids[1], cid, 2, 3, 3, 3, 1, 1, 5, 10);       // 22
+    ins.run(ids[2], cid, 5, 10, 10, 10, 5, 3, 15, 22);   // 60
+  });
+
+  test('every cloud provider gets the chat prompt without class average, pass/fail counts, grade distribution or students with marks', async () => {
+    assert.ok(db.prepare('SELECT COUNT(*) n FROM diu_marks').get().n > 0, 'portal marks present');
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      sent.length = 0;
+      const r = await chatTurn();
+      assert.equal(r.ok, true, r.error);
+      const body = cloudSent().map(x => x.body).join('\n');
+      assert.match(body, /LIVE CONTEXT/, `${provider}: the chat system prompt was sent`);
+      assert.match(body, /QUICK FACTS/, `${provider}: the live facts were built`);
+      for (const re of STATS) assert.ok(!re.test(body), `${provider}: ${re} in the cloud prompt`);
+      assert.match(body, /Grade figures from the DIU Teachers Portal stay on this computer/, `${provider}: told where the figures are`);
+    }
+  });
+
+  test('the local model still gets them', async () => {
+    ollamaUp = true;
+    aiRouter.setActiveModel('ollama');
+    try {
+      const r = await chatTurn();
+      assert.equal(r.ok, true, r.error);
+      const body = sent.filter(x => x.provider === 'ollama').map(x => x.body).join('\n');
+      assert.match(body, /LIVE CONTEXT/);
+      for (const re of STATS) assert.match(body, re);
+    } finally { aiRouter.setActiveModel('claude'); }
   });
 });
