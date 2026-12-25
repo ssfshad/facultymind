@@ -85,6 +85,34 @@ describe('explain: weak CLOs', () => {
     assert.equal(r.attempts, 2);
   });
 
+  // EXPLAIN-DUP (issue #6): the card prints "why" and then the actions, so an action inside "why" shows twice.
+  test('EXPLAIN-DUP: actions the model put inside "why" are taken out, and the reply still counts as AI', async () => {
+    const { facts } = course();
+    const action = 'Add a worked Observer pattern example before the next assessment.';
+    const tail = JSON.stringify({ summary: 'CLO3 is below target.', clos: [{ code: 'CLO3', why: 'Q3 averaged 60% and 2 of 4 students were below the 60% threshold. Actions: ' + action, actions: [action] }] });
+    const r1 = await explain.explainWeakClos(facts, h.fakeAiRouter({ reply: () => tail }));
+    assert.equal(r1.source, 'ai');
+    assert.equal(r1.clos[0].why, 'Q3 averaged 60% and 2 of 4 students were below the 60% threshold.');
+    assert.deepEqual(r1.clos[0].actions, [action]);
+    // The same action repeated as a sentence of "why", with no "Actions:" label.
+    const sentence = JSON.stringify({ summary: 'CLO3 is below target.', clos: [{ code: 'CLO3', why: 'Q3 averaged 60% and 2 of 4 students were below the 60% threshold. ' + action, actions: [action] }] });
+    const r2 = await explain.explainWeakClos(facts, h.fakeAiRouter({ reply: () => sentence }));
+    assert.equal(r2.source, 'ai');
+    assert.equal((JSON.stringify(r2.clos).match(/worked Observer pattern example/g) || []).length, 1, 'the action appears once');
+  });
+
+  test('EXPLAIN-DUP: a made-up number is still refused, wherever it stands; a "why" that is only actions is left alone', async () => {
+    const { facts } = course();
+    const bad = JSON.stringify({ summary: 'CLO3 is below target.', clos: [{ code: 'CLO3', why: 'Q3 averaged 37% and 17 students failed. Actions: reteach it.', actions: ['Reteach it.'] }] });
+    const router = h.fakeAiRouter({ reply: () => bad });
+    const r = await explain.explainWeakClos(facts, router);
+    assert.equal(r.source, 'rules'); assert.equal(router.calls.length, 2);
+    assert.equal(explain.cleanWhy('Actions: reteach the Observer pattern.', ['Reteach the Observer pattern.']), 'Actions: reteach the Observer pattern.');
+    assert.equal(explain.cleanWhy('Q3 was the weakest at 60%, well under the others. Next steps: more practice.', []), 'Q3 was the weakest at 60%, well under the others.');
+    assert.equal(explain.cleanWhy('Students could not take action on the Observer pattern question in time.', ['x']), 'Students could not take action on the Observer pattern question in time.');
+    assert.equal(explain.cleanWhy(null, null), '');
+  });
+
   test('local model off → no call at all, code-written explanation with a "turn on Local AI" note', async () => {
     const { facts } = course();
     const router = { ...h.fakeAiRouter({ reply: () => GOOD }), isLocalEnabled: () => false };

@@ -113,6 +113,36 @@ function fallbackExplanation(facts) {
   return { summary, clos };
 }
 
+// EXPLAIN-DUP (issue #6, 2026-12-25): the model sometimes ends "why" with the actions ("… Actions: reteach X"),
+// or repeats an action as a sentence of it, and the card and the BAETE PDF then show the first action twice
+// (they print "why" and then the actions list). "why" keeps its explanation only. Done in code rather than by a
+// new prompt line: the prompt is the one the laptop runs were measured with, and no local model is at hand here
+// to measure a changed one.
+const ACTIONS_TAIL = /\s*(?:\b(?:recommended |suggested |next |possible )?actions?(?: to take)?|\bwhat to change|\bnext steps?|\brecommendations?)\s*[:–—-]\s[\s\S]*$/i;
+const sameWords = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const MIN_WHY = 20;      // never cut the whole explanation away: a "why" that is only actions is left for the teacher to see
+function cleanWhy(why, actions) {
+  let w = String(why == null ? '' : why);
+  const cut = w.replace(ACTIONS_TAIL, '');
+  if (cut.trim().length >= MIN_WHY) w = cut;
+  const acts = new Set((Array.isArray(actions) ? actions : []).map(sameWords).filter(Boolean));
+  if (acts.size) {
+    const kept = w.split(/(?<=[.!?])\s+/).filter((s) => !acts.has(sameWords(s)));
+    if (kept.join(' ').trim().length >= MIN_WHY) w = kept.join(' ');
+  }
+  return w.trim();
+}
+/** The model's reply with each "why" cleaned. -> { text, obj } (obj null when the reply is not the expected JSON). */
+function cleanReply(text) {
+  try {
+    const m = /\{[\s\S]*\}/.exec(String(text || ''));
+    const obj = m ? JSON.parse(m[0]) : null;
+    if (!obj || !Array.isArray(obj.clos)) return { text, obj: null };
+    obj.clos = obj.clos.map((c) => (c && typeof c === 'object' && typeof c.why === 'string' ? { ...c, why: cleanWhy(c.why, c.actions) } : c));
+    return { text: JSON.stringify(obj), obj };
+  } catch (_) { return { text, obj: null }; }
+}
+
 /**
  * @param {object} facts   from buildFacts
  * @param {object} router  model-router (send, isLocalEnabled)
@@ -140,9 +170,11 @@ async function explainWeakClos(facts, router) {
           : 'The local AI did not answer, so this explanation was written from the figures alone.';
         break;
       }
-      const check = checkExplanation(facts, text);
+      // EXPLAIN-DUP: cleaned first, so what is checked is exactly what is shown.
+      const cleaned = cleanReply(text);
+      const check = checkExplanation(facts, cleaned.text);
       if (check.ok) {
-        const obj = JSON.parse(/\{[\s\S]*\}/.exec(text)[0]);
+        const obj = cleaned.obj || JSON.parse(/\{[\s\S]*\}/.exec(text)[0]);
         return { source: 'ai', summary: obj.summary, clos: obj.clos, ms: Date.now() - t0, attempts: attempt };
       }
       note = 'The AI answer did not match the figures, so this explanation was written from the figures alone.';
@@ -151,4 +183,4 @@ async function explainWeakClos(facts, router) {
   return { source: 'rules', ...fallbackExplanation(facts), note, ms: Date.now() - t0 };
 }
 
-module.exports = { buildFacts, fallbackExplanation, explainWeakClos, topicOf };
+module.exports = { buildFacts, fallbackExplanation, explainWeakClos, topicOf, cleanWhy };
