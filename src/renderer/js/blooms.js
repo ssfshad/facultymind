@@ -25,16 +25,24 @@ const BloomsModule = (() => {
   // ── Mode state ───────────────────────────────────────────────────────────
   let currentMode = 'lesson-plan'; // 'lesson-plan' | 'clo-mapper'
 
+  // S11 (audit, 25 Dec): init() runs on every visit to the Bloom's tab, and the listeners stacked: after
+  // two visits one Analyze click sent two requests and one file pick ran two analyses. They are wired once,
+  // after the tabs exist (some bind to elements injectModeToggle creates); the lists refresh on every visit.
+  let wired = false;
+
   function init() {
     if (fileInput) fileInput.setAttribute('accept', '.pdf,.docx');
     injectModeToggle();
-    setupUploadHandlers();
-    setupCloMapperHandlers();
-    setupSavedAnalysesHandlers();
+    if (!wired && document.getElementById('blooms-mode-toggle')) {
+      wired = true;
+      setupUploadHandlers();
+      setupCloMapperHandlers();
+      setupSavedAnalysesHandlers();
+      setupOcrProgressListener();
+      setupKbHandlers();
+      setupSyllabusHandlers();
+    }
     loadSavedAnalyses();
-    setupOcrProgressListener();
-    setupKbHandlers();
-    setupSyllabusHandlers();
     loadKbStats();
     loadKbRecords();
   }
@@ -1080,17 +1088,92 @@ Week 3: Thevenin's theorem, Norton's theorem
     }
   }
 
+  // ── Syllabus Doctor words (SYL-UI) ───────────────────────────────────────
+  // The screen, the Markdown and the PDF take every label from here, so the three agree with each other
+  // and with the engine (syllabus-mapper.js: assessOutcomes, _report, _notCoveredGap). A result made
+  // before the statuses existed is read the safe way: nothing is "OK" unless the engine said ALIGNED, and
+  // an old DOMAIN_MISMATCH is a NOT_COVERED finding to check.
+
+  const SYL_HEALTH = {
+    ALIGNED:           { label: 'Fully aligned',        cls: 'fm-health-aligned', color: '#10B981' },
+    MINOR_GAPS:        { label: 'Minor gaps',           cls: 'fm-health-minor',   color: '#F59E0B' },
+    NEEDS_REVIEW:      { label: 'Needs review',         cls: 'fm-health-review',  color: '#EF4444' },
+    INCOMPLETE:        { label: 'Not fully checked',    cls: 'fm-health-minor',   color: '#F59E0B' },
+    EXTRACTION_FAILED: { label: 'Could not be checked', cls: 'fm-health-failed',  color: '#6B7280' },
+  };
+  function sylHealth(summary) {
+    return SYL_HEALTH[(summary || {}).overallHealth] || SYL_HEALTH.NEEDS_REVIEW;
+  }
+
+  // firm: said as a fact (counts as a gap). Not firm: "Please check", never worded as a fact.
+  function sylGapInfo(gap) {
+    const g = gap || {};
+    const type = g.gap_type === 'DOMAIN_MISMATCH' ? 'NOT_COVERED' : String(g.gap_type || '');
+    if (type === 'NON_MEASURABLE_VERB') return { type, firm: true,  label: 'Non-measurable verb',    card: 'non-measurable', badge: 'measure',     pulse: '' };
+    if (type === 'LEVEL_MISMATCH')      return { type, firm: true,  label: 'Level mismatch',         card: 'level-mismatch', badge: 'level',       pulse: 'warn' };
+    if (type === 'NOT_COVERED' && g.certainty === 'none') {
+      return                                   { type, firm: true,  label: 'Not taught in any week', card: 'not-covered',    badge: 'not-covered', pulse: '' };
+    }
+    // certainty 'part', an old DOMAIN_MISMATCH, or a type this screen does not know
+    return                                     { type, firm: false, label: 'Please check',           card: 'to-check',       badge: 'to-check',    pulse: 'warn' };
+  }
+
+  const SYL_STATUS = {
+    ALIGNED:       { key: 'ALIGNED',       label: 'OK',          cls: 'fm-status-ok',        color: '#065F46', bg: '#D1FAE5' },
+    GAP:           { key: 'GAP',           label: 'Gap',         cls: 'fm-status-gap',       color: '#DC2626', bg: '#FEE2E2' },
+    CHECK:         { key: 'CHECK',         label: 'Check',       cls: 'fm-status-check',     color: '#B45309', bg: '#FEF3C7' },
+    NOT_EVALUATED: { key: 'NOT_EVALUATED', label: 'Not checked', cls: 'fm-status-unchecked', color: '#4B5563', bg: '#E5E7EB' },
+  };
+  function sylOutcomeStatus(co, gaps) {
+    const s = co && SYL_STATUS[co.status];
+    if (s) return s;
+    // no status (a result from before 25 Dec): a firm finding is a gap, another finding a check,
+    // and an outcome with no finding was never shown to be aligned
+    const own = (gaps || []).filter(g => g && co && g.co === co.code).map(sylGapInfo);
+    return own.some(i => i.firm) ? SYL_STATUS.GAP : own.length ? SYL_STATUS.CHECK : SYL_STATUS.NOT_EVALUATED;
+  }
+
+  const SYL_AI_TAG = 'AI suggestion, not your outcome';
+  function sylIsGenerated(co, result) {
+    const r = result || {};
+    return !!((co && co.source === 'generated') || (r.summary || {}).outcomesSource === 'generated'
+      || (r.diagnostics || {}).outcomesGenerated === true);
+  }
+
+  // "2 gaps, 1 to check, 1 not checked"
+  function sylFindingsLine(result) {
+    const r = result || {};
+    const s = r.summary || {};
+    const gaps = r.alignmentGaps || [];
+    const cos = r.courseOutcomes || [];
+    const num = (v, fallback) => (Number.isFinite(v) ? v : fallback());
+    const firm = num(s.firmGaps, () => gaps.filter(g => sylGapInfo(g).firm).length);
+    const toCheck = num(s.outcomesToCheck, () => cos.filter(c => sylOutcomeStatus(c, gaps).key === 'CHECK').length);
+    const notChecked = num(s.notEvaluated, () => cos.filter(c => sylOutcomeStatus(c, gaps).key === 'NOT_EVALUATED').length);
+    const parts = [`${firm} gap${firm === 1 ? '' : 's'}`];
+    if (toCheck) parts.push(`${toCheck} to check`);
+    if (notChecked) parts.push(`${notChecked} not checked`);
+    return parts.join(', ');
+  }
+
+  // What to say when no finding is listed. The "all aligned" sentence only for ALIGNED.
+  function sylNoFindingsText(summary) {
+    switch ((summary || {}).overallHealth) {
+      case 'ALIGNED':           return { ok: true,  text: 'All Course Outcomes are aligned with the weekly syllabus content.' };
+      case 'INCOMPLETE':        return { ok: false, text: 'No gaps among the outcomes that could be checked, but some could not be checked. See the Course Outcomes list for the reason.' };
+      case 'EXTRACTION_FAILED': return { ok: false, text: 'Nothing was checked: the course outcomes or the weekly plan could not be read. Paste them with the manual option to check the plan.' };
+      default:                  return { ok: false, text: 'No findings are listed for this course profile.' };
+    }
+  }
+
   function renderSyllabusResult(result, container) {
     if (!container) return;
 
-    const { courseOutcomes, weeklyTopics, alignmentGaps, summary, diagnostics } = result;
+    const { courseOutcomes = [], weeklyTopics = [], alignmentGaps = [], summary = {}, diagnostics } = result || {};
 
-    const healthClass = summary.overallHealth === 'ALIGNED' ? 'fm-health-aligned'
-      : summary.overallHealth === 'MINOR_GAPS' ? 'fm-health-minor'
-      : summary.overallHealth === 'EXTRACTION_FAILED' ? 'fm-health-failed' : 'fm-health-review';
-    const healthLabel = summary.overallHealth === 'ALIGNED' ? '✅ Fully Aligned'
-      : summary.overallHealth === 'MINOR_GAPS' ? '⚠️ Minor Gaps'
-      : summary.overallHealth === 'EXTRACTION_FAILED' ? '⚠️ Extraction Incomplete' : '🚨 Needs Review';
+    const health = sylHealth(summary);
+    const healthClass = health.cls;
+    const healthLabel = health.label;
 
     // Diagnostics notice
     const diagnosticsHtml = diagnostics?.suggestion
@@ -1107,29 +1190,33 @@ Week 3: Thevenin's theorem, Norton's theorem
          </div>` : '';
 
     // Gap cards
+    const termChips = (label, list) => (Array.isArray(list) && list.length
+      ? `<div class="syl-gap-terms"><span class="syl-gap-terms-label">${escapeHtml(label)}</span>${list.map(t => `<span class="fm-verb-chip">${escapeHtml(t)}</span>`).join('')}</div>`
+      : '');
+
     const gapCards = alignmentGaps.map((gap, i) => {
-      const isNonMeasurable = gap.gap_type === 'NON_MEASURABLE_VERB';
-      const isDomain = gap.gap_type === 'DOMAIN_MISMATCH';
-      const cardClass = isNonMeasurable ? 'non-measurable' : isDomain ? 'domain-mismatch' : 'level-mismatch';
-      const typeLabel = isNonMeasurable ? 'Non-Measurable' : isDomain ? 'Domain Mismatch' : 'Level Mismatch';
-      const typeBadgeClass = isNonMeasurable ? 'measure' : isDomain ? 'domain' : 'level';
-      const pulseClass = isDomain || isNonMeasurable ? '' : 'warn';
+      const info = sylGapInfo(gap);
 
       const verbChips = (gap.suggested_verbs || []).map(v =>
         `<span class="fm-verb-chip">${escapeHtml(v)}</span>`
       ).join('');
 
-      const rewrite = gap.suggested_rewrite || '';
+      // a NOT_COVERED finding has no rewrite (an empty string): no box and no Copy button then
+      const rewrite = String(gap.suggested_rewrite || '').trim();
       const rewriteId = `rewrite-${i}`;
+      const terms = info.type === 'NOT_COVERED'
+        ? termChips('Not in any week:', gap.missing_terms) + termChips('Named in the plan:', gap.named_terms)
+        : '';
 
       return `
-        <div class="fm-gap-card ${cardClass} fm-animate" style="animation-delay:${i * 50}ms">
+        <div class="fm-gap-card ${info.card} fm-animate" style="animation-delay:${i * 50}ms">
           <div class="fm-gap-header">
-            <span class="fm-gap-pulse ${pulseClass}"></span>
+            <span class="fm-gap-pulse ${info.pulse}"></span>
             <span class="fm-gap-co-label">${escapeHtml(gap.co)}</span>
-            <span class="fm-gap-type-badge ${typeBadgeClass}">${escapeHtml(typeLabel)}</span>
+            <span class="fm-gap-type-badge ${info.badge}">${escapeHtml(info.label)}</span>
           </div>
           <p class="fm-gap-description">${escapeHtml(gap.gap_description || '')}</p>
+          ${terms}
           ${gap.expected_level ? `
             <div style="margin-bottom:10px; font-size:12px; color:var(--text-dim);">
               <strong>Recommended:</strong>
@@ -1146,16 +1233,18 @@ Week 3: Thevenin's theorem, Norton's theorem
         </div>`;
     }).join('');
 
-    // CO rows
+    // CO rows: the engine's status per outcome (OK only for ALIGNED), its reason, and a tag on outcomes
+    // the AI wrote (they are suggestions and were not checked)
     const coRows = courseOutcomes.map(co => {
-      const hasGap = alignmentGaps.some(g => g.co === co.code);
+      const st = sylOutcomeStatus(co, alignmentGaps);
+      const aiTag = sylIsGenerated(co, result) ? `<span class="syl-ai-tag">${escapeHtml(SYL_AI_TAG)}</span>` : '';
+      const reason = co.status_reason ? `<span class="syl-co-reason">${escapeHtml(co.status_reason)}</span>` : '';
+      const pulse = st.key === 'GAP' ? '<span class="fm-gap-pulse" style="width:6px;height:6px;"></span> ' : '';
       return `
-        <div class="fm-co-row fm-animate">
+        <div class="fm-co-row syl-co-row fm-animate" data-status="${escapeHtml(st.key)}">
           <span class="fm-co-code">${escapeHtml(co.code)}</span>
-          <span class="fm-co-text">${escapeHtml((co.text || '').slice(0, 140))}${(co.text || '').length > 140 ? '…' : ''}</span>
-          ${hasGap
-            ? `<span class="fm-status-gap"><span class="fm-gap-pulse" style="width:6px;height:6px;"></span> Gap</span>`
-            : `<span class="fm-status-ok">✓ OK</span>`}
+          <span class="fm-co-text">${aiTag}${escapeHtml((co.text || '').slice(0, 140))}${(co.text || '').length > 140 ? '…' : ''}${reason}</span>
+          <span class="${st.cls}" title="${escapeHtml(co.status_reason || '')}">${pulse}${escapeHtml(st.label)}</span>
         </div>`;
     }).join('');
 
@@ -1180,8 +1269,8 @@ Week 3: Thevenin's theorem, Norton's theorem
     container.innerHTML = `
       <div class="fm-report-header">
         <h3 class="fm-report-title">Syllabus Alignment Report</h3>
-        <span class="fm-health-badge ${healthClass}">${healthLabel}</span>
-        <span class="fm-report-meta">${summary.totalCOs} COs · ${summary.totalWeeks} weeks · ${summary.gapsFound} gap${summary.gapsFound === 1 ? '' : 's'}</span>
+        <span class="fm-health-badge ${healthClass}">${escapeHtml(healthLabel)}</span>
+        <span class="fm-report-meta">${courseOutcomes.length} COs · ${weeklyTopics.length} weeks · ${escapeHtml(sylFindingsLine(result))}</span>
         <div class="fm-export-row">
           <button id="btn-syllabus-copy-md" class="fm-copy-btn">📋 Markdown</button>
           <button id="btn-syllabus-export-pdf" class="btn-primary small">📄 Export PDF</button>
@@ -1193,14 +1282,16 @@ Week 3: Thevenin's theorem, Norton's theorem
       ${alignmentGaps.length > 0
         ? `<div style="margin-bottom:20px;">
              <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; color:var(--fm-gap-text); margin-bottom:10px;">
-               🚨 Alignment Gaps (${alignmentGaps.length})
+               Alignment findings (${alignmentGaps.length})
              </div>
              ${gapCards}
            </div>`
-        : `<div class="fm-notice-banner info fm-animate">
-             <span class="fm-notice-icon">✅</span>
-             <div>All Course Outcomes are aligned with the weekly syllabus content.</div>
-           </div>`}
+        : (() => {
+            const nf = sylNoFindingsText(summary);
+            return `<div class="fm-notice-banner ${nf.ok ? 'info' : 'warn'} fm-animate">
+             <div>${escapeHtml(nf.text)}</div>
+           </div>`;
+          })()}
 
       <details class="fm-accordion fm-animate" style="margin-bottom:12px;">
         <summary>📋 Course Outcomes (${courseOutcomes.length})</summary>
@@ -1270,39 +1361,39 @@ Week 3: Thevenin's theorem, Norton's theorem
   }
 
   function buildSyllabusMarkdown(result) {
-    const { courseOutcomes, weeklyTopics, alignmentGaps, summary } = result;
+    const { courseOutcomes = [], weeklyTopics = [], alignmentGaps = [], summary = {} } = result || {};
     const date = new Date().toLocaleDateString();
-
-    const healthLabel = summary.overallHealth === 'ALIGNED' ? '✅ Fully Aligned'
-      : summary.overallHealth === 'MINOR_GAPS' ? '⚠️ Minor Gaps Found'
-      : summary.overallHealth === 'EXTRACTION_FAILED' ? '⚠️ Extraction Incomplete' : '🚨 Needs Review';
+    const cell = (s) => String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
     let md = `# Syllabus Alignment Report\n\n`;
     md += `**Generated:** ${date} by FacultyMind ShadSync OBE Engine\n`;
-    md += `**Status:** ${healthLabel}\n`;
-    md += `**Summary:** ${summary.totalCOs} Course Outcomes · ${summary.totalWeeks} weeks · ${summary.gapsFound} alignment gap${summary.gapsFound === 1 ? '' : 's'}\n\n`;
+    md += `**Status:** ${sylHealth(summary).label}\n`;
+    md += `**Summary:** ${courseOutcomes.length} Course Outcomes · ${weeklyTopics.length} weeks · ${sylFindingsLine(result)}\n\n`;
 
     if (alignmentGaps.length > 0) {
-      md += `## 🚨 Alignment Gaps\n\n`;
+      md += `## Alignment findings\n\n`;
       for (const g of alignmentGaps) {
-        const gapType = g.gap_type === 'DOMAIN_MISMATCH' ? 'Domain Mismatch' : 'Level Mismatch';
-        md += `### ${g.co} — ${gapType}\n\n`;
-        md += `**Issue:** ${g.gap_description}\n\n`;
-        md += `**Recommended Level:** ${g.expected_level} ${g.expected_level_name}\n\n`;
-        md += `**Suggested Verbs:** ${(g.suggested_verbs || []).join(', ')}\n\n`;
-        md += `**Suggested Rewrite:**\n> ${g.suggested_rewrite}\n\n`;
+        const info = sylGapInfo(g);
+        md += `### ${g.co} — ${info.label}\n\n`;
+        md += `**${info.firm ? 'Issue' : 'To check'}:** ${g.gap_description || ''}\n\n`;
+        if (g.expected_level) md += `**Recommended Level:** ${`${g.expected_level} ${g.expected_level_name || ''}`.trim()}\n\n`;
+        if ((g.suggested_verbs || []).length) md += `**Suggested Verbs:** ${g.suggested_verbs.join(', ')}\n\n`;
+        if (info.type === 'NOT_COVERED' && (g.missing_terms || []).length) md += `**Not in any week:** ${g.missing_terms.join(', ')}\n\n`;
+        if (info.type === 'NOT_COVERED' && (g.named_terms || []).length) md += `**Named in the plan:** ${g.named_terms.join(', ')}\n\n`;
+        const rewrite = String(g.suggested_rewrite || '').trim();
+        if (rewrite) md += `**Suggested Rewrite:**\n> ${rewrite}\n\n`;
       }
     } else {
-      md += `## ✅ All Aligned\n\nAll Course Outcomes are aligned with the weekly syllabus content.\n\n`;
+      const nf = sylNoFindingsText(summary);
+      md += nf.ok ? `## All aligned\n\n${nf.text}\n\n` : `## No findings listed\n\n${nf.text}\n\n`;
     }
 
     md += `## Course Outcomes\n\n`;
-    md += `| CO | Statement | Status |\n|----|-----------|--------|\n`;
+    md += `| CO | Statement | Status | Why |\n|----|-----------|--------|-----|\n`;
     for (const co of courseOutcomes) {
-      const hasGap = alignmentGaps.some(g => g.co === co.code);
-      const status = hasGap ? '🚨 Gap' : '✅ OK';
-      const text = (co.text || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
-      md += `| ${co.code} | ${text} | ${status} |\n`;
+      const st = sylOutcomeStatus(co, alignmentGaps);
+      const text = (sylIsGenerated(co, result) ? `(${SYL_AI_TAG}) ` : '') + (co.text || '');
+      md += `| ${cell(co.code)} | ${cell(text)} | ${st.label} | ${cell(co.status_reason || '')} |\n`;
     }
     md += '\n';
 
@@ -1320,41 +1411,47 @@ Week 3: Thevenin's theorem, Norton's theorem
   }
 
   function buildSyllabusHtml(result) {
-    const { courseOutcomes, weeklyTopics, alignmentGaps, summary } = result;
+    const { courseOutcomes = [], weeklyTopics = [], alignmentGaps = [], summary = {} } = result || {};
     const date = new Date().toLocaleDateString();
 
-    const healthColor = summary.overallHealth === 'ALIGNED' ? '#10B981'
-      : summary.overallHealth === 'MINOR_GAPS' ? '#F59E0B'
-      : summary.overallHealth === 'EXTRACTION_FAILED' ? '#6B7280' : '#EF4444';
-    const healthLabel = summary.overallHealth === 'ALIGNED' ? '✅ Fully Aligned'
-      : summary.overallHealth === 'MINOR_GAPS' ? '⚠️ Minor Gaps Found'
-      : summary.overallHealth === 'EXTRACTION_FAILED' ? '⚠️ Extraction Incomplete' : '🚨 Needs Review';
+    const health = sylHealth(summary);
+    const healthColor = health.color;
+    const healthLabel = health.label;
 
+    const nf = sylNoFindingsText(summary);
     const gapsHtml = alignmentGaps.length === 0
-      ? `<div style="padding:14px 18px; background:#D1FAE5; border-radius:8px; color:#065F46; margin-bottom:20px;">✅ All Course Outcomes are aligned with the weekly syllabus content.</div>`
+      ? `<div style="padding:14px 18px; background:${nf.ok ? '#D1FAE5' : '#F3F4F6'}; border-radius:8px; color:${nf.ok ? '#065F46' : '#374151'}; margin-bottom:20px;">${escapeHtml(nf.text)}</div>`
       : alignmentGaps.map(g => {
-          const gapType = g.gap_type === 'DOMAIN_MISMATCH' ? 'Domain Mismatch' : 'Level Mismatch';
+          const info = sylGapInfo(g);
+          // firm findings in red; "Please check" in amber, never worded as a fact
+          const c = info.firm ? { border: '#FCA5A5', bg: '#FEF2F2', title: '#DC2626' } : { border: '#FCD34D', bg: '#FFFBEB', title: '#B45309' };
           const verbs  = (g.suggested_verbs || []).join(', ');
+          const rewrite = String(g.suggested_rewrite || '').trim();
+          const terms = (label, list) => (info.type === 'NOT_COVERED' && Array.isArray(list) && list.length
+            ? `<p style="font-size:13px; margin:0 0 6px 0;"><strong>${label}</strong> ${escapeHtml(list.join(', '))}</p>` : '');
           return `
-            <div style="border:1px solid #FCA5A5; border-radius:10px; padding:18px; margin-bottom:14px; background:#FEF2F2; page-break-inside:avoid;">
-              <div style="font-size:13px; font-weight:700; color:#DC2626; margin-bottom:8px;">🚨 ${escapeHtml(g.co)} — ${escapeHtml(gapType)}</div>
-              <p style="font-size:13px; color:#374151; margin:0 0 10px 0;">${escapeHtml(g.gap_description)}</p>
-              <p style="font-size:13px; margin:0 0 6px 0;"><strong>Recommended Level:</strong> ${escapeHtml(g.expected_level)} ${escapeHtml(g.expected_level_name)}</p>
-              <p style="font-size:13px; margin:0 0 10px 0;"><strong>Suggested Verbs:</strong> ${escapeHtml(verbs)}</p>
-              <div style="background:#FEF3C7; border-left:3px solid #F59E0B; padding:10px 14px; font-size:13px; color:#78350F; font-style:italic;">
-                <strong style="font-style:normal;">✏️ Suggested Rewrite:</strong><br/>"${escapeHtml(g.suggested_rewrite)}"
-              </div>
+            <div style="border:1px solid ${c.border}; border-radius:10px; padding:18px; margin-bottom:14px; background:${c.bg}; page-break-inside:avoid;">
+              <div style="font-size:13px; font-weight:700; color:${c.title}; margin-bottom:8px;">${escapeHtml(g.co)} — ${escapeHtml(info.label)}</div>
+              <p style="font-size:13px; color:#374151; margin:0 0 10px 0;">${escapeHtml(g.gap_description || '')}</p>
+              ${g.expected_level ? `<p style="font-size:13px; margin:0 0 6px 0;"><strong>Recommended Level:</strong> ${escapeHtml(g.expected_level)} ${escapeHtml(g.expected_level_name || '')}</p>` : ''}
+              ${verbs ? `<p style="font-size:13px; margin:0 0 10px 0;"><strong>Suggested Verbs:</strong> ${escapeHtml(verbs)}</p>` : ''}
+              ${terms('Not in any week:', g.missing_terms)}
+              ${terms('Named in the plan:', g.named_terms)}
+              ${rewrite ? `<div style="background:#FEF3C7; border-left:3px solid #F59E0B; padding:10px 14px; font-size:13px; color:#78350F; font-style:italic;">
+                <strong style="font-style:normal;">Suggested Rewrite:</strong><br/>"${escapeHtml(rewrite)}"
+              </div>` : ''}
             </div>`;
         }).join('');
 
     const coRows = courseOutcomes.map(co => {
-      const hasGap = alignmentGaps.some(g => g.co === co.code);
-      const statusBadge = hasGap
-        ? '<span style="padding:2px 8px; border-radius:10px; background:#FEE2E2; color:#DC2626; font-size:11px; font-weight:700;">🚨 Gap</span>'
-        : '<span style="padding:2px 8px; border-radius:10px; background:#D1FAE5; color:#065F46; font-size:11px; font-weight:700;">✅ OK</span>';
+      const st = sylOutcomeStatus(co, alignmentGaps);
+      const statusBadge = `<span style="padding:2px 8px; border-radius:10px; background:${st.bg}; color:${st.color}; font-size:11px; font-weight:700; white-space:nowrap;">${escapeHtml(st.label)}</span>`;
+      const aiTag = sylIsGenerated(co, result)
+        ? `<div style="font-size:11px; font-weight:700; color:#B45309; margin-bottom:2px;">${escapeHtml(SYL_AI_TAG)}</div>` : '';
+      const reason = co.status_reason ? `<div style="font-size:11px; color:#6B7280; margin-top:3px;">${escapeHtml(co.status_reason)}</div>` : '';
       return `<tr>
         <td style="padding:8px 12px; font-weight:700; vertical-align:top; border-bottom:1px solid #e5e7eb;">${escapeHtml(co.code)}</td>
-        <td style="padding:8px 12px; vertical-align:top; border-bottom:1px solid #e5e7eb;">${escapeHtml(co.text)}</td>
+        <td style="padding:8px 12px; vertical-align:top; border-bottom:1px solid #e5e7eb;">${aiTag}${escapeHtml(co.text)}${reason}</td>
         <td style="padding:8px 12px; text-align:center; border-bottom:1px solid #e5e7eb;">${statusBadge}</td>
       </tr>`;
     }).join('');
@@ -1389,11 +1486,11 @@ Week 3: Thevenin's theorem, Norton's theorem
       <h1>Syllabus Alignment Report</h1>
       <div class="meta">
         <span class="badge">${escapeHtml(healthLabel)}</span>
-        <span>${summary.totalCOs} COs · ${summary.totalWeeks} weeks · ${summary.gapsFound} gap${summary.gapsFound === 1 ? '' : 's'}</span>
+        <span>${courseOutcomes.length} COs · ${weeklyTopics.length} weeks · ${escapeHtml(sylFindingsLine(result))}</span>
       </div>
       <div class="meta">Generated ${escapeHtml(date)} by FacultyMind ShadSync OBE Engine</div>
 
-      <h2>Alignment Gaps</h2>
+      <h2>Alignment findings</h2>
       ${gapsHtml}
 
       <h2>Course Outcomes</h2>
@@ -2208,7 +2305,13 @@ Week 3: Thevenin's theorem, Norton's theorem
   // Shadow editor methods for the data-action handlers in js/actions.js
   const _shadowPublic = { _shadowOpenPopover, _shadowSelectTier, _shadowClose };
 
-  return { init, ..._shadowPublic };})();
+  // For tests/unit/blooms-ui-*.test.js, which run this file in a small fake DOM
+  const _testing = {
+    sylGapInfo, sylOutcomeStatus, sylFindingsLine, sylHealth,
+    renderSyllabusResult, buildSyllabusMarkdown, buildSyllabusHtml,
+  };
+
+  return { init, ..._shadowPublic, _testing };})();
 
 // Auto-init when the Bloom's nav item is clicked
 document.querySelectorAll('.nav-item').forEach(item => {
