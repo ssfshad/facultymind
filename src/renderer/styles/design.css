@@ -762,3 +762,241 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
     scroll-behavior: auto !important;
   }
 }
+
+/* ══ Hero flow: ShadSync, Bloom's Engine, Syllabus Doctor (stage b) ══════════ */
+.page-header > div:first-child { min-width: 0; flex: 1 1 auto; }
+.page-header .header-actions { flex-wrap: nowrap !important; flex-shrink: 0; }
+@media (max-width: 1200px) {
+  .page-header { flex-wrap: wrap; }
+  .page-header .header-actions { flex-wrap: wrap !important; justify-content: flex-start; }
+}
+.page-sub {
+  max-width: 64ch;
+  margin: 4px 0 0;
+  font-size: var(--ui-fs-sm);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ui-text-2);
+}
+
+/* ShadSync */
+.course-select {
+  height: 36px;
+  min-width: 120px;
+  padding-left: 12px !important;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+#shadsync-content { display: flex; flex-direction: column; gap: 16px; }
+.shadsync-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) !important;
+  gap: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.shadsync-card { padding: 20px 24px 12px !important; margin: 0 !important; }
+.shadsync-card-title, .shadsync-card h3, #shadsync-explain-card h3 {
+  font-size: var(--ui-fs-lg) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.005em;
+  color: var(--ui-text) !important;
+  margin: 0 0 4px !important;
+  padding: 0 0 12px !important;
+  border-bottom: 3px double var(--ui-line-strong) !important;   /* the ledger rule */
+}
+/* CLO rows (built by shadsync.js): code, bar, figure */
+#shadsync-clo-list > div {
+  padding: 12px 0 !important;
+  border-bottom: 1px solid var(--ui-line) !important;
+  gap: 16px;
+}
+#shadsync-clo-list > div:last-child { border-bottom: 0 !important; }
+/* codes stay in Inter (cv05/cv08): a mono face makes CLO1 read like CL01 */
+#shadsync-clo-list strong, .co-po-row .co-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ui-text);
+}
+#shadsync-clo-list > div > div:last-child { gap: 16px !important; }
+#shadsync-clo-list > div > div:last-child > div:first-child {
+  width: clamp(120px, 16vw, 220px) !important;
+  height: 8px !important;
+  background: var(--ui-raised) !important;
+  border-radius: 4px !important;
+}
+#shadsync-clo-list .ss-progress-fill { border-radius: 4px !important; }
+#shadsync-clo-list > div > div:last-child > span {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  min-width: 60px !important;
+  font-variant-numeric: tabular-nums;
+}
+#shadsync-clo-list strong + span {   /* "BELOW THRESHOLD", set in JS: quieter, sentence case */
+  display: inline-block;
+  margin-left: 10px !important;
+  padding: 2px 8px !important;
+  border-radius: var(--ui-r-sm) !important;
+  background: var(--ui-bad-soft) !important;
+  color: var(--ui-bad) !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+  text-transform: lowercase;
+  vertical-align: 1px;
+}
+#shadsync-clo-list strong + span::first-letter { text-transform: uppercase; }
+.co-po-grid { gap: 24px !important; margin-top: 4px; }
+.co-po-col-header, .co-po-col h4 {
+  font-size: var(--ui-fs-xs) !important;
+  font-weight: 550 !important;
+  text-transform: none !important;
+  letter-spacing: 0.01em !important;
+  color: var(--ui-text-2) !important;
+  margin: 8px 0 0 !important;
+  padding: 0 0 6px !important;
+  border-bottom: 1px solid var(--ui-line);
+}
+.co-po-row {
+  padding: 10px 0 !important;
+  border-bottom: 1px solid var(--ui-line) !important;
+  align-items: baseline;
+}
+.co-po-row:last-child { border-bottom: 0 !important; }
+.co-po-row .co-value { font-size: 14px !important; font-weight: 600 !important; font-variant-numeric: tabular-nums; }
+
+/* The weak-CLO explanation: the AI's part of the hero flow, marked by a flat teal rule */
+#shadsync-explain-card {
+  margin: 0 !important;
+  padding: 20px 24px !important;
+  box-shadow: inset 3px 0 0 var(--ui-accent) !important;
+}
+#shadsync-explain { font-size: var(--ui-fs-md); line-height: 1.55; color: var(--ui-text); }
+#shadsync-explain ul { color: var(--ui-text-2); }
+
+.at-risk-card { margin: 0 !important; padding: 20px 24px !important; }
+.at-risk-card h3, .at-risk-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px !important;
+  font-size: var(--ui-fs-lg) !important;
+  font-weight: 600 !important;
+  color: var(--ui-text) !important;
+}
+.at-risk-title svg { width: 16px; height: 16px; color: var(--ui-warn); flex-shrink: 0; }
+.at-risk-row {
+  padding: 10px 0 !important;
+  border-top: 1px solid var(--ui-line) !important;
+  font-size: var(--ui-fs-sm);
+  color: var(--ui-text) !important;
+  background: transparent !important;
+}
+.at-risk-detail { display: block; margin-top: 4px; color: var(--ui-text-2) !important; }
+.at-risk-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 !important;
+  font-size: var(--ui-fs-sm) !important;
+  color: var(--ui-text-2) !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+.at-risk-check {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: var(--ui-r-sm) !important;
+  background: var(--ui-ok-soft) !important;
+  color: var(--ui-ok) !important;
+  font-size: 12px !important;
+  box-shadow: none !important;
+}
+
+/* Bloom's Engine */
+.blooms-drop-zone {
+  margin: 0 !important;
+  padding: 40px 24px !important;
+  background: var(--ui-surface) !important;
+  border: 1px dashed var(--ui-control-line) !important;
+  border-radius: var(--ui-r-lg) !important;
+  transform: none !important;
+  transition: border-color var(--ui-fast) var(--ui-ease), background-color var(--ui-fast) var(--ui-ease) !important;
+}
+.blooms-drop-zone:hover { border-color: var(--ui-accent) !important; border-style: dashed !important; background: var(--ui-surface) !important; }
+.blooms-drop-zone p { color: var(--ui-text-2) !important; }
+
+.fm-tab-bar, #blooms-mode-toggle {
+  display: flex;
+  gap: 2px !important;
+  padding: 4px !important;
+  margin: 0 !important;
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: 10px !important;
+}
+.fm-tab {
+  height: 32px;
+  padding: 0 12px !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--ui-text-2) !important;
+  font-family: var(--ui-font) !important;
+  font-size: var(--ui-fs-sm) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  box-shadow: none !important;
+  filter: grayscale(1);   /* blooms.js puts emoji in these labels: keep them quiet until they are removed */
+  transition: background-color var(--ui-fast) var(--ui-ease), color var(--ui-fast) var(--ui-ease) !important;
+}
+.fm-tab:hover { background: var(--ui-raised-2) !important; color: var(--ui-text) !important; }
+.fm-tab.active,
+.fm-tab-bar:not(:has(.fm-tab.active)) .fm-tab.active-mode {   /* first load marks Lesson Plan with active-mode */
+  background: var(--ui-surface) !important;
+  color: var(--ui-text) !important;
+  box-shadow: 0 0 0 1px var(--ui-line-strong) !important;
+}
+[data-theme="light"] .fm-tab.active { box-shadow: 0 0 0 1px var(--ui-line), 0 1px 2px rgba(24, 24, 27, 0.08) !important; }
+
+/* labels that blooms.js writes in uppercase with letter spacing */
+#blooms-clo-section label, #blooms-kb-section label, #blooms-syllabus-section label {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: var(--ui-fs-sm) !important;
+  font-weight: 500 !important;
+  color: var(--ui-text-2) !important;
+}
+#blooms-syllabus-section, #blooms-clo-section, #blooms-kb-section { color: var(--ui-text); }
+#blooms-syllabus-section .btn-ghost.small, #blooms-syllabus-section .btn-secondary { filter: grayscale(1); }
+
+.blooms-loading-state .model-chip, #blooms-loading-text {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text-2) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-sm) !important;
+}
+.blooms-result-area {
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line) !important;
+  border-radius: var(--ui-r-lg) !important;
+  box-shadow: none !important;
+}
+.badge-duration {
+  background: var(--ui-raised) !important;
+  color: var(--ui-text-2) !important;
+  border-radius: var(--ui-r-sm) !important;
+  font-variant-numeric: tabular-nums;
+}
+.fm-level-pill { border-radius: var(--ui-r-sm) !important; font-weight: 550 !important; letter-spacing: 0 !important; text-transform: none !important; }
+.fm-accordion { background: var(--ui-surface) !important; border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r-lg) !important; box-shadow: none !important; }
+.fm-glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: var(--ui-surface) !important; }
+.fm-notice-banner {
+  background: var(--ui-raised) !important;
+  border: 1px solid var(--ui-line-strong) !important;
+  border-radius: var(--ui-r) !important;
+  color: var(--ui-text) !important;
+}
+.fm-verb-chip { border-radius: var(--ui-r-sm) !important; letter-spacing: 0 !important; text-transform: none !important; }
