@@ -772,7 +772,9 @@ function encodeAddress(addr) {
  * The RFC 822 message for a reply: UTF-8 plain text, base64 body (Bangla safe), threading headers.
  * Returns the raw string (CRLF line ends); sendReply base64url-encodes it for Gmail.
  */
-function buildReplyRaw({ to, subject, body, inReplyTo, references }) {
+// EMAIL-NEW-SUBJECT (2026-12-25): isNew = a new email, not a reply: its subject goes out as written. Every new
+// email used to be sent as "Re: …".
+function buildReplyRaw({ to, subject, body, inReplyTo, references, isNew = false }) {
   const dest = oneLine(to);
   if (!dest) throw new Error('No recipient for the reply.');
   const parent = oneLine(inReplyTo);
@@ -781,7 +783,7 @@ function buildReplyRaw({ to, subject, body, inReplyTo, references }) {
   const b64body = (Buffer.from(text, 'utf-8').toString('base64').match(/.{1,76}/g) || []).join('\r\n');
   const lines = [
     `To: ${encodeAddress(dest)}`,
-    `Subject: ${encodeHeader(replySubject(subject))}`,
+    `Subject: ${encodeHeader(isNew ? (oneLine(subject) || '(no subject)') : replySubject(subject))}`,
     ...(parent ? [`In-Reply-To: ${parent}`] : []),
     ...(refs ? [`References: ${refs}`] : []),
     'MIME-Version: 1.0',
@@ -805,7 +807,9 @@ async function sendReply(keychain, { threadId, inReplyToMessageId, references, t
     if (!auth) throw new Error('Gmail not connected');
     gmail = google.gmail({ version: 'v1', auth });
   }
-  const raw = toBase64Url(buildReplyRaw({ to, subject, body, inReplyTo: inReplyToMessageId, references }));
+  // No thread, no parent message, no references: a new email (EMAIL-NEW-SUBJECT).
+  const isNew = !threadId && !oneLine(inReplyToMessageId) && !oneLine(references);
+  const raw = toBase64Url(buildReplyRaw({ to, subject, body, inReplyTo: inReplyToMessageId, references, isNew }));
   const requestBody = threadId ? { raw, threadId } : { raw };
   const res = await gmail.users.messages.send({ userId: 'me', requestBody });
   return { id: res && res.data ? res.data.id : null, threadId: res && res.data ? res.data.threadId : threadId || null };

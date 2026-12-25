@@ -277,7 +277,7 @@ describe('EMAIL-P5: the edit box (module and renderer)', () => {
 });
 
 describe('EMAIL-P5: notes for the backend owner', () => {
-  test('a NEW email goes out without "Re:" in its subject', { todo: 'email-backend buildReplyRaw always applies replySubject(), so new emails are sent as "Re: …"' }, async () => {
+  test('a NEW email goes out without "Re:" in its subject (EMAIL-NEW-SUBJECT)', async () => {
     draft.reset();
     const cap = gmailCapture();
     draft.configure({ sendReply: cap.sendReply });
