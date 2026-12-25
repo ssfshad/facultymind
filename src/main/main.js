@@ -1215,9 +1215,8 @@ function setupIpcHandlers() {
       const notif = require('../modules/email/notifications');
       try { notif.setLastEmail(d && d.id ? d : id, 'summary'); } catch (_) { /* tracking only */ }   // EMAIL-FOCUS
       const piiGuard = require('../modules/security/pii-guard');
-      const htmlText = (h) => String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-        .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-      const body = String(d.text || htmlText(d.html) || d.snippet || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      // EMAIL-P6 (audit D19): the shared text extraction (every entity decoded, scripts and styles dropped)
+      const body = require('../modules/email/email-text').messageText(d).replace(/[ \t]+/g, ' ');
       const subject = d.subject || '(no subject)';
       const sender = d.from_name || d.from_email || 'Unknown';
       const buttons = [{ label: 'Show whole email', action: `email:full:${id}` },

@@ -372,12 +372,13 @@ function exportMarkdown(db, filePath, { since, direction } = {}) {
   if (since) { where.push('sent_at>=?'); args.push(since); }
   if (direction) { where.push('direction=?'); args.push(direction); }
   const rows = db.prepare(`SELECT * FROM email_memory ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY sent_at DESC`).all(...args);
-  const lines = ['# Email memory', '', `Exported ${new Date().toISOString().slice(0, 16).replace('T', ' ')} from FacultyMind. ${rows.length} emails.`,
+  const { localDateTime } = require('./email-text');   // EMAIL-P6: dates as this PC shows them
+  const lines = ['# Email memory', '', `Exported ${localDateTime(Date.now())} from FacultyMind. ${rows.length} emails.`,
     '', '> Contains private email (it may include student names and marks). Keep this file safe.', ''];
   for (const r of rows) {
     const m = present(r, { withBody: true });
     lines.push(`## ${m.direction === 'out' ? 'Sent' : 'Received'}: ${m.subject || '(no subject)'}`, '');
-    lines.push(`- **Date:** ${m.date || 'unknown'}`);
+    lines.push(`- **Date:** ${localDateTime(m.date) || 'unknown'}`);
     lines.push(`- **From:** ${m.from_name && m.from_name !== m.from_email ? `${m.from_name} <${m.from_email}>` : m.from_email}`);
     if (m.to) lines.push(`- **To:** ${m.to}`);
     if (m.category) lines.push(`- **Category:** ${m.category}`);
@@ -513,7 +514,8 @@ function cleanPerson(p) {
   return String(p || '').toLowerCase().replace(/[?.!,]+$/, '').replace(PERSON_STOP, '').replace(/\b(sir|madam|mam|office)\b/g, '').trim();
 }
 
-function fmtDate(iso) { return iso ? String(iso).slice(0, 10) : 'unknown date'; }
+// EMAIL-P6 (audit D17): the date in this PC's time zone (mail at 02:30 in Dhaka is not "yesterday")
+function fmtDate(iso) { return require('./email-text').localDate(iso) || 'unknown date'; }
 function lineFor(m) {
   const who = m.direction === 'out' ? `to ${m.to || 'unknown'}` : `from ${m.from_name || m.from_email}`;
   const snip = (m.snippet || '').replace(/\s+/g, ' ').trim();

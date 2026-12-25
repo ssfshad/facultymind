@@ -2,6 +2,8 @@ const { google } = require('googleapis');
 const http = require('http');
 const crypto = require('crypto');
 const { shell } = require('electron');
+// EMAIL-P6: one way to turn mail into text (charsets, entities, HTML), shared with the rest of the app
+const { decodeEntities, htmlToText, decodeBytes, decodeMimeWords, messageText } = require('./email-text');
 
 // EMAIL-P2: reading mail is required; sending is optional (a sign-in without it still reads mail)
 const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -377,13 +379,13 @@ async function listMessages(gmail, q, max) {
 /** One list row from a format=metadata message (no body; the whole message is loaded on click). */
 function rowFrom(id, data) {
   const headers = data.payload?.headers || [];
-  const from = parseFrom(header(headers, 'From'));
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
   const labels = data.labelIds || [];
   return {
     id,
     threadId:    data.threadId,
     snippet:     decodeEntities(data.snippet || ''),
-    subject:     header(headers, 'Subject') || '(no subject)',
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
     body:        '',
     from_name:   from.name || 'Unknown',
     from_email:  from.email,
@@ -501,9 +503,145 @@ async function listHistory(gmail, startHistoryId, { maxPages = 5 } = {}) {
   return { historyId, records, added: [...added], touched, tooMany: true };
 }
 
+// ── EMAIL-P6: reading a message correctly ───────────────────────────────────
+// Each body part is decoded by its own charset (windows-1252, ISO-8859-1, UTF-8, ...); bodies Gmail sends
+// as an attachmentId are fetched up to BODY_CAP; nested multiparts are walked; an attached email
+// (message/rfc822) is shown after the body; calendar invites are named as such; a part without a name gets
+// one with an extension; a picture the HTML shows (cid:) is embedded, one it does not show is an attachment.
+
+const BODY_CAP = 2 * 1024 * 1024;     // bytes of one text or HTML body fetched by attachmentId
+const INLINE_CAP = 3 * 1024 * 1024;   // a bigger inline picture is listed instead of embedded
+const TOO_BIG = 'Part of this email is too large to show here. Open it in Gmail to read all of it.';
+
+const EXT = {
+  'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif',
+  'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/tiff': 'tif', 'image/heic': 'heic',
+  'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv', 'text/calendar': 'ics', 'application/ics': 'ics',
+  'message/rfc822': 'eml', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/vnd.rar': 'rar',
+  'application/x-rar-compressed': 'rar', 'application/x-7z-compressed': '7z', 'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx', 'application/rtf': 'rtf',
+  'text/rtf': 'rtf', 'application/json': 'json', 'application/xml': 'xml', 'text/xml': 'xml', 'audio/mpeg': 'mp3',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'video/mp4': 'mp4',
+  'video/quicktime': 'mov', 'application/vnd.oasis.opendocument.text': 'odt', 'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  'application/epub+zip': 'epub', 'application/octet-stream': 'bin',
+};
+
+/** A parameter of a Content-Type / Content-Disposition value (RFC 2231 name*= and quoted forms). */
+function paramOf(value, name) {
+  const v = String(value || '');
+  const star = new RegExp(`;\\s*${name}\\*\\s*=\\s*([^';]*)'[^']*'([^;]*)`, 'i').exec(v);
+  if (star) {
+    try {
+      const bytes = Buffer.from(star[2].trim().replace(/%([0-9A-Fa-f]{2})/g, (_, x) => String.fromCharCode(parseInt(x, 16))), 'latin1');
+      return decodeBytes(bytes, star[1] || 'utf-8').trim();
+    } catch (_) { /* fall through to the plain form */ }
+  }
+  const plain = new RegExp(`;\\s*${name}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, 'i').exec(v);
+  return plain ? decodeMimeWords((plain[1] !== undefined ? plain[1] : plain[2]).trim()) : '';
+}
+const charsetOf = (part) => paramOf(header(part.headers || [], 'Content-Type'), 'charset');
+const partText = (part, data) => decodeBytes(Buffer.from(toStdB64(data || ''), 'base64'), charsetOf(part));
+
+function withExtension(name, mime) {
+  if (/\.[A-Za-z0-9]{1,8}$/.test(name)) return name;
+  return EXT[mime] ? `${name}.${EXT[mime]}` : name;
+}
+function namelessName(mime, cid, n) {
+  const fromCid = /^([^@\s/\\]+\.[A-Za-z0-9]{2,5})@/.exec(cid || '');   // "image001.png@01DA..." -> image001.png
+  if (fromCid) return fromCid[1];
+  const ext = EXT[mime] || (String(mime).split('/')[1] || '').replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'bin';
+  const base = String(mime).startsWith('image/') ? 'image' : 'attachment';
+  return n > 1 ? `${base}-${n}.${ext}` : `${base}.${ext}`;
+}
+const cleanName = (s) => decodeMimeWords(String(s || '')).replace(/[\r\n\t]+/g, ' ').trim();
+
+/**
+ * Walk a Gmail MIME payload. -> { texts, htmls, attachments, inline: [{cid, part, item, listed}],
+ * pending: [{list, index, part, html}] (bodies to fetch by attachmentId), attached: [{from, date, subject,
+ * texts, htmls}] (attached emails) }. Pure: no Gmail calls.
+ */
+function parsePayload(payload) {
+  const root = { attachments: [], inline: [], pending: [], attached: [], invites: [], nameless: 0 };
+  const body = { texts: [], htmls: [] };
+  walkPart(payload, body, root, 0);
+  // an invite usually comes twice (inline text/calendar and invite.ics): list it once, by its name
+  if (root.invites.some(x => x.named)) {
+    const drop = new Set(root.invites.filter(x => !x.named).map(x => x.item));
+    root.attachments = root.attachments.filter(a => !drop.has(a));
+  }
+  return { ...body, ...root };
+}
+
+function walkPart(part, body, root, depth) {
+  if (!part || depth > 25) return;
+  const mime = String(part.mimeType || '').toLowerCase();
+  const hdrs = part.headers || [];
+  const disp = header(hdrs, 'Content-Disposition');
+  const isAttachment = /^\s*attachment/i.test(disp);
+  const children = Array.isArray(part.parts) ? part.parts : [];
+  const b = part.body || {};
+  const named = cleanName(part.filename || paramOf(disp, 'filename') || paramOf(header(hdrs, 'Content-Type'), 'name'));
+
+  if (mime === 'message/rfc822') {
+    // an attached email: Gmail gives its structure; its own headers sit on its first part
+    const head = children[0] && header(children[0].headers || [], 'From') ? children[0].headers : hdrs;
+    const subject = decodeMimeWords(header(head, 'Subject'));
+    if (b.attachmentId) {
+      const name = named || (subject || 'Attached email').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Attached email';
+      root.attachments.push({ attachmentId: b.attachmentId, partId: part.partId, filename: withExtension(name, mime), mimeType: mime, size: b.size || 0 });
+    }
+    if (children.length) {
+      const inner = { texts: [], htmls: [] };
+      for (const c of children) walkPart(c, inner, root, depth + 1);
+      root.attached.push({ from: decodeMimeWords(header(head, 'From')), date: header(head, 'Date'), subject, ...inner });
+    }
+    return;
+  }
+  if (mime.startsWith('multipart/') || (children.length && !b.attachmentId && !b.data)) {
+    for (const c of children) walkPart(c, body, root, depth + 1);
+    return;
+  }
+  if ((mime === 'text/plain' || mime === 'text/html') && !named && !isAttachment) {
+    const list = mime === 'text/html' ? body.htmls : body.texts;
+    if (b.data) list.push(partText(part, b.data));
+    else if (b.attachmentId) { list.push(''); root.pending.push({ list, index: list.length - 1, part, html: mime === 'text/html' }); }
+    return;
+  }
+  if (!b.attachmentId && !b.data) return;   // an empty part
+  const cid = (header(hdrs, 'Content-ID') || header(hdrs, 'X-Attachment-Id') || '').replace(/[<>\s]/g, '');
+  const invite = mime === 'text/calendar' || mime === 'application/ics';
+  const name = named ? withExtension(named, mime) : invite ? 'Calendar invite.ics' : namelessName(mime, cid, ++root.nameless);
+  const item = { attachmentId: b.attachmentId || null, partId: part.partId, filename: name, mimeType: mime || 'application/octet-stream', size: b.size || 0 };
+  if (invite) { item.kind = 'invite'; root.invites.push({ item, named: !!named }); }
+  if (cid && mime.startsWith('image/')) root.inline.push({ cid, part, item, listed: isAttachment });   // listed: also an attachment
+  else root.attachments.push(item);
+}
+
+const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The body text and HTML of a parse, with attached emails after the body. */
+function assemble(p) {
+  let text = p.texts.filter(Boolean).join('\n\n');
+  let html = p.htmls.filter(Boolean).join('\n');
+  for (const a of p.attached) {
+    const lines = [a.from && `From: ${a.from}`, a.date && `Date: ${a.date}`, a.subject && `Subject: ${a.subject}`].filter(Boolean);
+    const innerText = messageText({ text: a.texts.filter(Boolean).join('\n\n'), html: a.htmls.filter(Boolean).join('\n') });
+    const block = `---------- Attached email ----------\n${lines.join('\n')}\n\n${innerText}`.trim();
+    if (text || !html) text = text ? `${text}\n\n${block}` : block;
+    if (html) {
+      const innerHtml = a.htmls.filter(Boolean).join('\n') || `<pre>${escHtml(innerText)}</pre>`;
+      html += `\n<hr><div class="fm-attached-email"><p><b>Attached email</b><br>${lines.map(escHtml).join('<br>')}</p>${innerHtml}</div>`;
+    }
+  }
+  return { text, html };
+}
+
 /**
  * BUG-EM1: one whole message: text, HTML (inline cid: images turned into data: URLs),
  * and the attachment list. Content is untrusted; the renderer shows HTML in a sandboxed frame.
+ * opts.gmail: a client for tests.
  */
 async function getEmail(keychain, id, opts = {}) {
   const gmail = opts.gmail || await requireGmail(keychain);
@@ -512,65 +650,53 @@ async function getEmail(keychain, id, opts = {}) {
 
 async function readEmail(gmail, id) {
   const { data } = await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
-
   const headers = data.payload?.headers || [];
-  const parts = flattenParts(data.payload);
-  const texts = [], htmls = [], attachments = [], inline = [];
-  for (const p of parts) {
-    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
-    const cid = (header(p.headers || [], 'Content-ID') || '').replace(/[<>]/g, '');
-    const isFile = !!p.filename || disp.startsWith('attachment');
-    if (!isFile && p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
-    else if (!isFile && p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
-    else if (p.body?.attachmentId || p.body?.data) {
-      const item = {
-        attachmentId: p.body.attachmentId || null,
-        partId:       p.partId,
-        filename:     p.filename || (cid ? cid : 'attachment'),
-        mimeType:     p.mimeType || 'application/octet-stream',
-        size:         p.body.size || 0,
-      };
-      if (cid && item.mimeType.startsWith('image/') && !disp.startsWith('attachment')) inline.push({ cid, part: p, item });
-      else attachments.push(item);
-    }
-  }
+  const p = parsePayload(data.payload);
 
-  let html = htmls.join('\n');
+  // long bodies arrive as an attachmentId: fetched (up to BODY_CAP), decoded by their charset. A failure
+  // fails the whole read, so a half message is never cached.
+  for (const pb of p.pending) {
+    const size = (pb.part.body && pb.part.body.size) || 0;
+    if (size > BODY_CAP) { pb.list[pb.index] = pb.html ? `<p><em>${TOO_BIG}</em></p>` : TOO_BIG; continue; }
+    const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: pb.part.body.attachmentId });
+    pb.list[pb.index] = partText(pb.part, r && r.data && r.data.data);
+  }
+  let { text, html } = assemble(p);
+  const attachments = p.attachments.slice();
+
   // Inline images referenced as cid: in the HTML (logos, signatures, pasted screenshots)
-  if (html && inline.length) {
-    await Promise.all(inline.map(async ({ cid, part, item }) => {
-      if (!html.includes('cid:' + cid)) { attachments.push(item); return; }
-      try {
-        let raw = part.body.data;
-        if (!raw && part.body.attachmentId && (part.body.size || 0) < 3 * 1024 * 1024) {
-          const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: part.body.attachmentId });
-          raw = r.data.data;
-        }
-        if (raw) html = html.split('cid:' + cid).join(`data:${item.mimeType};base64,${toStdB64(raw)}`);
-      } catch (_) { attachments.push(item); }
-    }));
-  } else {
-    inline.forEach(x => attachments.push(x.item));
+  for (const { cid, part, item, listed } of p.inline) {
+    if (!html || !html.includes('cid:' + cid)) { attachments.push(item); continue; }
+    let raw = part.body && part.body.data;
+    try {
+      if (!raw && part.body && part.body.attachmentId && (part.body.size || 0) < INLINE_CAP) {
+        const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: part.body.attachmentId });
+        raw = r && r.data && r.data.data;
+      }
+    } catch (_) { raw = null; }
+    if (raw) html = html.split('cid:' + cid).join(`data:${item.mimeType};base64,${toStdB64(raw)}`);
+    if (!raw || listed) attachments.push(item);
   }
 
-  const from = parseFrom(header(headers, 'From'));
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
   return {
     id,
     threadId:    data.threadId,
-    subject:     header(headers, 'Subject') || '(no subject)',
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
     from_name:   from.name || from.email || 'Unknown',
     from_email:  from.email,
-    to:          header(headers, 'To'),
-    cc:          header(headers, 'Cc'),
+    to:          decodeMimeWords(header(headers, 'To')),
+    cc:          decodeMimeWords(header(headers, 'Cc')),
     // EMAIL-REPLY: threading headers (RFC 5322 ids, not Gmail ids) and where a reply goes
     message_id:  header(headers, 'Message-ID'),
     references:  header(headers, 'References'),
     reply_to:    header(headers, 'Reply-To'),
     received_at: toIso(header(headers, 'Date'), data.internalDate),
-    text:        texts.join('\n\n'),
+    text,
     html,
     snippet:     decodeEntities(data.snippet || ''),
     attachments,
+    has_attachment: attachments.length > 0,   // EMAIL-P6
   };
 }
 
@@ -597,7 +723,7 @@ function flattenParts(payload, out = []) {
   return out;
 }
 function header(headers, name) {
-  const h = headers.find(x => x.name.toLowerCase() === name.toLowerCase());
+  const h = headers.find(x => x && x.name && x.name.toLowerCase() === name.toLowerCase());
   return h ? h.value : '';
 }
 function parseFrom(fromHeader) {
@@ -611,18 +737,13 @@ function toIso(dateHeader, internalDate) {
   try { return dateHeader ? new Date(dateHeader).toISOString() : null; } catch (_) { return null; }
 }
 function toStdB64(s) { return String(s).replace(/-/g, '+').replace(/_/g, '/'); }
-function b64(s) { return Buffer.from(toStdB64(s), 'base64').toString('utf-8'); }
-function decodeEntities(s) {
-  return s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-}
 
 /**
  * Plain text body from a Gmail MIME payload (kept for callers that classify by body).
  */
 function extractBody(payload) {
-  const parts = flattenParts(payload);
-  const t = parts.find(p => p.mimeType === 'text/plain' && p.body?.data && !p.filename);
-  return t ? b64(t.body.data).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
+  const t = parsePayload(payload).texts.find(Boolean);
+  return t ? t.replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
 }
 
 // ── EMAIL-REPLY: send one plain-text reply in the same thread ────────────────
@@ -709,28 +830,21 @@ function listSent(gmail, { days, pageToken, max = 50 } = {}) {
   return listMessageIds(gmail, { q: 'in:sent' + (days ? ` newer_than:${Math.ceil(days)}d` : ''), pageToken, max });
 }
 
-function htmlToText(html) {
-  return decodeEntities(String(html || '')
-    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' '))
-    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
-}
+// (htmlToText comes from email-text.js: EMAIL-P6, one HTML-to-text for the whole app)
 
-/** A format=full Gmail message -> the record email-memory stores. */
+/**
+ * A format=full Gmail message -> the record email-memory stores. EMAIL-P6: the same parse as the reader
+ * (charsets, attached emails, real attachment names); bodies Gmail sends as an attachmentId are not
+ * fetched here (the snippet stands in).
+ */
 function toMemoryRecord(data) {
   const headers = data.payload?.headers || [];
-  const parts = flattenParts(data.payload);
-  const texts = [], htmls = [], attachmentNames = [];
-  for (const p of parts) {
-    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
-    if (p.filename || disp.startsWith('attachment')) { if (p.filename) attachmentNames.push(p.filename); continue; }
-    if (p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
-    else if (p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
-  }
-  const text = (texts.length ? texts.join('\n\n') : htmlToText(htmls.join('\n'))).slice(0, MEMORY_BODY_CAP);
-  const from = parseFrom(header(headers, 'From'));
+  const p = parsePayload(data.payload);
+  const body = assemble(p);
+  const files = p.attachments.concat(p.inline.filter(x => x.listed || !body.html.includes('cid:' + x.cid)).map(x => x.item));
+  const attachmentNames = files.map(a => a.filename);
+  const text = messageText({ text: body.text, html: body.html }).slice(0, MEMORY_BODY_CAP);
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
   const labels = data.labelIds || [];
   return {
     id:          data.id,
@@ -738,8 +852,8 @@ function toMemoryRecord(data) {
     direction:   labels.includes('SENT') ? 'out' : 'in',   // self-sent mail (SENT + INBOX) counts as sent
     from_name:   from.name || from.email || '',
     from_email:  String(from.email || '').toLowerCase(),
-    to:          [header(headers, 'To'), header(headers, 'Cc')].filter(Boolean).join(', '),
-    subject:     header(headers, 'Subject') || '(no subject)',
+    to:          [header(headers, 'To'), header(headers, 'Cc')].filter(Boolean).map(decodeMimeWords).join(', '),
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
     date:        toIso(header(headers, 'Date'), data.internalDate),
     labels,
     snippet:     decodeEntities(data.snippet || ''),
@@ -827,6 +941,7 @@ module.exports = {
   signOut,
   // EMAIL-P2: one sign-in client, errors by kind, the connected account
   classifyGmailError, gmailError, resetAuthClient, getAccount, canSend, REQUEST_TIMEOUT_MS, SCOPES,
+  parsePayload,     // EMAIL-P6: the MIME walk (pure), used by getEmail and toMemoryRecord
   sendReply,        // EMAIL-REPLY
   buildReplyRaw,
   replySubject,

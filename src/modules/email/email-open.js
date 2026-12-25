@@ -13,6 +13,7 @@
  */
 
 const focus = require('./email-focus');
+const T = require('./email-text');   // EMAIL-P6: the one HTML-to-text (all entities) and local dates
 
 const state = { loadEmail: null, summarize: null, recentEmails: null };
 
@@ -26,17 +27,12 @@ const recent = () => { try { return (state.recentEmails && state.recentEmails())
 const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const trim = (s) => clip(s, 24);
 
-function htmlText(h) {
-  return String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-}
-
 /** The whole email as a chat message: the same text and buttons as the email:full button (dash-actions.js). */
 function fullMessage(d) {
   const id = d.id;
-  let body = String(d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-  if (!body && d.html) body = htmlText(d.html) || '(This email is formatted; press "Open in Email" to see it as sent.)';
+  // EMAIL-P6 (audit D19): the shared text extraction, links kept as "text (address)"
+  let body = T.messageText({ text: d.text, html: d.html }, { links: true });
+  if (!body && d.html) body = '(This email is formatted; press "Open in Email" to see it as sent.)';
   const cut = body.length > 6000;
   const atts = (d.attachments || []).map((a, i) => ({ a, i }));
   const buttons = [{ label: '✉️ Open in Email', action: `email:open:${id}` }, { label: '↩️ Reply', action: 'ask:reply to it' }];
@@ -90,8 +86,7 @@ async function openBySearch(cmd, raw, deps) {
   if (list.length === 1) { focus.setList(list, { source: 'search' }); return showWhole(list[0].id); }
   focus.setList(list, { source: 'search' });
   const lines = list.map((m, i) => {
-    const d = m.received_at ? new Date(m.received_at) : null;
-    const when = d && !isNaN(d) ? d.toISOString().slice(0, 10) : 'unknown date';
+    const when = T.localDate(m.received_at) || 'unknown date';   // EMAIL-P6 (audit D17): this PC's date, not UTC
     return `${i + 1}. **${clip(m.from_name || m.from_email || 'Unknown', 30)}**: ${clip(m.subject || '(no subject)', 70)} (${when})`;
   });
   const buttons = list.slice(0, 3).map((m, i) => ({ label: `Show #${i + 1}`, action: `email:full:${m.id}` }));

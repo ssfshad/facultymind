@@ -19,7 +19,8 @@ const EmailModule = (() => {
   let openId = null;          // message shown in the reader, if any
   let current = null;         // the message object the reader shows
   let checking = null;        // the connection check in progress (one at a time)
-  const fullCache = new Map(); // id -> full message (re-opening is instant)
+  const fullCache = new Map(); // id -> full message (re-opening is instant); the newest FULL_CACHE_MAX only
+  const FULL_CACHE_MAX = 20;   // EMAIL-P6: messages carry inline pictures as data URLs, so the cache is bounded
 
   // EMAIL-P3: keyed list state
   const rows = new Map();     // key (message id) -> { el, sig }
@@ -506,6 +507,8 @@ const EmailModule = (() => {
   }
 
   function fileIcon(mime, name) {
+    if (/calendar|ics/.test(mime) || /\.ics$/i.test(name)) return '📅';   // EMAIL-P6: invites named as such
+    if (/rfc822/.test(mime) || /\.eml$/i.test(name)) return '✉️';
     if (/pdf/.test(mime) || /\.pdf$/i.test(name)) return '📕';
     if (/^image\//.test(mime)) return '🖼️';
     if (/sheet|excel|csv/.test(mime) || /\.(xlsx?|csv)$/i.test(name)) return '📊';
@@ -529,7 +532,10 @@ const EmailModule = (() => {
     if (scroller()) scroller().scrollTop = 0;
 
     let full = fullCache.get(id);
-    if (full) { try { window.api.email.focus?.(id); } catch (_) { /* tracking only */ } }   // EMAIL-FOCUS
+    if (full) {
+      fullCache.delete(id); fullCache.set(id, full);   // most recently used
+      try { window.api.email.focus?.(id); } catch (_) { /* tracking only */ }   // EMAIL-FOCUS
+    }
     if (!full) {
       const res = await window.api.email.get(id);
       if (openId !== id) return; // closed or another email opened meanwhile
@@ -540,6 +546,7 @@ const EmailModule = (() => {
       }
       full = res.data;
       fullCache.set(id, full);
+      while (fullCache.size > FULL_CACHE_MAX) fullCache.delete(fullCache.keys().next().value);
     }
     if (openId !== id) return;
     current = full;
@@ -627,7 +634,8 @@ const EmailModule = (() => {
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank">
         <style>body{margin:16px;font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2328;background:#fff;word-wrap:break-word}
-        img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}</style></head><body>${m.html}</body></html>`;
+        img{max-width:100%;height:auto}table{max-width:100%}pre{white-space:pre-wrap}
+        hr{border:0;border-top:1px solid #d0d7de;margin:18px 0}.fm-attached-email{border-left:3px solid #d0d7de;padding-left:12px;color:#3d444d}</style></head><body>${m.html}</body></html>`;
       box.innerHTML = '';
       box.appendChild(frame);
       const note = document.createElement('div');
