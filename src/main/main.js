@@ -22,17 +22,133 @@ const dash2View = require('./dash2-view');
 
 const studentCrypto = require('../modules/security/student-crypto');
 
-const logFile = path.join(app.getPath('userData'), 'crash.log');
-function appLog(msg) {
-  const line = `[${new Date().toISOString()}] ${msg}\n`;
-  fs.appendFileSync(logFile, line);
-  console.log(line.trim());
-}
-process.on('uncaughtException', (err) => { appLog(`[UNCAUGHT] ${err.stack || err}`); });
-process.on('unhandledRejection', (reason) => { appLog(`[UNHANDLED_REJECTION] ${reason}`); });
-
 // Module imports — these work once VS Build Tools + npm install completes
 let dbModule, dbHandle, auth, keychain, aiRouter, moduleRouter, scheduleManager, whisperflow, portableConfig;
+
+// ─── Log (SHELL-P9) ───────────────────────────────────────────────────────────
+// crash.log in userData. It never throws (full disk, locked or read-only file, inside the crash
+// handlers), rotates at about 1 MB keeping 3 files (crash.log, .1, .2) and starts each run with one
+// header line. No student data and no secrets: lines carry fixed text, IPC channels, error classes,
+// codes and code locations, never an error's message or a payload; scrubLog() also takes student ID,
+// long number, email, key/token, URL query and quoted-text shapes out of every line.
+const os = require('os');
+const LOG_MAX_BYTES = 1024 * 1024;
+const LOG_FILES = 3;
+const logFile = (() => { try { return path.join(app.getPath('userData'), 'crash.log'); } catch (_) { return null; } })();
+let logSize = -1;
+let logBusy = false;
+let logPending = [];   // this run's lines from before its header, written right after it
+const logRunStart = new Date();
+
+const LOG_SCRUB = [
+  [/\b(?:sk-ant-|sk-|AIza|ya29\.|GOCSPX-|ghp_|xox[abp]-)[\w.-]{8,}/g, '[key]'],
+  [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [key]'],
+  [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, '[token]'],
+  [/\b[0-9a-f]{32,}\b/gi, '[hex]'],
+  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'],
+  [/(\b[a-z][\w+.-]*:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi, '$1?[…]'],
+  [/\b\d{3}-\d{2}-\d{3,5}\b/g, '[id]'],
+  [/\+?\b\d{7,}\b/g, '[number]'],
+  // quoted text (how a file's or a reply's words show up in an error), but not JSON keys
+  [/"(?:[^"\\\r\n]|\\.)*"(\s*:)?/g, (m, key) => (key || m === '""' ? m : '"[text]"')],
+];
+function scrubLog(text) {
+  let out = String(text).slice(0, 4000);
+  for (const [re, to] of LOG_SCRUB) out = out.replace(re, to);
+  return out;
+}
+
+function rotateLog() {
+  for (let i = LOG_FILES - 1; i >= 1; i--) {
+    const from = i === 1 ? logFile : `${logFile}.${i - 1}`;
+    try {
+      if (!fs.existsSync(from)) continue;
+      fs.rmSync(`${logFile}.${i}`, { force: true });
+      fs.renameSync(from, `${logFile}.${i}`);
+    } catch (_) { /* in use or read-only: kept as it is */ }
+  }
+  try { logSize = fs.statSync(logFile).size; } catch (_) { logSize = 0; }
+  if (logSize >= LOG_MAX_BYTES) logSize = 0;   // could not rotate: try again after another 1 MB
+}
+
+function writeLogText(text) {
+  if (!logFile) return;
+  try {
+    const bytes = Buffer.byteLength(text);
+    if (logSize < 0) { try { logSize = fs.statSync(logFile).size; } catch (_) { logSize = 0; } }
+    if (logSize > 0 && logSize + bytes > LOG_MAX_BYTES) rotateLog();
+    fs.appendFileSync(logFile, text);
+    logSize += bytes;
+  } catch (_) { /* full disk, locked or read-only file: the line is lost, the app goes on */ }
+}
+
+function appLog(msg) {
+  if (logBusy) return;   // something that fails while logging never logs (or throws) again
+  logBusy = true;
+  try {
+    const line = `[${new Date().toISOString()}] ${scrubLog(msg)}\n`;
+    try { console.log(line.trimEnd()); } catch (_) { /* no console */ }
+    if (logPending) { if (logPending.length < 500) logPending.push(line); }
+    else writeLogText(line);
+  } catch (_) { /* the log never throws */ }
+  finally { logBusy = false; }
+}
+
+/** The run's header line (version, Windows, provider, Ollama), then the lines that waited for it. */
+function flushLogHeader(ollama = 'unknown') {
+  if (!logPending) return;
+  const pending = logPending;
+  logPending = null;
+  try {
+    let version = 'unknown', provider = 'unknown';
+    try { version = typeof app.getVersion === 'function' ? app.getVersion() : require('../../package.json').version; } catch (_) {}
+    try { if (aiRouter) provider = String(aiRouter.getActiveModel()); } catch (_) {}
+    const header = `==== FacultyMind ${version} | Windows ${os.release()} ${os.arch()} | Electron ${process.versions.electron || '?'}`
+      + ` | provider ${provider} | Ollama answered: ${ollama} ====`;
+    writeLogText(`[${logRunStart.toISOString()}] ${scrubLog(header)}\n${pending.join('')}`);
+  } catch (_) { /* the log never throws */ }
+}
+
+async function writeLogHeader() {
+  let ollama = 'unknown';
+  try {
+    if (aiRouter && typeof aiRouter.isLocalEnabled === 'function' && !aiRouter.isLocalEnabled()) ollama = 'not asked (local AI off)';
+    else if (aiRouter) ollama = (await aiRouter.isOllamaAvailable()) ? 'yes' : 'no';
+  } catch (_) { /* unknown */ }
+  flushLogHeader(ollama);
+}
+
+// An error in the log is its class, its code and where it happened: never its message, which can
+// hold a student's name, a line of a file or a key.
+const SAFE_ERR_NAME = /^[A-Za-z_$][\w$]{0,60}$/;
+const SAFE_ERR_CODE = /^[A-Z][A-Z0-9_]{1,40}$/;
+function errClass(e) {
+  try {
+    if (!(e instanceof Error)) return e == null ? String(e) : `${typeof e} value`;
+    const name = SAFE_ERR_NAME.test(String(e.name)) ? e.name : 'Error';
+    return SAFE_ERR_CODE.test(String(e.code || '')) ? `${name} ${e.code}` : name;
+  } catch (_) { return 'unknown error'; }
+}
+function errFrames(e, max) {
+  try {
+    if (!(e instanceof Error)) return [];
+    return String(e.stack || '').split('\n').filter(l => /^\s+at\s/.test(l)).slice(0, max).map(l => l.trim());
+  } catch (_) { return []; }
+}
+function errSummary(e) {
+  const frames = errFrames(e, 8);
+  return frames.length ? `${errClass(e)}\n    ${frames.join('\n    ')}` : errClass(e);
+}
+function errWhere(e) {
+  const m = /([^\\/()\s]+\.js):(\d+):\d+/.exec(errFrames(e, 1)[0] || '');
+  return m ? ` at ${m[1]}:${m[2]}` : '';
+}
+
+process.on('uncaughtException', (err) => { appLog(`[UNCAUGHT] ${errSummary(err)}`); flushLogHeader(); });
+process.on('unhandledRejection', (reason) => { appLog(`[UNHANDLED_REJECTION] ${errSummary(reason)}`); flushLogHeader(); });
+process.on('exit', () => flushLogHeader());   // a run that ends before its header still leaves its lines
+// A console that went away (a closed terminal) must not turn each log line into an uncaught error
+for (const out of [process.stdout, process.stderr]) { try { if (out && out.on) out.on('error', () => {}); } catch (_) { /* none */ } }
 
 function loadModules() {
   try {
@@ -152,7 +268,7 @@ function loadModules() {
     } catch (_) {}
   } catch (err) {
     console.error('[main] Module load error:', err.message);
-    try { appLog(`[main] Module load error: ${err.stack || err.message}`); } catch (_) {}
+    appLog(`[main] Module load error: ${errSummary(err)}`);
     // App will still open but features dependent on native modules won't work
     // until VS Build Tools are installed and `npm install` re-run
   }
@@ -187,10 +303,11 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
-  // Pipe renderer errors to crash.log
-  mainWindow.webContents.on('console-message', (_, level, message) => {
-    if (level >= 2 || message.includes('Error') || message.includes('error')) {
-      appLog(`[RENDERER-CONSOLE] ${message}`);
+  // Pipe renderer errors to crash.log. SHELL-P9: their level, error class and source line only, never
+  // their text (it can hold anything that was on the screen).
+  mainWindow.webContents.on('console-message', (_, level, message, line, sourceId) => {
+    if (level >= 2 || /error/i.test(String(message))) {
+      appLog(`[RENDERER-CONSOLE] level ${Number(level) || 0}${rendererErrorWhere(message, sourceId, line)}`);
     }
   });
 
@@ -293,6 +410,13 @@ function createWindow() {
   }
 }
 
+// " TypeError at chat.js:224" for a renderer error: its class and where, never its text (SHELL-P9).
+function rendererErrorWhere(message, source, line) {
+  const cls = /^\s*(?:Uncaught\s+)?(?:\(in promise\)\s+)?([A-Za-z]{0,40}Error)\b/.exec(String(message || ''));
+  const file = /^[\w.-]{1,80}\.(?:js|html)$/.exec(String(source || '').split(/[?#]/)[0].split(/[\\/]/).pop() || '');
+  return `${cls ? ` ${cls[1]}` : ''}${file ? ` at ${file[0]}:${Number(line) || 0}` : ''}`;
+}
+
 // ─── BUG-S7: navigation + webview guards ──────────────────────────────────────
 // The main window only ever shows the local renderer. Webviews may only show
 // the DIU portals, with no preload, no Node and a sandbox. New windows are
@@ -393,7 +517,8 @@ app.whenReady().then(async () => {
     catch (e) { appLog(`[offline-assets] ${e.message}`); }
   }
   loadModules();
-  try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${e.stack || e}`); }
+  writeLogHeader();   // SHELL-P9: the run's header once Ollama has answered (or not); does not hold the start up
+  try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${errSummary(e)}`); }
   createWindow();
   setupIpcHandlers();
   startScheduleNotifyLoop();
@@ -413,8 +538,10 @@ app.whenReady().then(async () => {
 // Closing the window quits everything (Shad, 2026-12-07). DASH's overlay and tray
 // windows mean window-all-closed may never fire, so the cleanup that lived there
 // runs from before-quit instead: once, the quit held until it finishes, capped at
-// 30 s in total. Deleting the decrypted vault/email temp copies comes first, always.
-const QUIT_CAP_MS = 30000;
+// 5 s in total. Deleting the decrypted vault/email temp copies comes first, always.
+// SHELL-P9: quitting makes no AI call. The old "reflect on today" request sent no data, could hold
+// the quit for 30 s offline, and its reply became "memory" in every later prompt.
+const QUIT_CAP_MS = 5000;
 let quitState = 'idle';   // idle -> running -> done
 
 async function quitCleanup() {
@@ -423,22 +550,9 @@ async function quitCleanup() {
   if (reminderInterval) clearInterval(reminderInterval);
   if (cortexPeriodicInterval) clearInterval(cortexPeriodicInterval);
   // DASH 2.0: its windows, tray, talk key, helper processes; its own database is flushed.
-  try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${e.message}`); }
+  try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${errClass(e)}`); }
   // The shared Claude Code pool (FacultyMind + DASH): spares killed, prompt files deleted.
   try { require('../modules/ai/claude-pool').closePool(); } catch (_) {}
-
-  try {
-     const aiRouter = require('../modules/ai/model-router');
-     const { storeReflection } = require('../modules/memory/memory-manager');
-     const activeModel = aiRouter.getActiveModel();
-     const { getApiKey, isUsable } = require('../modules/ai/api-key');
-     const apiKey = await getApiKey(keychain || portableConfig, activeModel);
-     if (isUsable(activeModel, apiKey) && dbModule) {
-         // Create daily synthesis
-         const response = await aiRouter.send("Synthesize today's activity, interactions, and any newly established rules. What should you remember for tomorrow?", {}, { apiKey, model: activeModel, systemPrompt: "You are the AI concluding the day. Reflect and store lessons learned. Respond only with the raw text.", maxTokens: 300 });
-         storeReflection(response.text);
-     }
-  } catch(e) { console.error("Reflection failed", e); }
 
   if (dbModule) try { dbModule.close(); } catch (_) {}
   // Terminate Tesseract OCR worker if it was used this session
@@ -452,9 +566,19 @@ app.on('before-quit', (event) => {
   quitState = 'running';
   appLog('[QUIT] cleanup started');
   let capTimer = null;
-  const cap = new Promise(resolve => { capTimer = setTimeout(() => { appLog('[QUIT] cleanup cap reached (30 s)'); resolve(); }, QUIT_CAP_MS); });
-  Promise.race([quitCleanup().catch(e => appLog(`[QUIT] cleanup: ${e.stack || e}`)), cap])
+  const cap = new Promise(resolve => { capTimer = setTimeout(() => { appLog(`[QUIT] cleanup cap reached (${QUIT_CAP_MS / 1000} s)`); resolve(); }, QUIT_CAP_MS); });
+  Promise.race([quitCleanup().catch(e => appLog(`[QUIT] cleanup: ${errSummary(e)}`)), cap])
     .finally(() => { clearTimeout(capTimer); quitState = 'done'; appLog('[QUIT] cleanup done'); app.quit(); });
+});
+
+// SHELL-P9: FacultyMind started again while this one is closing: the launch is not lost, FacultyMind
+// opens again as soon as this process has finished (the single-instance lock goes with it).
+let relaunchQueued = false;
+app.on('second-instance', () => {
+  if (quitState === 'idle' || relaunchQueued) return;
+  relaunchQueued = true;
+  appLog('[QUIT] started again while closing: FacultyMind reopens when the cleanup is done');
+  try { if (typeof app.relaunch === 'function') app.relaunch(); } catch (e) { appLog(`[QUIT] relaunch: ${errClass(e)}`); }
 });
 
 app.on('window-all-closed', () => app.quit());
@@ -593,6 +717,34 @@ function isLocked() {
   try { return !!dbHandle && !auth.isFirstLaunch(dbHandle); } catch (_) { return true; }
 }
 
+// SHELL-P9: a failed IPC call leaves one line in the log: the channel and the error class (with where it
+// was thrown), or the error code of a failure the handler returned. Never the payload, never the message.
+const ipcLastLogged = new Map();   // channel -> { line, at }: the same failure once a minute at most
+function logIpcFailure(channel, what) {
+  try {
+    const line = `[IPC] ${channel} ${what}`;
+    const last = ipcLastLogged.get(channel);
+    if (last && last.line === line && Date.now() - last.at < 60 * 1000) return;
+    ipcLastLogged.set(channel, { line, at: Date.now() });
+    appLog(line);
+  } catch (_) { /* never in the way of the answer */ }
+}
+function noteIpcResult(channel, r) {
+  if (!r || typeof r !== 'object' || r.ok !== false || r.locked || r.canceled || r.needsPassphrase) return;
+  if (typeof r.error !== 'string' || r.error === 'Cancelled') return;
+  const code = /^([A-Z][A-Z0-9_]{2,40}):/.exec(r.error) || /^([A-Za-z]{0,40}Error)\b/.exec(r.error);
+  logIpcFailure(channel, `returned an error${code ? ` (${code[1]})` : ''}`);
+}
+function watchIpc(channel, out) {
+  if (out && typeof out.then === 'function') {
+    return out.then(
+      (r) => { noteIpcResult(channel, r); return r; },
+      (e) => { logIpcFailure(channel, `threw ${errClass(e)}${errWhere(e)}`); throw e; });
+  }
+  noteIpcResult(channel, out);
+  return out;
+}
+
 function guardIpcWhileLocked() {
   if (ipcMain.__lockGuarded) return;
   const handle = ipcMain.handle.bind(ipcMain);
@@ -600,7 +752,10 @@ function guardIpcWhileLocked() {
     if (!LOCK_EXEMPT_CHANNELS.has(channel) && isLocked()) {
       return { ok: false, locked: true, error: 'FacultyMind is locked. Enter your PIN to continue.' };
     }
-    return fn(event, ...args);
+    let out;
+    try { out = fn(event, ...args); }
+    catch (e) { logIpcFailure(channel, `threw ${errClass(e)}${errWhere(e)}`); throw e; }
+    return watchIpc(channel, out);
   });
   ipcMain.__lockGuarded = true;
 }
@@ -2555,7 +2710,8 @@ function setupIpcHandlers() {
 
   ipcMain.on('cortex:log', (_, { eventType, module: mod, payload }) => {
     if (eventType === 'renderer_error') {
-      appLog(`[RENDERER] ${mod}: ${JSON.stringify(payload)}`);
+      // SHELL-P9: the error's class and where it happened, never its text
+      appLog(`[RENDERER] ${/^[\w-]{1,30}$/.test(String(mod)) ? mod : 'page'}:${rendererErrorWhere(payload && payload.message, payload && payload.source, payload && payload.line) || ' error'}`);
     }
     if (!dbHandle) return;
     try {
