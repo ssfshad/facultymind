@@ -362,15 +362,17 @@ const EmailModule = (() => {
     renderEmails();
   }
 
+  // RENDERER-3: the category badge shows the category's word in these colours. The emoji "icon" each entry
+  // also held was never drawn (nothing read config.icon), so it is gone.
   function getCategoryConfig(cat) {
     switch (cat) {
-      case 'Personal':      return { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)', icon: '👤' };
-      case 'Work':          return { color: 'var(--warning)',        bg: 'var(--bg-warning)',  icon: '💼' };
-      case 'OTP':           return { color: 'var(--success)',        bg: 'var(--bg-success)',  icon: '🔑' };
-      case 'Advertisement': return { color: 'var(--danger)',         bg: 'var(--bg-danger)',   icon: '🛒' };
-      case 'Students':      return { color: 'var(--accent-primary)', bg: 'var(--bg-card)',     icon: '🎓' };
-      case 'Payments':      return { color: '#f59e0b',               bg: 'rgba(245,158,11,.1)', icon: '💳' };
-      default:              return { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)', icon: '✉️' };
+      case 'Personal':      return { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' };
+      case 'Work':          return { color: 'var(--warning)',        bg: 'var(--bg-warning)' };
+      case 'OTP':           return { color: 'var(--success)',        bg: 'var(--bg-success)' };
+      case 'Advertisement': return { color: 'var(--danger)',         bg: 'var(--bg-danger)' };
+      case 'Students':      return { color: 'var(--accent-primary)', bg: 'var(--bg-card)' };
+      case 'Payments':      return { color: '#f59e0b',               bg: 'rgba(245,158,11,.1)' };
+      default:              return { color: 'var(--text-secondary)', bg: 'var(--bg-tertiary)' };
     }
   }
 

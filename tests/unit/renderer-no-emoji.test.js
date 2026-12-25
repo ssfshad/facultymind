@@ -16,6 +16,10 @@ const FILES = [
   'src/renderer/js/blooms.js',
   'src/renderer/js/actions.js',
   'src/renderer/js/icons.js',
+  'src/renderer/js/dash-actions.js',
+  'src/renderer/js/email.js',
+  'src/renderer/js/schedule.js',
+  'src/renderer/js/chat.js',
 ];
 
 function emojiLines(rel) {
@@ -43,5 +47,16 @@ describe('RENDERER-3: no emoji used as icons in text the renderer writes', () =>
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       for (const m of src.matchAll(/\bI\('([a-z-]+)'/g)) assert.ok(names.has(m[1]), `${rel} asks for icon "${m[1]}"`);
     }
+  });
+
+  // Main draws the same email buttons (src/modules/email/email-open.js) with emoji in their labels. Until both
+  // change together, dash-actions.js keeps main's labels exactly, spelled as \u{...} escapes.
+  test('dash-actions.js email buttons keep the labels main gives the same buttons', () => {
+    const decode = (s) => s.replace(/\\u\{([0-9a-f]+)\}/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+    const labels = (rel) => [...fs.readFileSync(path.join(ROOT, rel), 'utf8').matchAll(/label: (['`])(.*?)\1/g)].map(m => decode(m[2]));
+    const mainLabels = new Set(labels('src/modules/email/email-open.js'));
+    const mine = labels('src/renderer/js/dash-actions.js').filter(l => /Open in Email|\(a\.filename\)/.test(l));
+    assert.equal(mine.length, 4, 'Open in Email and the three attachment buttons');
+    for (const l of mine) assert.ok(mainLabels.has(l), `main labels the same button "${l}"`);
   });
 });

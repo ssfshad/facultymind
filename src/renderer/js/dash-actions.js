@@ -88,8 +88,10 @@
   function flashProactive(payload) {
     const text = String((typeof payload === 'string' ? payload : payload?.text) || '').trim();
     const acts = (payload?.buttons || []).map(b => String(b?.action || ''));
-    if (acts.some(a => a.startsWith('email:')) || text.startsWith('📧')) return flash('email', 'New email…');
-    if (acts.some(a => a.startsWith('reminder:')) || text.startsWith('⏰')) return flash('schedule', 'Reminder…');
+    // RENDERER-3: these match the first character of main's proactive notice (an envelope or an alarm clock
+    // emoji in main's text); the renderer writes neither, so they are spelled as escapes here
+    if (acts.some(a => a.startsWith('email:')) || text.startsWith('\u{1F4E7}')) return flash('email', 'New email…');
+    if (acts.some(a => a.startsWith('reminder:')) || text.startsWith('\u{23F0}')) return flash('schedule', 'Reminder…');
   }
   const ACTION_BRANCH = {
     vault:    ['vault', 'Opening from your vault…'],
@@ -133,7 +135,7 @@
     try {
       const r = await window.api.ai.send(text, {}, { history: window.sharedHistory.slice(0, -1) });
       window.chatSync.removeThinking(th);
-      if (!r.ok) { window.sharedHistory.pop(); say(`⚠️ ${r.error || 'DASH could not answer.'}`); return; }
+      if (!r.ok) { window.sharedHistory.pop(); say(r.error ? `DASH could not answer: ${r.error}` : 'DASH could not answer. Try again in a moment.'); return; }
       branch = r.branch;
       // CHAT-KEEP-LOCAL (PRIV-EMAIL-HISTORY / PRIV-ATTACH): a turn main kept local (email text, a student file, a
       // picture) is flagged in the shared history, as chat.js and floating-chat.js do; main also recognises it unflagged
@@ -142,7 +144,7 @@
       showResult(r);
     } catch (e) {
       window.chatSync.removeThinking(th);
-      say(`⚠️ ${e.message}`);
+      say(`DASH could not answer: ${e.message}`);
     } finally {
       b.done(branch);
     }
@@ -157,7 +159,7 @@
     if (r.ok && r.savedOnly) return `Programs, scripts and macro files are never opened directly. Saved **${name || 'the file'}** to ${r.path}.`;
     if (r.ok) return `Opened **${name || r.path}** in its default app.`;
     if (r.canceled) return null;
-    return `⚠️ Could not open it: ${r.error}`;
+    return `Could not open it: ${r.error}`;
   }
 
   async function run(action, el) {
@@ -202,7 +204,7 @@
       if (verb === 'delete') {
         const r = await window.api.vault.delete(Number(arg));
         mod('VaultModule')?.refresh?.();
-        return say(r && r.ok === false ? `⚠️ Could not delete it: ${r.error}` : '🗑 Deleted from your vault.');
+        return say(r && r.ok === false ? `Could not delete it: ${r.error}` : 'Deleted from your vault.');
       }
       if (verb === 'link') {
         const res = await window.api.vault.get();
@@ -217,17 +219,17 @@
     if (kind === 'schedule' && verb === 'delete') {
       const r = await window.api.schedule.delete(Number(arg));
       mod('ScheduleModule')?.reload?.();
-      return say(r && r.ok === false ? `⚠️ Could not delete it: ${r.error}` : '🗑 Deleted the class from your schedule.');
+      return say(r && r.ok === false ? `Could not delete it: ${r.error}` : 'Deleted the class from your schedule.');
     }
 
     if (kind === 'reminder' && verb === 'done') {
       const r = await window.api.reminders.done(Number(arg));
       const cancelled = /Cancel/.test(el?.textContent || '');
-      return say(r.ok ? (cancelled ? `✕ Cancelled: **${r.title}**.` : `✓ Done: **${r.title}**. I won't remind you about it again.`) : `⚠️ ${r.error}`);
+      return say(r.ok ? (cancelled ? `Cancelled: **${r.title}**.` : `Done: **${r.title}**. I won't remind you about it again.`) : `Could not update the reminder: ${r.error}`);
     }
     if (kind === 'reminder' && verb === 'snooze') {
       const r = await window.api.reminders.snooze(Number(arg), 10);
-      return say(r.ok ? `😴 Snoozed **${r.title}** until ${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : `⚠️ ${r.error}`);
+      return say(r.ok ? `Snoozed **${r.title}** until ${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : `Could not snooze it: ${r.error}`);
     }
 
     if (kind === 'email') {
@@ -236,12 +238,12 @@
       // EMAIL-REPLY: a reply draft's buttons (id = the draft id; main checks it is the pending one)
       if (verb === 'send') {
         const r = await withThinking('Sending the reply…', () => window.api.email.sendReply(id));
-        if (r.ok) return say(r.text || `✅ Sent your reply to **${r.to}**: "${r.subject}".`);
-        return say(/^Gmail did not send it/.test(r.error || '') ? `⚠️ ${r.error}` : `⚠️ Not sent: ${r.error}`);
+        if (r.ok) return say(r.text || `Sent your reply to **${r.to}**: "${r.subject}".`);
+        return say(/^Gmail did not send it/.test(r.error || '') ? r.error : `Not sent: ${r.error}`);
       }
       if (verb === 'edit') {   // EMAIL-P5: the current text comes from main (the pending draft), never from the card's HTML
         const cur = await window.api.email.updateDraft(id);
-        if (!cur || !cur.ok) return say(`⚠️ ${(cur && cur.error) || 'That draft is no longer open.'}`);
+        if (!cur || !cur.ok) return say((cur && cur.error) || 'That draft is no longer open.');
         return draftEditor(el, id, cur);
       }
       if (verb === 'discard') {
@@ -255,22 +257,24 @@
       }
       if (verb === 'summary') {
         const r = await withThinking('Summarising the email…', () => window.api.email.summarize(id));
-        return say(r.ok ? r.text : `⚠️ Could not summarise it: ${r.error}`, r.ok ? r.buttons : []);
+        return say(r.ok ? r.text : `Could not summarise it: ${r.error}`, r.ok ? r.buttons : []);
       }
       if (verb === 'full') {
         const r = await withThinking('Fetching the email…', () => window.api.email.get(id));
-        if (!r.ok) return say(`⚠️ Could not fetch it: ${r.error}`);
+        if (!r.ok) return say(`Could not fetch it: ${r.error}`);
         const d = r.data || {};
         // EMAIL-FULL-HTML: the text main decoded (an HTML-only email too); the raw HTML is never shown here
         let body = String(r.plain || d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
         if (!body && d.html) body = '(This email has no text to show here; press "Open in Email" to see it as sent.)';
         const cut = body.length > 6000;
         const atts = (d.attachments || []).map((a, i) => ({ a, i }));
-        const buttons = [{ label: '✉️ Open in Email', action: `email:open:${id}` }];
+        // RENDERER-3: main draws the same buttons with these same labels (src/modules/email/email-open.js,
+        // src/main/main.js), so they keep main's emoji until both change together; spelled as escapes here
+        const buttons = [{ label: '\u{2709}\u{FE0F} Open in Email', action: `email:open:${id}` }];
         for (const { a, i } of atts.slice(0, 3)) {
-          buttons.push({ label: `📎 Open ${trim(a.filename)}`, action: `email:att:${id}:${i}:open` });
-          buttons.push({ label: `🔐 ${trim(a.filename)} → Vault`, action: `email:att:${id}:${i}:vault` });
-          buttons.push({ label: `📁 Save ${trim(a.filename)} to folder…`, action: `email:att:${id}:${i}:pick` });
+          buttons.push({ label: `\u{1F4CE} Open ${trim(a.filename)}`, action: `email:att:${id}:${i}:open` });
+          buttons.push({ label: `\u{1F510} ${trim(a.filename)} → Vault`, action: `email:att:${id}:${i}:vault` });
+          buttons.push({ label: `\u{1F4C1} Save ${trim(a.filename)} to folder…`, action: `email:att:${id}:${i}:pick` });
         }
         return say(`**${d.subject || '(no subject)'}**\nFrom: ${d.from_name || ''} ${d.from_email ? `<${d.from_email}>` : ''}\n\n${cut ? body.slice(0, 6000) + '\n\n… (the rest is in the Email screen)' : body}`
           + (atts.length ? `\n\nAttachments: ${atts.map(x => x.a.filename).join(', ')}` : ''), buttons);
@@ -279,18 +283,19 @@
         const r = await withThinking('Saving the attachment…',
           () => window.api.email.attachmentSaveTo({ messageId: id, index: Number(index), folder: arg.split(':')[3], pick: how === 'pick' }));
         if (r.canceled) return;
-        if (!r.ok) return say(`⚠️ Could not save it: ${r.error}`);
+        if (!r.ok) return say(`Could not save it: ${r.error}`);
         if (r.viaDialog) return say(`**${r.name}** is a program or script type, so I never save it silently. Saved it to ${r.path} where you chose.`);
-        return say(`📁 Saved **${r.name}** to ${r.dir}${r.renamed ? ' (a file with that name was already there, so I added a number)' : ''}.`);
+        return say(`Saved **${r.name}** to ${r.dir}${r.renamed ? ' (a file with that name was already there, so I added a number)' : ''}.`);
       }
       if (verb === 'att') {
         const r = await withThinking(how === 'vault' ? 'Saving to the Vault…' : 'Opening the attachment…',
           () => window.api.email.attachmentAt({ messageId: id, index: Number(index), action: how === 'vault' ? 'vault' : 'open' }));
         if (how === 'vault') {
-          if (!r.ok) return say(`⚠️ Could not save it: ${r.error}`);
+          if (!r.ok) return say(`Could not save it: ${r.error}`);
           mod('VaultModule')?.refresh?.();
-          return say(`🔐 Saved **${r.name}** to your Vault (encrypted). Ask me "open ${r.name} from the vault" any time.`,
-            [{ label: `📎 Open ${trim(r.name)}`, action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }]);
+          return say(`Saved **${r.name}** to your Vault (encrypted). Ask me "open ${r.name} from the vault" any time.`,
+            // the vault file button as main labels it (src/modules/ai/dash-commands.js); escape as above
+            [{ label: `\u{1F4CE} Open ${trim(r.name)}`, action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }]);
         }
         const msg = fileResult(r, r.name);
         if (msg) say(msg);
@@ -309,7 +314,7 @@
    */
   function draftEditor(el, id, cur) {
     const host = el && el.closest ? (el.closest('.proactive-actions') || el.parentElement) : null;
-    if (!host || !host.parentElement) return say('Press ✏️ Edit text on the draft card in the chat to edit it.');
+    if (!host || !host.parentElement) return say('Press Edit text on the draft card in the chat to edit it.');
     const open = host.parentElement.querySelector('.email-draft-editor');
     if (open) { const t = open.querySelector('textarea'); if (t) t.focus(); return undefined; }
     const box = document.createElement('div');
@@ -340,10 +345,10 @@
       note.textContent = 'Saving…';
       try {
         const r = await window.api.email.updateDraft(id, ta.value);
-        if (!r || !r.ok) { note.textContent = `⚠️ ${(r && r.error) || 'Not saved.'}`; save.disabled = false; return; }
+        if (!r || !r.ok) { note.textContent = (r && r.error) ? `Not saved: ${r.error}` : 'Not saved. Try again.'; save.disabled = false; return; }
         box.remove();
         say(r.text, r.buttons || []);
-      } catch (e) { note.textContent = `⚠️ ${e.message}`; save.disabled = false; }
+      } catch (e) { note.textContent = `Not saved: ${e.message}`; save.disabled = false; }
     });
     return undefined;
   }

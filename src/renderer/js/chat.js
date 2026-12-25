@@ -309,7 +309,7 @@ const ChatModule = (() => {
     if (isRecording) return;
     if (!(await voiceKeyPresent())) {
       hasVoiceKey = null; // check again next time (the key may be added in Settings)
-      window.chatSync.appendAiMsg('🎤 Voice input uses OpenAI Whisper, so it needs an OpenAI API key. Add one in Settings → API Keys, then hold the mic button and speak. You can always type instead.');
+      window.chatSync.appendAiMsg('Voice input uses OpenAI Whisper, so it needs an OpenAI API key. Add one in Settings → API Keys, then hold the mic button and speak. You can always type instead.');
       return;
     }
     recStartedAt = Date.now();

@@ -181,7 +181,7 @@ const ScheduleModule = (() => {
     // Desktop notification — class saved
     if (window.api && window.api.notify) {
       const action = wasEditing ? 'updated' : 'added';
-      window.api.notify.send('📅 Schedule Updated', `${courseCode} ${action} to your timetable`, true);
+      window.api.notify.send('Schedule updated', `${courseCode} ${action} to your timetable`, true);
     }
   }
 
@@ -267,7 +267,7 @@ const ScheduleModule = (() => {
       await renderLessonLog();
       // Desktop notification — lesson logged
       if (window.api && window.api.notify) {
-        window.api.notify.send('📝 Lesson Logged', `Lesson log saved for ${entry.date}`, true);
+        window.api.notify.send('Lesson logged', `Lesson log saved for ${entry.date}`, true);
       }
     });
     document.getElementById('modal-lesson').addEventListener('click', (e) => {
@@ -406,7 +406,7 @@ const ScheduleModule = (() => {
     await loadSchedule(); renderTimetable(); renderLessonLog();
     const msg = `${res.added} class${res.added === 1 ? '' : 'es'} added for ${initial}` + (res.skipped ? ` (${res.skipped} already there)` : '');
     if (typeof diuToast === 'function') diuToast(msg, 'success', 4000);
-    if (window.api && window.api.notify) window.api.notify.send('📅 Routine imported', msg, true);
+    if (window.api && window.api.notify) window.api.notify.send('Routine imported', msg, true);
   }
 
   function escHtml(str) {
