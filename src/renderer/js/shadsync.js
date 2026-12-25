@@ -377,6 +377,9 @@ const ShadSyncModule = (() => {
 
   async function exportBaete() {
     const btn = document.getElementById('btn-shadsync-report');
+    // EXPORT-LABEL (25 Dec): after one export the button read "Export BAETE Report" with no icon, wider than
+    // before, so the whole header row shifted. Its own icon and words come back instead.
+    const label = btn.innerHTML;
     btn.textContent = 'Exporting...';
     btn.disabled = true;
     
@@ -412,8 +415,10 @@ const ShadSyncModule = (() => {
       </body>
     `;
 
-    const res = await window.api.shadsync.exportPdf(fullHtml);
-    btn.textContent = 'Export BAETE Report';
+    let res;
+    try { res = await window.api.shadsync.exportPdf(fullHtml); }
+    catch (_) { res = { ok: false, error: '' }; }   // the button never stays disabled on "Exporting..."
+    btn.innerHTML = label;
     btn.disabled = false;
     
     // SWEEP-TEXT: say where the PDF went (the reply names the place: Desktop, Documents or home

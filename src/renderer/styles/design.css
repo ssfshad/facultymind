@@ -1350,6 +1350,11 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
   border-radius: var(--ui-r-sm); background: var(--ui-bad-soft); color: var(--ui-bad);
   font-size: var(--ui-fs-xs); font-weight: 600; white-space: nowrap;
 }
+/* BADGE-GAP (25 Dec): the first redesign pass styled this mark as "the span after the CLO code" (inline-block,
+   lowercase with a capital first letter). That rule outweighs the badge's own, so the icon touched the words
+   and, with an icon in front, the capital was lost ("below threshold"). The badge's own layout wins here. */
+#shadsync-clo-list .ss-below-badge { display: inline-flex; text-transform: none; vertical-align: middle; }
+#shadsync-clo-list .ss-below-badge .fm-icon { width: 12px; height: 12px; }
 .at-risk-check .fm-icon { width: 14px; height: 14px; }
 .ss-join-source[data-source="printed"] { color: var(--ui-text-2) !important; }
 .ss-join-source[data-source="suggested"] { color: var(--ui-warn) !important; }
