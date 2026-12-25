@@ -3816,3 +3816,15 @@ html.theme-transitioning *::after {
 .fm-status-check { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: var(--fm-warn-bg); color: var(--fm-warn-text); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .fm-status-unchecked { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: rgba(142,142,147,0.14); color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .syl-co-row .fm-status-ok, .syl-co-row .fm-status-gap { white-space: nowrap; }
+/* Question-paper table (BLOOM-ROWS): "Please confirm", where a level came from, "Or" alternatives */
+.clo-level-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.clo-level-controls { display: inline-flex; align-items: center; gap: 6px; }
+.clo-confirm-badge { display: inline-block; padding: 2px 8px; border-radius: var(--fm-radius-pill); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.clo-confirm-badge.amber { background: var(--fm-warn-bg); color: var(--fm-warn-text); }
+.clo-confirm-badge.red { background: var(--fm-gap-bg); color: var(--fm-gap-text); }
+.clo-confirm-btn { padding: 2px 8px; border-radius: var(--fm-radius-sm); border: 1px solid var(--fm-border-soft); background: transparent; color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.clo-confirm-btn:hover { background: var(--accent-primary); color: #fff; border-color: transparent; }
+.clo-level-note { font-size: 11px; color: var(--fm-warn-text); line-height: 1.4; }
+.clo-level-source { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+.clo-alt-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: var(--fm-radius-pill); background: var(--bg-input); color: var(--text-dim); font-size: 10px; font-weight: 700; }
+.clo-alt-row td, .clo-section-row td { padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--text-dim); background: var(--bg-input); }
