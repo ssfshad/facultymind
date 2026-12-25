@@ -324,7 +324,7 @@ const ChatModule = (() => {
 
       if (!micPressed) {   // released while the microphone was starting: a click, not a hold
         stream.getTracks().forEach(t => t.stop());
-        window.chatSync.appendAiMsg('🎤 Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
+        window.chatSync.appendAiMsg('Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
         return;
       }
       mediaRecorder.start(100); // collect in 100ms chunks
@@ -349,7 +349,7 @@ const ChatModule = (() => {
 
     await new Promise(r => (mediaRecorder.onstop = r));
     if (Date.now() - recStartedAt < 500) {
-      window.chatSync.appendAiMsg('🎤 Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
+      window.chatSync.appendAiMsg('Hold the mic button while you speak, then let go. I will turn your words into text you can edit before sending.');
       return;
     }
 

@@ -48,13 +48,13 @@ const SettingsModule = (() => {
       const { available } = await window.api.ai.checkOllama();
       if (available) {
         ollamaStatus.innerHTML =
-          `<span style="color:#10B981;font-weight:600;">🟢 Ollama is running</span>
+          `<span class="status-line ok"><span class="status-dot ok" aria-hidden="true"></span>Ollama is running</span>
            <span style="color:var(--text-dim);font-size:12px;margin-left:8px;">
-             Local AI is available — Bloom's tasks will use it automatically.
+             Local AI is available. Student-data tasks use it automatically.
            </span>`;
       } else {
         ollamaStatus.innerHTML =
-          `<span style="color:#F59E0B;font-weight:600;">🟡 Ollama not detected</span>
+          `<span class="status-line warn"><span class="status-dot warn" aria-hidden="true"></span>Ollama not detected</span>
            <span style="color:var(--text-dim);font-size:12px;margin-left:8px;">
              Install Ollama and run <code style="background:var(--bg-input);padding:1px 5px;border-radius:3px;">ollama pull qwen2.5:3b-instruct</code> to enable local AI.
            </span>`;
@@ -80,7 +80,7 @@ const SettingsModule = (() => {
       const modelId = modelInput?.value?.trim();
       if (!modelId) return;
       await window.api.ai.setOllamaModel(modelId);
-      btnApply.textContent = 'Saved ✓';
+      btnApply.textContent = 'Saved';
       setTimeout(() => { btnApply.textContent = 'Apply'; }, 2000);
     });
 
@@ -128,7 +128,7 @@ const SettingsModule = (() => {
 
         if (result.ok) {
           buttons.forEach(b => b.classList.toggle('active', b.dataset.model === model));
-          const label = { 'claude-login': 'Claude (my login)', claude: 'Claude API', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: '🖥 Local AI' }[model] || model;
+          const label = { 'claude-login': 'Claude (my login)', claude: 'Claude API', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'Local AI' }[model] || model;
           if (statusEl) statusEl.textContent = `Switched to ${label}`;
           if (badgeEl)  badgeEl.textContent  = label;
           setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 3000);
@@ -168,7 +168,7 @@ const SettingsModule = (() => {
       if (clientSecInput) clientSecInput.value = '';
 
       if (statusEl) {
-        statusEl.textContent = '✓ Google credentials saved to credential store. You can now connect Gmail in Email Intel.';
+        statusEl.textContent = 'Google credentials saved to the Windows credential store. You can now connect Gmail in Email Intel.';
         statusEl.style.color = '#34d399';
       }
       btnSave.disabled = false;
@@ -280,7 +280,7 @@ const SettingsModule = (() => {
       const selected = orCustom?.value?.trim() || orSelect?.value;
       if (!selected) return;
       await window.api.ai.setOpenRouterModel(selected);
-      btnApply.textContent = 'Saved ✓';
+      btnApply.textContent = 'Saved';
       setTimeout(() => { btnApply.textContent = 'Apply'; }, 2000);
     });
 
@@ -290,7 +290,7 @@ const SettingsModule = (() => {
       if (!key) { if (orKeyStatus) { orKeyStatus.textContent = 'Enter a key first.'; orKeyStatus.style.color = '#f87171'; } return; }
       await window.api.keys.save('openrouter', key);
       if (orKeyInput) orKeyInput.value = '';
-      if (orKeyStatus) { orKeyStatus.textContent = '✓ Key saved to credential store.'; orKeyStatus.style.color = '#34d399'; }
+      if (orKeyStatus) { orKeyStatus.textContent = 'Key saved to the Windows credential store.'; orKeyStatus.style.color = '#34d399'; }
       setTimeout(() => { if (orKeyStatus) orKeyStatus.textContent = ''; }, 3000);
       await loadKeyStatus();
     });
@@ -311,8 +311,8 @@ const SettingsModule = (() => {
       <div class="key-status-row">
         <span class="ks-label">${label}</span>
         ${keys[service]
-          ? '<span class="ks-set">✓ Set</span>'
-          : '<span class="ks-unset">✗ Not set</span>'
+          ? '<span class="ks-set"><span class="status-dot ok" aria-hidden="true"></span>Set</span>'
+          : '<span class="ks-unset"><span class="status-dot" aria-hidden="true"></span>Not set</span>'
         }
       </div>
     `).join('');
@@ -413,10 +413,10 @@ const SettingsModule = (() => {
     if (!el) return;
     const s = await window.api.studentKey.status();
     if (!s.ok) { el.textContent = ''; return; }
-    if (s.encrypted && !s.loaded) el.textContent = '✗ Key missing on this computer — student names are hidden. Restore it from your recovery file.';
+    if (s.encrypted && !s.loaded) el.textContent = 'Key missing on this computer: student names are hidden. Restore it from your recovery file.';
     else if (!s.loaded) el.textContent = 'No key yet.';
-    else if (s.backedUpAt) el.textContent = `✓ Key active · recovery saved ${new Date(s.backedUpAt).toLocaleString()}`;
-    else el.textContent = '⚠ Key active · no recovery file saved yet';
+    else if (s.backedUpAt) el.textContent = `Key active. Recovery file saved ${new Date(s.backedUpAt).toLocaleString()}.`;
+    else el.textContent = 'Warning: the key is active but no recovery file is saved yet. Save one so a new laptop can read your students\' names.';
   }
 
   function setupDbButtons() {

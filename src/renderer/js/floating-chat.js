@@ -138,7 +138,9 @@ const FloatingChat = (() => {
     if (!file) return;
 
     filePreview.classList.remove('hidden');
-    filePreview.innerHTML = `<span class="fc-file-chip">📄 ${escHtml(file.name)} <button id="fc-file-remove">✕</button></span>`;
+    const fileIco = typeof window.fmIcon === 'function' ? window.fmIcon('file-text') : '';
+    const xIco = typeof window.fmIcon === 'function' ? window.fmIcon('x') : 'Remove';
+    filePreview.innerHTML = `<span class="fc-file-chip">${fileIco} ${escHtml(file.name)} <button id="fc-file-remove" title="Remove the file" aria-label="Remove the file">${xIco}</button></span>`;
     const removeBtn = document.getElementById('fc-file-remove');
     if (removeBtn) removeBtn.addEventListener('click', clearFile);
 
@@ -204,8 +206,8 @@ const FloatingChat = (() => {
         const r =await window.api.vault.saveFile({ name: pf.name, mime: pf.file.type, data: new Uint8Array(await pf.file.arrayBuffer()) });
         window.chatSync.removeThinking(thinkId);
         if (!r.ok) { window.chatSync.appendAiMsg(/locked/i.test(String(r.error || '')) ? 'FacultyMind is locked. Enter your PIN, then attach the file again.' : 'The file was not saved to your Vault. Try again; if it keeps failing, add it from the Vault screen.'); return; }
-        window.DashActions.showResult({ text: `🔐 Saved **${pf.name}** to your Vault (encrypted). Ask me "open ${pf.name} from the vault" any time.`,
-          data: { action: 'vault:changed', buttons: [{ label: '📎 Open file', action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }] } });
+        window.DashActions.showResult({ text: `Saved **${pf.name}** to your Vault (encrypted). Ask me "open ${pf.name} from the vault" any time.`,
+          data: { action: 'vault:changed', buttons: [{ label: 'Open file', action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }] } });
         return;
       }
       if (pendingFile) {

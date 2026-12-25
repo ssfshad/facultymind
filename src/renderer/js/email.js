@@ -423,11 +423,11 @@ const EmailModule = (() => {
   function rowInner(email) {
     const config = getCategoryConfig(email.ai_category);
     const badge = email.ai_category
-      ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category)}</span>`
+      ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${esc(email.ai_category)}</span>`
       : '';
     // EMAIL-P7: an unread dot and a paperclip, each with words for screen readers
     const unread = email.unread ? '<span class="email-unread-dot" role="img" aria-label="Unread" title="Unread"></span>' : '';
-    const clip = email.has_attachment ? '<span class="email-clip" role="img" aria-label="Has attachments" title="Has attachments">📎</span>' : '';
+    const clip = email.has_attachment ? `<span class="email-clip" role="img" aria-label="Has attachments" title="Has attachments">${icon('paperclip')}</span>` : '';
     return `
           <div class="email-avatar">${esc(email.from_name ? String(email.from_name).charAt(0).toUpperCase() : '?')}</div>
           <div class="email-body">
@@ -436,7 +436,7 @@ const EmailModule = (() => {
               ${badge}
             </div>
             <div class="email-subject">${esc(email.subject)}</div>
-            <div class="email-preview">${esc(email.ai_summary ? '✨ ' + email.ai_summary : email.snippet)}</div>
+            <div class="email-preview">${email.ai_summary ? '<span class="email-summary-tag">Summary</span> ' + esc(email.ai_summary) : esc(email.snippet)}</div>
           </div>
           <div class="email-meta">${clip}<span class="email-time" data-t="${esc(email.received_at || '')}" title="${esc(fullTime(email.received_at))}">${esc(timeLabel(email.received_at))}</span></div>`;
   }
@@ -451,7 +451,7 @@ const EmailModule = (() => {
   }
 
   function filterBannerInner() {
-    return `<span class="email-filter-text">🔎 ${esc(filterText)}</span>
+    return `<span class="email-filter-text">${icon('search')} ${esc(filterText)}</span>
       <button type="button" class="btn-email-filter-clear">Show all</button>`;
   }
 
@@ -560,16 +560,15 @@ const EmailModule = (() => {
     return (n / 1024 / 1024).toFixed(1) + ' MB';
   }
 
+  // UI-DARK pass 2: line icons (js/icons.js) in the text colour, not emoji
+  function icon(name) { return typeof window.fmIcon === 'function' ? window.fmIcon(name) : ''; }
   function fileIcon(mime, name) {
-    if (/calendar|ics/.test(mime) || /\.ics$/i.test(name)) return '📅';   // EMAIL-P6: invites named as such
-    if (/rfc822/.test(mime) || /\.eml$/i.test(name)) return '✉️';
-    if (/pdf/.test(mime) || /\.pdf$/i.test(name)) return '📕';
-    if (/^image\//.test(mime)) return '🖼️';
-    if (/sheet|excel|csv/.test(mime) || /\.(xlsx?|csv)$/i.test(name)) return '📊';
-    if (/word|document/.test(mime) || /\.docx?$/i.test(name)) return '📄';
-    if (/presentation|powerpoint/.test(mime) || /\.pptx?$/i.test(name)) return '📽️';
-    if (/zip|rar|7z|compressed/.test(mime)) return '🗜️';
-    return '📎';
+    mime = String(mime || ''); name = String(name || '');
+    if (/calendar|ics/.test(mime) || /\.ics$/i.test(name)) return icon('info');   // EMAIL-P6: invites named as such
+    if (/rfc822/.test(mime) || /\.eml$/i.test(name)) return icon('message');
+    if (/^image\//.test(mime)) return icon('eye');
+    if (/pdf|sheet|excel|csv|word|document|presentation|powerpoint/.test(mime) || /\.(pdf|xlsx?|csv|docx?|pptx?)$/i.test(name)) return icon('file-text');
+    return icon('paperclip');
   }
 
   async function openEmail(id) {
@@ -633,7 +632,7 @@ const EmailModule = (() => {
         </div>
         ${atts.length ? `
           <div class="email-attachments">
-            <div class="email-att-title">📎 ${atts.length} attachment${atts.length > 1 ? 's' : ''}</div>
+            <div class="email-att-title">${icon('paperclip')} ${atts.length} attachment${atts.length > 1 ? 's' : ''}</div>
             <div class="email-att-list">
               ${atts.map((a, i) => `
                 <div class="email-att" data-i="${i}">

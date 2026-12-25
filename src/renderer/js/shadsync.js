@@ -159,7 +159,8 @@ const ShadSyncModule = (() => {
       if(isRed) colorClass = 'danger';
       else if(isAmber) colorClass = 'warning';
       
-      const badge = isRed ? `<span style="background:var(--danger);color:#fff;padding:2px 6px;border-radius:10px;font-size:10px;margin-left:8px">BELOW THRESHOLD</span>` : '';
+      // UI-DARK pass 2: sentence case and the warning icon, in the sheet's danger colour (design.css)
+      const badge = isRed ? `<span class="ss-below-badge">${typeof window.fmIcon === 'function' ? window.fmIcon('alert') : ''}Below threshold</span>` : '';
       
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-light)">
@@ -217,7 +218,7 @@ const ShadSyncModule = (() => {
       ...Object.entries(data.clo).filter(([, clo]) => clo.below_threshold).map(([code, clo]) => riskRow(code, clo)),
       // COs computed straight from a marks sheet carry their own below-threshold lists
       ...Object.entries(data.co).filter(([, co]) => co.below_threshold && co.students_below && co.students_below.length).map(([code, co]) => riskRow(code, co)),
-    ].join('') || '<div class="at-risk-empty"><span class="at-risk-check">✓</span> No CLOs broadly failing standard thresholds.</div>';
+    ].join('') || `<div class="at-risk-empty"><span class="at-risk-check">${typeof window.fmIcon === 'function' ? window.fmIcon('check') : ''}</span> No CLO is below the attainment threshold.</div>`;
     
     document.getElementById('shadsync-at-risk').innerHTML = atRiskHtml;
   }
