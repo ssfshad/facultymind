@@ -127,14 +127,18 @@
     window.sharedHistory = window.sharedHistory || [];
     const b = startSend(text, window.sharedHistory.length > 0);
     let branch;
-    window.sharedHistory.push({ role: 'user', content: text });
+    const userEntry = { role: 'user', content: text };
+    window.sharedHistory.push(userEntry);
     const th = window.chatSync.appendThinking();
     try {
       const r = await window.api.ai.send(text, {}, { history: window.sharedHistory.slice(0, -1) });
       window.chatSync.removeThinking(th);
       if (!r.ok) { window.sharedHistory.pop(); say(`⚠️ ${r.error || 'DASH could not answer.'}`); return; }
       branch = r.branch;
-      window.sharedHistory.push({ role: 'assistant', content: r.text });
+      // CHAT-KEEP-LOCAL (PRIV-EMAIL-HISTORY / PRIV-ATTACH): a turn main kept local (email text, a student file, a
+      // picture) is flagged in the shared history, as chat.js and floating-chat.js do; main also recognises it unflagged
+      if (r.keepLocal === 'student') userEntry.keepLocal = 'student';
+      window.sharedHistory.push(r.keepLocal ? { role: 'assistant', content: r.text, keepLocal: r.keepLocal } : { role: 'assistant', content: r.text });
       showResult(r);
     } catch (e) {
       window.chatSync.removeThinking(th);
@@ -257,8 +261,9 @@
         const r = await withThinking('Fetching the email…', () => window.api.email.get(id));
         if (!r.ok) return say(`⚠️ Could not fetch it: ${r.error}`);
         const d = r.data || {};
-        let body = String(d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-        if (!body && d.html) body = '(This email is formatted; press "Open in Email" to see it as sent.)';
+        // EMAIL-FULL-HTML: the text main decoded (an HTML-only email too); the raw HTML is never shown here
+        let body = String(r.plain || d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+        if (!body && d.html) body = '(This email has no text to show here; press "Open in Email" to see it as sent.)';
         const cut = body.length > 6000;
         const atts = (d.attachments || []).map((a, i) => ({ a, i }));
         const buttons = [{ label: '✉️ Open in Email', action: `email:open:${id}` }];

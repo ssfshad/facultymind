@@ -32,8 +32,12 @@
  * EMAIL-P5 (2026-12-25, audit D5/D6/D21/D30): a send that finishes late marks only the draft it sent;
  *   Reply-To / To / Cc are read as address lists (every Reply-To address gets the reply; a reply to the
  *   teacher's own sent mail goes to whom it was sent); a draft holding "[date]" or "[your name]" is not
- *   sent; long headers are kept within the 998-character line limit; Gmail errors come back as a sentence
- *   a teacher can act on; the text can be edited by hand (updatePendingText: a new draft id each time).
+ *   sent; Gmail errors come back as a sentence a teacher can act on; the text can be edited by hand
+ *   (updatePendingText: a new draft id each time).
+ *
+ * EMAIL-HEADERS (2026-12-25): email-backend folds long headers (RFC 5322), so References and Subject go out
+ *   whole (they used to be cut to fit 998 characters here); several recipients keep their names; a new email can
+ *   go to someone the teacher has only written to (the To of sent mail is searched too).
  */
 
 const crypto = require('crypto');
@@ -83,13 +87,10 @@ function pending() {
   return d;
 }
 
-function htmlText(h) {
-  return String(h || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-}
+// EMAIL-HEADERS: the shared text extraction (email-text.js: every entity decoded, scripts and styles dropped, a
+// stub text part next to a real HTML body loses to the HTML), in place of this file's own simpler copy
 function emailText(e) {
-  return String(e.text || htmlText(e.html) || e.snippet || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return require('./email-text').messageText(e || {}).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // EMAIL-P8 (D23): one rule for "student mail", shared by the email files (student-mail.js). A student's mail
@@ -150,13 +151,17 @@ function replyRecipients(email, self = new Set()) {
 }
 
 /**
- * The To value handed to email-backend. One recipient: "Name <addr>". Several: bare addresses, because
- * email-backend's encodeAddress reads a whole To value as ONE "Name <addr>" and so merged a list into a
- * single wrong address (D6); a value that does not end in ">" passes it untouched.
+ * The To value handed to email-backend: "Name <addr>" (or the bare address) for every recipient. EMAIL-HEADERS:
+ * email-backend reads it as an address list now, so several recipients keep their names too (they went out as bare
+ * addresses, D6). A name holding a list sign (a comma: "Uddin, Rahim") is quoted so it stays one name.
  */
 function toHeader(list) {
   const P = require('./email-send-parse');
-  return list.length === 1 ? P.formatAddress(list[0]) : list.map(a => a.address).join(', ');
+  return list.map((a) => {
+    const f = P.formatAddress(a);
+    const m = /^(.*) <([^<>]+)>$/.exec(f);
+    return m && /[,;:()]/.test(m[1]) ? `"${m[1]}" <${m[2]}>` : f;
+  }).join(', ');
 }
 const toDisplay = (list) => list.map(a => require('./email-send-parse').formatAddress(a)).join(', ');
 const namesOf = (list) => { const n = list.slice(0, 3).map(a => a.name || a.address); return (n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0] || '') + (list.length > 3 ? ` (+${list.length - 3})` : ''); };
@@ -292,13 +297,15 @@ const when = (e) => Date.parse(e && e.received_at || '') || 0;
 /**
  * Everyone a name can mean, newest first: [{ address, name, emails: [newest first] }].
  * Looks in the cached inbox and, when Gmail is reachable, in the whole mailbox (from:<name>).
- * The teacher's own sent mail is never a match.
+ * The teacher's own sent mail is never a match as a sender. opts.written (a NEW email): someone the teacher has
+ * only written to counts too, from the To of sent mail (EMAIL-HEADERS); such a person has no emails to answer.
  */
-async function findPeople(name, deps = {}) {
+async function findPeople(name, deps = {}, { written = false } = {}) {
   const key = nameKey(name);
   if (!key.address && !key.words.length) return { people: [], searched: false };
   const hits = recentList().filter(e => senderMatches(key, e));
-  const q = key.address ? `from:${key.address}` : `from:(${key.words.join(' ')})`;
+  const who = key.address ? key.address : `(${key.words.join(' ')})`;
+  const q = written ? `{from:${who} to:${who}}` : `from:${who}`;
   const more = await searchGmail(q, deps);
   if (more) hits.push(...more.filter(e => senderMatches(key, e)));
   const byAddr = new Map();
@@ -309,6 +316,16 @@ async function findPeople(name, deps = {}) {
     const p = byAddr.get(a);
     if (!p.name && e.from_name && e.from_name !== e.from_email) p.name = String(e.from_name);
     if (!p.emails.some(x => x.id === e.id)) p.emails.push(e);
+  }
+  if (written) {
+    const P = require('./email-send-parse');
+    for (const e of [...recentList(), ...(more || [])]) {
+      if (!(e.labels || []).includes('SENT')) continue;
+      for (const r of P.parseAddressList(e.to)) {
+        if (byAddr.has(r.address) || !senderMatches(key, { from_email: r.address, from_name: r.name })) continue;
+        byAddr.set(r.address, { address: r.address, name: r.name || '', emails: [] });
+      }
+    }
   }
   const people = [...byAddr.values()].map(p => ({ ...p, emails: p.emails.sort((x, y) => when(y) - when(x)) }))
     .sort((a, b) => when(b.emails[0]) - when(a.emails[0]));
@@ -538,7 +555,7 @@ async function handleSend(intent, deps = {}) {
   let to = req.toAddress, toName = req.toName;
   if (!to && toName) {
     // D22: whole-word match in the cached inbox and in Gmail history; two people -> ask which
-    const { people } = await findPeople(toName, deps);
+    const { people } = await findPeople(toName, deps, { written: true });
     if (people.length > 1) {
       const list = people.slice(0, 5);
       state.awaiting = { toName, saying: req.saying, subject: req.subject, at: state.now(), choices: list.map(p => ({ address: p.address, name: p.name })) };
@@ -665,48 +682,15 @@ function placeholdersIn(text) {
 }
 const listWords = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] || '');
 
-// RFC 5322 2.1.1: no header line longer than 998 characters. email-backend writes References and Subject on one
-// line each and flattens line breaks, so they are made to fit here (it cannot fold them, see the notes).
-const MAX_LINE = 998;
+// EMAIL-HEADERS (2026-12-25): fitReferences and fitSubject are gone. They cut the References list and shortened the
+// subject (with "…") to keep each on one 998-character line; email-backend folds long headers now (RFC 5322 2.2.3),
+// so both go out whole. The To line folds too, so its length no longer limits the number of recipients.
 
-/** The thread's References, trimmed to fit one line with the parent id: the first id and the newest ones stay. */
-function fitReferences(references, parent = '') {
-  const ids = [...new Set(String(references || '').split(/\s+/).filter(Boolean))].filter(x => x !== parent);
-  const room = MAX_LINE - 'References: '.length - (parent ? parent.length + 1 : 0);
-  if (ids.join(' ').length <= room) return ids.join(' ');
-  const head = ids[0].length < room ? [ids[0]] : [];
-  let len = head.length ? ids[0].length : -1;
-  const tail = [];
-  for (let i = ids.length - 1; i > (head.length ? 0 : -1); i--) {
-    if (len + 1 + ids[i].length > room) break;
-    tail.unshift(ids[i]);
-    len += 1 + ids[i].length;
-  }
-  return [...head, ...tail].join(' ');
-}
-
-/** The subject, shortened (with "…") until its Subject line fits: ASCII as is, anything else as one UTF-8 encoded word. */
-function fitSubject(subject) {
-  const s = String(subject || '').replace(/[\r\n]+/g, ' ').trim();
-  const fits = (x) => {
-    const full = /^re:/i.test(x) ? x : `Re: ${x}`;   // what email-backend writes (it adds "Re: ")
-    return /^[\x20-\x7e]*$/.test(full) ? `Subject: ${full}`.length <= MAX_LINE
-      : 'Subject: =?UTF-8?B??='.length + Math.ceil(Buffer.byteLength(full, 'utf8') / 3) * 4 <= MAX_LINE;
-  };
-  if (fits(s)) return s;
-  const chars = [...s];
-  let lo = 0, hi = chars.length;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (fits(chars.slice(0, mid).join('').trimEnd() + '…')) lo = mid; else hi = mid - 1; }
-  return chars.slice(0, lo).join('').trimEnd() + '…';
-}
-
-/** The To line email-backend will write, or why it cannot be written. */
+/** Why the To line cannot be written, or ''. */
 function toLineProblem(d) {
   const to = String(d.to || '');
   if (!to || !(d.recipients || []).length) return 'This draft has no recipient.';
-  const name = (d.recipients.length === 1 && d.recipients[0].name) || '';
-  const len = 'To: '.length + (/^[\x20-\x7e]*$/.test(name) ? to.length + 2 : Math.ceil(Buffer.byteLength(name, 'utf8') / 3) * 4 + 12 + d.recipients[0].address.length + 3);
-  return len > MAX_LINE ? `There are too many recipients for one email (${d.recipients.length}). Send it from Gmail, or to fewer people.` : '';
+  return '';
 }
 
 /** A Gmail send failure as a sentence a teacher can act on (the raw error text is never shown). */
@@ -764,8 +748,9 @@ async function sendPending(draftId, { byWords = false } = {}) {
   if (bad) return { ok: false, error: bad };
   d.status = 'sending';   // a second press while this one is in flight fails above
   try {
-    await state.sendReply({ threadId: d.threadId, inReplyToMessageId: d.rfcMessageId, references: fitReferences(d.references, d.rfcMessageId),
-      to: d.to, subject: fitSubject(d.subject), body: d.body });
+    // EMAIL-HEADERS: References and Subject whole; email-backend folds them (and keeps the parent id last)
+    await state.sendReply({ threadId: d.threadId, inReplyToMessageId: d.rfcMessageId, references: d.references,
+      to: d.to, subject: d.subject, body: d.body });
   } catch (e) {
     if (d.status === 'sending') { d.status = 'draft'; d.touchedAt = state.now(); }
     return { ok: false, error: sendErrorText(e) };   // no content and no raw error in any log
@@ -847,5 +832,5 @@ module.exports = {
   configure, noteEmail, reset, pending, startDraft, startNewDraft, setBody, markSent, discard,
   pickEmail, nameIn, followUp, hasRecentEmail, followUpIntent, handleReply, handleSend, handleDraft, handleFollowUp, revise,
   sendPending, discardPending, updatePendingText, card, isStudentEmail, findAddress, findPeople, senderMatches, nameKey, awaitingAddress,
-  replyRecipients, selfAddresses, placeholdersIn, fitReferences, fitSubject, sendErrorText, TTL_MS, AWAIT_MS, MAX_LINE,
+  replyRecipients, selfAddresses, placeholdersIn, sendErrorText, TTL_MS, AWAIT_MS,
 };

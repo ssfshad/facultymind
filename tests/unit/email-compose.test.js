@@ -118,7 +118,7 @@ describe('EMAIL-P4: the audit\'s stub phrases now draft for real', () => {
     assert.match(ai.calls[0].message, /asking for the transcript/);
     const g = deps.gmail.calls;
     assert.equal(g.list.length, 1);
-    assert.equal(g.list[0].q, 'from:(registrar)');
+    assert.equal(g.list[0].q, '{from:(registrar) to:(registrar)}');   // EMAIL-HEADERS: a new email may go to someone only written to
     assert.ok(g.get.every(c => c.format === 'metadata'), 'headers only');
     assert.equal(g.send.length, 0, 'the look-up never sends');
   });

@@ -389,6 +389,7 @@ function rowFrom(id, data) {
     body:        '',
     from_name:   from.name || 'Unknown',
     from_email:  from.email,
+    to:          decodeMimeWords(header(headers, 'To')),   // EMAIL-HEADERS: who a sent email went to (drafting finds them)
     received_at: toIso(header(headers, 'Date'), data.internalDate),
     internal_date: Number(data.internalDate) || null,   // EMAIL-P3: Gmail's receive time, the "is it new" mark
     labels,
@@ -426,7 +427,7 @@ async function listPage(gmail, q, max, { pageToken = null, reuse = null } = {}) 
     try {
       const detail = await gmail.users.messages.get({
         userId: 'me', id: msg.id, format: 'metadata',
-        metadataHeaders: ['From', 'Subject', 'Date', 'Content-Type'],
+        metadataHeaders: ['From', 'To', 'Subject', 'Date', 'Content-Type'],   // EMAIL-HEADERS: To, for people only written to
       });
       return rowFrom(msg.id, detail.data || {});
     } catch (err) {
@@ -751,21 +752,61 @@ function extractBody(payload) {
 const oneLine = (v) => String(v || '').replace(/[\r\n]+/g, ' ').trim();   // header injection guard
 const ASCII = /^[\x20-\x7e]*$/;
 
-/** "Re: <subject>" once; RFC 2047 encoded word when the subject is not plain ASCII (Bangla). */
+/** "Re: <subject>" once; RFC 2047 encoded words when the subject is not plain ASCII (Bangla). */
 function replySubject(subject) {
   const s = oneLine(subject) || '(no subject)';
   return /^re:/i.test(s) ? s : `Re: ${s}`;
 }
+
+// EMAIL-HEADERS (2026-12-25): long headers are folded (RFC 5322 2.2.3), never cut. A line is broken before a
+// space once it would pass 78 characters (998 is the hard limit), and unfolding (dropping the CRLF) gives the value
+// back exactly. Text that is not ASCII becomes UTF-8 encoded words of at most 75 characters (RFC 2047 2), each holding
+// whole characters (RFC 2047 5) and separated by a space, so the header folds between encoded words; a decoder
+// drops the space between two encoded words.
+const FOLD_AT = 78;
+const WORD_BYTES = 42;   // 42 bytes -> 56 base64 characters -> a 68-character encoded word ("Subject: " + one fits in 78)
+
+function encodeWords(text) {
+  const chunks = [];
+  let cur = '';
+  for (const ch of String(text)) {
+    if (cur && Buffer.byteLength(cur + ch, 'utf-8') > WORD_BYTES) { chunks.push(cur); cur = ''; }
+    cur += ch;
+  }
+  if (cur) chunks.push(cur);
+  return chunks.map(c => `=?UTF-8?B?${Buffer.from(c, 'utf-8').toString('base64')}?=`).join(' ');
+}
+/** A header value as written: ASCII as it is (a run of 900+ characters with no space, which no fold could break, is encoded too). */
 function encodeHeader(v) {
   const s = oneLine(v);
-  return ASCII.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf-8').toString('base64')}?=`;
+  return ASCII.test(s) && !/\S{900}/.test(s) ? s : encodeWords(s);
 }
-// A display name in Bangla is encoded; the <address> part stays as it is.
-function encodeAddress(addr) {
-  const m = /^(.*?)\s*<([^>]+)>$/.exec(addr);
-  if (!m || !m[1]) return addr;
-  const name = m[1].replace(/^"|"$/g, '');
-  return ASCII.test(name) ? `"${name.replace(/"/g, '')}" <${m[2]}>` : `${encodeHeader(name)} <${m[2]}>`;
+/** "Name: value" folded before spaces so that no line passes 78 characters where a space allows a break. */
+function foldHeader(name, value) {
+  const lines = [];
+  let line = `${name}:`;
+  for (const w of String(value).split(' ').filter(Boolean)) {
+    if (line.length > name.length + 1 && line.length + 1 + w.length > FOLD_AT) { lines.push(line); line = ''; }
+    line += ` ${w}`;
+  }
+  lines.push(line);
+  return lines.join('\r\n');
+}
+// EMAIL-HEADERS: a To value with one address or a list ("A <a@x>, B <b@y>, c@z"): every display name quoted, or
+// encoded when it is not ASCII; the <address> parts stay as they are. Before, a list was read as ONE "Name <addr>"
+// and the first recipients became the display name of the last. One "Name <addr>" with no other address in front
+// stays one address, so a comma in the name ("Uddin, Rahim <r@x>") is part of the name, as before.
+function encodeAddress(value) {
+  const P = require('./email-send-parse');
+  const v = oneLine(value);
+  const one = /^([^<>@]*?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(v);
+  const list = one ? [{ name: P.decodeWords(one[1].trim().replace(/^"([\s\S]*)"$/, '$1')), address: one[2] }] : P.parseAddressList(v);
+  if (!list.length) return v;
+  return list.map(({ name, address }) => {
+    const n = String(name || '').replace(/[\r\n]+/g, ' ').trim();
+    if (!n) return address;
+    return ASCII.test(n) ? `"${n.replace(/["\\]/g, '')}" <${address}>` : `${encodeWords(n)} <${address}>`;
+  }).join(', ');
 }
 
 /**
@@ -778,14 +819,15 @@ function buildReplyRaw({ to, subject, body, inReplyTo, references, isNew = false
   const dest = oneLine(to);
   if (!dest) throw new Error('No recipient for the reply.');
   const parent = oneLine(inReplyTo);
-  const refs = [...new Set([...oneLine(references).split(/\s+/), parent].filter(Boolean))].join(' ');
+  // RFC 5322 3.6.4: the parent's References, then the parent's own id (each id once; an id no line could hold is dropped)
+  const refs = [...new Set(oneLine(references).split(/\s+/).filter(x => x && x !== parent && x.length < 900)), ...(parent ? [parent] : [])].join(' ');
   const text = String(body || '').replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n');
   const b64body = (Buffer.from(text, 'utf-8').toString('base64').match(/.{1,76}/g) || []).join('\r\n');
   const lines = [
-    `To: ${encodeAddress(dest)}`,
-    `Subject: ${encodeHeader(isNew ? (oneLine(subject) || '(no subject)') : replySubject(subject))}`,
+    foldHeader('To', encodeAddress(dest)),
+    foldHeader('Subject', encodeHeader(isNew ? (oneLine(subject) || '(no subject)') : replySubject(subject))),
     ...(parent ? [`In-Reply-To: ${parent}`] : []),
-    ...(refs ? [`References: ${refs}`] : []),
+    ...(refs ? [foldHeader('References', refs)] : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',
@@ -949,6 +991,7 @@ module.exports = {
   sendReply,        // EMAIL-REPLY
   buildReplyRaw,
   replySubject,
+  encodeAddress, foldHeader,   // EMAIL-HEADERS
   // EMAIL-MEMORY
   getGmailClient, listMessageIds, listSent, fetchFullMessages, toMemoryRecord, htmlToText,
 };

@@ -898,6 +898,13 @@ function setupIpcHandlers() {
     else mainWindow?.maximize();
   });
   ipcMain.on('window:close', () => mainWindow?.close());
+  // TITLEBAR-THEME: the native caption buttons (the SHELL-P4 overlay) follow the theme. Dark is what the window
+  // opens with; light uses the light page background and a dark grey for the symbols. No overlay on macOS.
+  const TITLEBAR_COLOURS = { dark: { color: '#09090b', symbolColor: '#a1a1aa' }, light: { color: '#f9fafb', symbolColor: '#52525b' } };
+  ipcMain.on('window:titlebar-theme', (_, theme) => {
+    if (process.platform === 'darwin' || !mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') return;
+    try { mainWindow.setTitleBarOverlay({ ...TITLEBAR_COLOURS[theme === 'light' ? 'light' : 'dark'], height: 48 }); } catch (_) { /* a window without the overlay */ }
+  });
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
@@ -1006,6 +1013,11 @@ function setupIpcHandlers() {
     return result;
   });
 
+  // EMAIL-MIDCHAT: a drafting ask that points back at the conversation ("draft an email about this", "write that
+  // as an email", "... what we discussed") stays with the chat model, which has the history; the draft handler has not.
+  const CHAT_BACKREF = /\b(this|these|those|above)\b|\b(that|it)\s+(as|into|in)\b|\b(about|of|on|with|from)\s+(that|it)\b|\b(that|it)\W*$|\bwhat (we|you|i)\b.{0,20}\b(discussed|said|talked|wrote|written|covered)\b|\b(our|the) (chat|conversation|discussion)\b/;
+  const CHAT_TIME_THIS = /\bthis (morning|afternoon|evening|night|week|weekend|month|semester|term|year|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/g;
+
   // DASH-1: which rule hits are routed in the middle of a conversation
   function midChatCommand(hit, message) {
     const t = String(message).toLowerCase();
@@ -1013,6 +1025,10 @@ function setupIpcHandlers() {
     switch (hit.intent) {
       case 'EMAIL_ATTACHMENT_SAVE': case 'EMAIL_SEARCH': case 'EMAIL_FOCUS': case 'REMINDER_LIST': case 'REMINDER_CANCEL': case 'VAULT_DELETE': case 'SCHEDULE_QUERY': case 'LESSON_LOG': case 'SHADSYNC_QUERY':
         return true;
+      // EMAIL-MIDCHAT: a rule sentence the code can read ("only show me emails from Rahim"; not "I usually ignore
+      // emails from the library"), and a drafting ask with no recipient yet (the handler asks who it goes to)
+      case 'EMAIL_RULE':   return !!require('../modules/email/email-filter').parseRuleCommand(message);
+      case 'EMAIL_DRAFT':  return !CHAT_BACKREF.test(t.replace(CHAT_TIME_THIS, ' '));
       case 'REMINDER_SET': return /^(please\s+)?(remind me|set (a |an )?reminder)\b/.test(t) && quick();
       case 'VAULT_SAVE':   return /\b(save|store|keep|vault)\b/.test(t) && quick();
       case 'VAULT_SEARCH': return quick();
@@ -1539,7 +1555,11 @@ function setupIpcHandlers() {
       if (!activeKeystore) throw new Error('No keystore available.');
       const data = await getEmailCached(activeKeystore, id);
       try { require('../modules/email/notifications').setLastEmail(data && data.id ? data : id); } catch (_) { /* tracking only */ }
-      return { ok: true, data };
+      // EMAIL-FULL-HTML: the readable text as the backend decodes it (email-text.messageText: an HTML-only email
+      // becomes text too), for DASH's "Show whole email"; the Email screen keeps using data.text / data.html
+      let plain = '';
+      try { plain = require('../modules/email/email-text').messageText(data || {}); } catch (_) { plain = ''; }
+      return { ok: true, data, plain };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
@@ -1634,10 +1654,11 @@ function setupIpcHandlers() {
                        ...notif.emailButtons(id, d.attachments || []).slice(2)];
 
       const addr = String(d.from_email || '').toLowerCase();
-      const student = notif.quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }) === 'Students'
-        || /@(s|std)\.diu\.edu\.bd$/.test(addr)
-        || (/@diu\.edu\.bd$/.test(addr) && /\d/.test(addr.split('@')[0]))
-        || /\b\d{3}-\d{2}-\d{3,5}\b/.test(`${addr} ${subject} ${body}`)
+      // EMAIL-TRIAGE-ORDER: the one student-mail rule (student-mail.js: sender, Reply-To, To and Cc addresses, a DIU ID
+      // or a known student in the text, the address itself included), plus what a summary has always also kept
+      // local: a student address written in the text, and any student-record words
+      const student = require('../modules/email/student-mail').isStudentMail(d, { text: `${addr}\n${body}` })
+        || notif.quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }) === 'Students'
         || piiGuard.isStudentDataText(`${subject}\n${body}`);
 
       const codeSummary = (why) => {
