@@ -6,6 +6,10 @@ working rules: [.claude/CLAUDE.md](.claude/CLAUDE.md) · Definition of done:
 
 ## NEXT UP (updated end of every session)
 
+**2026-12-25 (Claude, home PC).** Everything pushed so work can continue on another machine: start with [docs/HANDOVER-2026-12-25.md](docs/HANDOVER-2026-12-25.md). New code goes on `fable/dec25`; the congress build stays `v1.0.0-rc1`.
+- [x] Installer hash re-checked; the copy installed on the home PC has the same app code as RC1 (its features were not tested).
+- [ ] Competition laptop install + timing, two rehearsals, backup video, printing: still open.
+
 **2026-12-23 (Claude, home PC).** Demo kit only, no `src` change, so the RC1 tag and hash still match.
 - [x] Slide + poster (PNG/PDF re-rendered): Bloom's 67.7% real / 85.4% synthetic added; privacy bullets now state the DASH redaction exception (also in showreel). Scripts: privacy answers matched to SECURITY-STATEMENT, stale branch/`npm run dev` steps now use the installed RC1, DEMO-SCRIPT (the 5:00 one) figures updated.
 - [x] D4: tagline is now "The whole accreditation flow runs offline". D1: stage stays on Claude (my login). D15: slot and poster size not known.
