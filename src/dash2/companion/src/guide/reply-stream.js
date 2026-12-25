@@ -163,7 +163,9 @@ class ReplyStream {
   }
 
   emit(text) {
-    const t = String(text).replace(/\s+/g, ' ').trim();
+    // A line the model ended with a line break and no full stop ("360" on its own line, then the working) is
+    // a sentence: without this the bubble read "360 Fifteen percent of 2400 is 360." (live, 2026-12-25).
+    const t = String(text).replace(/([^\s.!?…:;,])[ \t]*\r?\n+[ \t]*(?=\S)/g, '$1. ').replace(/\s+/g, ' ').trim();
     if (!t || this.muted) return [];
     this.spoken.push(t);
     return [{ type: 'speech', text: t }];

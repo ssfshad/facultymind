@@ -138,6 +138,18 @@ function check(a, r, mainView) {
   return why;
 }
 
+// A program an ask opened is closed again: only instances that started after this run began, so one the
+// person already had open is never touched. Names are checked against a plain pattern before use.
+const benchStart = new Date();
+function closeStartedSince(names, since) {
+  if (process.platform !== 'win32') return;
+  const safe = names.filter((n) => /^[A-Za-z0-9_.-]{1,40}$/.test(n));
+  if (!safe.length) return;
+  const script = '$since = [datetime]::Parse("' + since.toISOString() + '").ToLocalTime(); Get-Process -Name ' + safe.map((n) => "'" + n + "'").join(',')
+    + ' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $since } | Stop-Process -Force -ErrorAction SilentlyContinue';
+  try { execFileSync('powershell', ['-NoProfile', '-Command', script], { windowsHide: true, timeout: 15000 }); } catch (_) { /* nothing to close */ }
+}
+
 // Whatever happens, the app this run started is stopped and the bench folder is taken away again.
 let finish = async (code) => { removeBenchDir(); process.exit(code); };
 
@@ -216,6 +228,7 @@ let finish = async (code) => { removeBenchDir(); process.exit(code); };
     const log = readLog(logFile, logFrom);
     if (a.settle && !log.route) log.route = 'FacultyMind';
     results.push({ id: a.id, group: a.group, ask: a.ask, pass: why.length === 0, why, first_s: r.first == null ? null : +(r.first / 1000).toFixed(1), done_s: +(r.ms / 1000).toFixed(1), cards: r.cards, ...log, says: (r.final || r.hints[r.hints.length - 1] || '').slice(0, 160) });
+    if (a.closeApps) closeStartedSince(a.closeApps, benchStart);
     say((why.length ? 'FAIL ' : 'ok   ') + a.id.padEnd(18) + String((r.ms / 1000).toFixed(1) + ' s').padEnd(9) + (log.route || '').padEnd(22) + (why.length ? why.join('; ') : ''));
     await ask({ action: 'dismiss' }).catch(() => {});
     await sleep(1800);
