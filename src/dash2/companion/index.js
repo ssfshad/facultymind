@@ -1781,7 +1781,8 @@ function registerIpc() {
     if (p && (p.action === 'teach-me' || p.action === 'wish-keep')) {
       guideDismiss('teach');
       if (!learnOn()) { flash('Learning is off in DASH Settings, so I cannot keep that.', 4000); return; }
-      const how = agent && agent.last && agent.last.source === 'voice' ? 'voice' : 'typed';
+      const stuck = lastCannot();
+      const how = stuck && stuck.source === 'voice' ? 'voice' : 'typed';
       try { if (p.action === 'teach-me') getTeach().start(how); else getTeach().keep(how); } catch (e) { routeLog('teach: ' + e.message); }
       return;
     }
@@ -4218,11 +4219,18 @@ function getLearned() {
 }
 // DASH-TEACH: the conversation after "I cannot do that yet" (src/teach.js). The last "cannot" is the agent's.
 let teachFlow = null;
+let plainCant = null;            // a plain answer that said it cannot: { request, source, endedAt }
+// The newest thing DASH said it could not do: the agent's own "cannot", or a plain answer's.
+function lastCannot() {
+  const a = agent && agent.last && agent.last.cant ? { request: agent.last.request, source: agent.last.source, endedAt: agent.last.endedAt } : null;
+  if (!a) return plainCant;
+  return plainCant && plainCant.endedAt > a.endedAt ? plainCant : a;
+}
 function getTeach() {
   if (!teachFlow) {
     teachFlow = createTeach({
       howtos: getLearn().howtos,
-      lastCant: () => (agent && agent.last && agent.last.cant ? { request: agent.last.request, endedAt: agent.last.endedAt } : null),
+      lastCant: lastCannot,
       say: (line, source) => sayLong(line, source === 'voice' ? 'voice' : 'typed', Date.now(), 'teach'),
       log: (m) => routeLog(m),
     });
@@ -4924,7 +4932,8 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
     let fgBefore = null;
     if (launchesThenAsks(text)) { try { fgBefore = await getGuide().foreground(); } catch (_) { fgBefore = null; } }
     reflexTurn = { source, heardAt };
-    try { out = await r.handle(text, { final: true, heardAt, uttId, keyed: !openMicSource(source) }); } catch (e) { console.log('[reflex] ' + e.message); }
+    // typed: a typed line is whole as sent; the reflex layer holds none of it for a next line (REFLEX-TYPED-HOLD).
+    try { out = await r.handle(text, { final: true, heardAt, uttId, keyed: !openMicSource(source), typed: source === 'typed' }); } catch (e) { console.log('[reflex] ' + e.message); }
     reflexTurn = null;
     routeLog('reflex: ' + (out ? 'fired ' + (out.fired || 0) + (out.brainText ? ', rest "' + out.brainText.slice(0, 80) + '"' : '') + (out.down ? ', down' : '') : 'no answer') + ' for "' + text.slice(0, 80) + '"');
     if (out && out.fired && out.brainText && launchesThenAsks(text)) { const fg = await awaitNewWindow(fgBefore, 8000, (launchClause(text) || {}).app || ''); routeLog('waited for the opened window: ' + (fg ? '"' + String(fg.title || '').slice(0, 40) + '" (' + (fg.process || '') + ')' : 'none came in 8 s')); }
@@ -5231,7 +5240,12 @@ async function answerPlain(text, source, heardAt, opts = {}) {
     const spoken = rs.spoken.join(' ').trim() || String(answer || '').trim();
     // Cut off with "stop" while it was still answering: nothing more pops up.
     if (speechStoppedAt > t0) { outcome = 'stopped'; return; }
-    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', style: opts.style || undefined, actions: [{ id: 'dismiss', label: 'OK' }], sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
+    // DASH-CANT: "I can't place a phone call from here." An honest answer to something asked to be DONE, and a
+    // dead end unless it leads somewhere: the same two ways forward as the agent's own "I cannot do that yet".
+    const cannot = mayHandOver && learnOn() && HandsRoute.saysCannot(text, spoken);
+    if (cannot) { plainCant = { request: String(text || ''), source, endedAt: Date.now() }; routeLog('the answer says it cannot: Teach me is offered'); }
+    const answerButtons = cannot ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
+    send('guide:bubble', { text: spoken || 'I did not get an answer back.', anchor: 'knot', task: 'ask', kicker: cannot ? 'not yet' : undefined, style: opts.style || undefined, actions: answerButtons, sessionId: null, speak: source === 'voice' && !said ? spoken : undefined });
   } catch (e) {
     outcome = 'error';
     // The raw text goes to the log and to "Tell the maintainer"; the bubble says what to do.

@@ -29,6 +29,21 @@ const { createWarm } = require('../guide/assignment-watch');
 const GUIDE_OPEN = /^(?:(?:hey|ok|okay|so|um|uh|please|dash|dash|can you|could you|would you)[\s,]+)*(?:how (?:do|can|would|should) (?:i|you|we)|how to|help me|show me|where is|where's|where are|where do i|where can i|walk me through|point (?:at|to|me to)|guide me|teach me)\b/i;
 function opensLikeGuideAsk(text) { return GUIDE_OPEN.test(String(text || '').trim()); }
 
+// A verb with nothing after it, at the end of what was heard ("…and type", "search for", "…say"): in speech
+// the person has paused, and the rest is coming (see handleWords).
+const DANGLING = /(?:^|[\s,.;])(?:(?:can|could|would) you |please |and |then |now |lets |let's )*(?:type|write|enter|search(?: for)?|google(?: search)?|look up|add a note|make a note|remember(?: that)?|remind me(?: to)?|open(?: up)?|go to|launch|make the title say|say|that says)[\s,.!?]*$/i;
+// The verb held for what comes next, or null. -> { index, text }
+// REFLEX-TYPED-HOLD (2026-12-25): a TYPED line is whole when it is sent, so its last word is never a verb
+// waiting for more. Seen live: the typed ask "what does class marks.csv … say" lost its "say" to the hold,
+// and the next ask, six seconds later, began "say make a word document…".
+function heldVerb(last, { keyed = false, typed = false } = {}) {
+  if (typed) return null;
+  // A sentence being dictated may end in any word ("type I love to write"): its last word is text.
+  if (keyed && plainDictation(last)) return null;
+  const m = DANGLING.exec(String(last || ''));
+  return m ? { index: m.index, text: String(last).slice(m.index).replace(/^[\s,.;]+|[\s,.!?]+$/g, '') } : null;
+}
+
 function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, onWillFire, onBrain, onVerb, onSpeak, onIntent, fastrouteClient, spawnFn, routinesFile, onOffer, onOfferClosed, offerDelayMs, onUnavailable, onFocusGuard, refuseSite, searchUrl, focusSelf, rules = true }) {
   const say = log || (() => {});
   // With no classifier key the rules (src/reflex/rules.js) answer the same
@@ -250,7 +265,6 @@ function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, o
   // Norbert Wiener" (live 2026-09-21). The listener ends a segment at the pause,
   // so the verb arrives alone. A verb with nothing after it is held for a few
   // seconds and glued to the front of whatever is said next.
-  const DANGLING = /(?:^|[\s,.;])(?:(?:can|could|would) you |please |and |then |now |lets |let's )*(?:type|write|enter|search(?: for)?|google(?: search)?|look up|add a note|make a note|remember(?: that)?|remind me(?: to)?|open(?: up)?|go to|launch|make the title say|say|that says)[\s,.!?]*$/i;
   const CARRY_MS = 6000;
   // "Open Notepad and type" ... and then the sentence, once Notepad is up (live
   // 2026-11-20: 12 s later, the held "type" was gone and the sentence went to
@@ -285,24 +299,25 @@ function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, o
     const uttId = opts && opts.uttId != null ? String(opts.uttId) : 'default';
     // The talk key or the keyboard, not the open room mic (see router.js decide).
     const keyed = Boolean(opts && opts.keyed);
+    // REFLEX-TYPED-HOLD: a line typed to DASH is complete as it stands. Nothing is glued in front of it and
+    // nothing at its end is held back for a next line.
+    const typed = Boolean(opts && opts.typed);
     if (!enabled()) return Promise.resolve({ handled: false, brainText: final ? text : null });
-    text = withCarry(String(text || ''));
+    text = typed ? String(text || '') : withCarry(String(text || ''));
     if (final) {
       carry = { text: '', at: 0 };
       const clauses = splitClauses(text, { keyed });
       const last = clauses[clauses.length - 1] || '';
-      // A sentence being typed may end in any word ("type I love to write"):
-      // its last word is text, not a verb waiting for more.
-      const m = keyed && plainDictation(last) ? null : DANGLING.exec(last);
+      const m = heldVerb(last, { keyed, typed });
       // The verb is held; anything said before it in the same clause still runs:
       // "create a new note type" runs the new note now and keeps "type" for later.
       if (m) {
         const front = last.slice(0, m.index).trim();
-        carry = { text: last.slice(m.index).replace(/^[\s,.;]+|[\s,.!?]+$/g, ''), at: Date.now() };
+        carry = { text: m.text, at: Date.now() };
         say('[reflex] holding "' + carry.text + '" for what comes next');
         text = clauses.slice(0, -1).concat(front ? [front] : []).join(', ');
         if (!text) return Promise.resolve({ handled: true, brainText: null, held: carry.text });
-      } else if (typePayload(last) === '') {
+      } else if (!typed && typePayload(last) === '') {
         // "Type in.", "Can you type in the notepad?": the verb and where, and
         // the words still to come (live 2026-11-20: "in" and "the notepad" were typed).
         carry = { text: 'type', at: Date.now() };
@@ -432,4 +447,4 @@ function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, o
   return { start, handle, warm, enabled, session, get apps() { return apps; } };
 }
 
-module.exports = { createReflex, opensLikeGuideAsk };
+module.exports = { createReflex, opensLikeGuideAsk, heldVerb };

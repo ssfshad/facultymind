@@ -18,6 +18,35 @@ const DONE_RE = /\[\s*DONE\s*\]/i;
 const CANT_RE = /\[\s*CANT\s*(?::\s*([^\]]{0,200}))?\]/i;
 const DO_HEAD = /\[\s*DO\s*:\s*([a-z][a-z_]{1,40})\s*/gi;
 const LEAK_RE = /<\s*(?:[\w-]+:)?(?:function_calls\s*>|invoke\s+name\s*=|parameter\s+name\s*=|tool_(?:use|call|code)\b)/i;
+// REPLY-INVOKE (2026-12-25): a step written as tool-call markup instead of a [DO:] tag. Seen live:
+//   Checking the folder. <invoke name="list_files"> <parameter name="path">Desktop/x</parameter> </invoke>
+// The intent is plain, so the FIRST such call is read as the action it is (it then goes through the same
+// cards and guards as any other). Everything after it is still dropped: a model that slips into that form
+// goes on to invent the tool's result. Before this, the step was lost and the markup was shown to the person.
+const INVOKE_RE = /<\s*(?:[\w-]+:)?invoke\s+name\s*=\s*["']?(?:DO:)?([a-z][a-z_]{1,40})["']?\s*>([\s\S]*?)<\s*\/\s*(?:[\w-]+:)?invoke\s*>/i;
+const PARAM_RE = /<\s*(?:[\w-]+:)?parameter\s+name\s*=\s*["']?([A-Za-z_]\w{0,40})["']?\s*>([\s\S]*?)<\s*\/\s*(?:[\w-]+:)?parameter\s*>/gi;
+const JSON_LIKE = /^(?:-?\d+(?:\.\d+)?|true|false|null|\[[\s\S]*\]|\{[\s\S]*\})$/;
+const unXml = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+function leakedAction(tail) {
+  const inv = INVOKE_RE.exec(String(tail || ''));
+  if (!inv) return null;
+  const args = {};
+  PARAM_RE.lastIndex = 0;
+  let p;
+  while ((p = PARAM_RE.exec(inv[2]))) {
+    const raw = unXml(p[2].trim());
+    let value = raw;
+    if (JSON_LIKE.test(raw)) { try { value = JSON.parse(raw); } catch (_) { value = raw; } }
+    args[p[1]] = value;
+  }
+  return { name: inv[1].toLowerCase(), args };
+}
+// What of a reply may be shown or spoken: the words before any tool markup, with the tags taken out.
+function visibleText(raw) {
+  const s = String(raw || '');
+  const leak = LEAK_RE.exec(s);
+  return (leak ? s.slice(0, leak.index) : s).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
 const MIN_CHUNK = 24;
 
 function jsonEnd(raw, start) {
@@ -56,6 +85,11 @@ function parseTags(raw) {
     if (end < 0) break;
     try { const args = JSON.parse(text.slice(i, end)); if (args && typeof args === 'object') push(name, args); } catch (_) { /* dropped */ }
     DO_HEAD.lastIndex = end;
+  }
+  // REPLY-INVOKE: no [DO:] tag before the markup, and the reply did not end the task: its first call is the step.
+  if (leak && !out.actions.length && !out.done && out.cant == null) {
+    const a = leakedAction(s.slice(leak.index));
+    if (a) { push(a.name, a.args); out.recovered = out.actions.length > 0; }
   }
   return out;
 }
@@ -107,8 +141,15 @@ class AgentStream {
     return out;
   }
   emit(text) {
-    const t = String(text).replace(/\s+/g, ' ').trim();
-    if (!t || LEAK_RE.test(t)) return [];
+    // Once tool markup has appeared nothing more is words: not the markup, not what follows it. The words in
+    // front of it are still words ("Checking the folder." before a leaked call), where the whole piece used
+    // to be dropped and the raw reply, markup and all, was shown instead.
+    if (this.leaked) return [];
+    let t = String(text);
+    const at = t.search(LEAK_RE);
+    if (at >= 0) { this.leaked = true; t = t.slice(0, at); }
+    t = t.replace(/\s+/g, ' ').trim();
+    if (!t) return [];
     this.spoken.push(t);
     return [t];
   }
@@ -116,4 +157,4 @@ class AgentStream {
   prose() { return this.spoken.join(' ').trim(); }
 }
 
-module.exports = { AgentStream, parseTags, jsonEnd };
+module.exports = { AgentStream, parseTags, jsonEnd, visibleText, leakedAction };

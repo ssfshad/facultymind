@@ -258,6 +258,66 @@ test('an action the model made up comes back with the names of the ones that exi
   assert.match(h.prompts[1], /no such action "teleport"; the actions are: .*file_move/);
 });
 
+// ----------------------------------------------------------- what a live run showed on 2026-12-25 (REPLY-INVOKE)
+test('a step written as tool-call markup is taken as the action it plainly is, and the markup is never shown', async () => {
+  const leaked = 'Checking the folder. <invoke name="list_files"> <parameter name="path">Downloads</parameter> </invoke> <invoke name="DO:list_files"> <parameter name="path">Downloads</parameter> </invoke> The folder has ten files.';
+  const h = harness([leaked, 'One file there: a.txt. [DONE]'], blind);
+  h.w('Downloads/a.txt');
+  await h.agent.run('what is in my downloads folder', 'typed');
+  assert.equal(h.steps(), 2, 'the listing ran and the model answered from it');
+  assert.match(h.prompts[1], /list_files: in .*Downloads.*a\.txt/);
+  assert.match(h.prompts[1], /Write every action as a \[DO:name \{json\}\] tag/);
+  assert.doesNotMatch(h.prompts[1], /The folder has ten files/, 'what the model made up after its call is dropped');
+  for (const b of h.finals) { assert.doesNotMatch(String(b.text), /<|invoke|parameter/); }
+  assert.equal(h.finals[h.finals.length - 1].text, 'One file there: a.txt.');
+});
+
+test('markup with nothing usable in it ends the step in words only, never in markup', async () => {
+  const h = harness(['Looking. <function_calls> <tool_use>broken'], blind);
+  await h.agent.run('what is in my downloads folder', 'typed');
+  const b = h.finals[h.finals.length - 1];
+  assert.equal(b.text, 'Looking.');
+  // The parser on its own: values keep their types, entities are decoded, a [DO:] tag before the markup wins.
+  const p = parseTags('<invoke name="volume"><parameter name="level">30</parameter><parameter name="mute">false</parameter></invoke>');
+  assert.deepEqual(p.actions, [{ name: 'volume', args: { level: 30, mute: false } }]); assert.equal(p.recovered, true); assert.equal(p.muted, true);
+  assert.deepEqual(parseTags('<invoke name="file_write"><parameter name="path">Documents/a &amp; b.txt</parameter><parameter name="text">x &lt; y</parameter></invoke>').actions[0].args, { path: 'Documents/a & b.txt', text: 'x < y' });
+  const both = parseTags('[DO:list_files {"path": "Desktop"}] <invoke name="file_delete"><parameter name="path">#1</parameter></invoke>');
+  assert.deepEqual(both.actions.map((a) => a.name), ['list_files'], 'only the tag is taken when there is one');
+  assert.deepEqual(parseTags('Done. [DONE] <invoke name="file_delete"><parameter name="path">#1</parameter></invoke>').actions, []);
+});
+
+// ------------------------------------------------------------------------------------ DASH-SHIELD in the loop
+test('a screenshot the student shield holds back does not end the task: the step is taken again without it', async () => {
+  let call = 0;
+  const h = harness([], { needsLook: () => true });
+  h.agent.d.llm = () => ({ ready: true, provider: 'claude (desktop)', complete: async (p) => {
+    h.calls.push(p); h.prompts.push(p.turns[0].text); call++;
+    if (p.imageDataUrl) throw new Error('student_shield: That window shows student records, so I did not send it to a cloud AI.');
+    return call === 2 ? 'Looking in Downloads. [DO:list_files {"path": "Downloads"}]' : 'Nothing is in Downloads. [DONE]';
+  } });
+  await h.agent.run('tidy up, starting with what is in downloads', 'typed');
+  assert.ok(h.calls[0].imageDataUrl, 'the first ask carried the screenshot');
+  assert.equal(h.calls[1].imageDataUrl, undefined, 'the second did not');
+  assert.match(h.prompts[1], /shows student records, so you were not given a picture of it/);
+  assert.equal(h.agent.last.outcome, 'ok');
+  assert.equal(h.finals[h.finals.length - 1].text, 'Nothing is in Downloads.');
+});
+
+test('a task that can only go on by looking at that window ends on the shield\'s own line', async () => {
+  const h = harness([], { needsLook: () => true });
+  h.agent.d.llm = () => ({ ready: true, provider: 'gemini', complete: async (p) => {
+    h.calls.push(p);
+    if (p.imageDataUrl) { const e = new Error('That window shows student records, so I did not send it to a cloud AI.'); e.code = 'student_shield'; throw e; }
+    return 'Clicking Save. [DO:click {"id": 1}]';          // insists on the screen every time
+  } });
+  await h.agent.run('click save', 'typed');
+  const b = h.finals[h.finals.length - 1];
+  assert.equal(b.text, 'That window shows student records, so I did not send it to a cloud AI.');
+  assert.equal(h.agent.last.outcome, 'error');
+  assert.ok(h.calls.length <= 6, 'it gives up after two tries, it does not loop');
+  assert.equal(h.sent.filter((s) => s[0] === 'mouse.click').length, 0, 'nothing was clicked unseen');
+});
+
 // ------------------------------------------------------------------------------------------------------ prompt
 test('the prompt names only the actions that are wired, and the base prompt is word for word what it was', () => {
   assert.equal(systemFor([]), SYSTEM);

@@ -27,7 +27,7 @@
 //   howto(goal)                -> steps the person taught DASH for this kind of request, or ''
 //   clock()                    -> the date and time in words, for the prompt
 const { SYSTEM, userTurn } = require('./prompt');
-const { AgentStream } = require('./reply');
+const { AgentStream, visibleText } = require('./reply');
 const { settleSignature } = require('../guide/settle');
 const { plainAskError } = require('../ask-error');
 
@@ -84,6 +84,13 @@ function needsEyes(action, ctx) {
 // What a task has read that is the person's own (DASH-TAINT): after one of these, anything that sends
 // words to the web shows its card first, with exactly what would be sent (hands/consent.js).
 const PRIVATE_READS = new Set(['read_file', 'clipboard_read', 'run_command']);
+// The host's student shield held a call back (src/main/dash2-shield.js): by its code, or by its words when the
+// error crossed a boundary that keeps only the message.
+const SHIELD_RETRIES = 2;
+function shieldHeld(e) {
+  const msg = String((e && e.message) || e || '');
+  return Boolean(e && e.code === 'student_shield') || /^student_shield\b/.test(msg) || /shows student records/i.test(msg);
+}
 const LOCAL_MAX_TOKENS = 700;      // a local model writes slowly: a long reply would outlast the timeout
 const MAX_TOKENS = 4000;           // room for a document written in one action (doc_write)
 
@@ -236,7 +243,21 @@ class HandsAgent {
       const ac = typeof AbortController === 'function' ? new AbortController() : null;
       this.abort = ac;
       try { raw = await withTimeout(llm.complete({ system: this.d.system || SYSTEM, turns: [{ role: 'user', text: prompt }], imageDataUrl: screen.cap ? screen.cap.dataUrl : undefined, json: false, maxTokens: /^local/i.test(String(llm.provider || '')) ? LOCAL_MAX_TOKENS : MAX_TOKENS, onDelta, signal: ac ? ac.signal : undefined }), MODEL_TIMEOUT_MS, 'model'); }
-      catch (e) { if (gen !== this.gen) return; this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(llm && llm.provider, e)); return; }
+      catch (e) {
+        if (gen !== this.gen) return;
+        // DASH-SHIELD: the screenshot was held back because the window in front shows student records. That is
+        // the screen's problem, not the task's: the step is taken again without a picture. Actions that need no
+        // screen still work, and the task can open the window it is really about (seen live 2026-12-25: "open
+        // Phone Link and …" died on a picture of whatever happened to be in front). Twice, then the plain line.
+        if (screen.cap && shieldHeld(e) && (T.shielded || 0) < SHIELD_RETRIES) {
+          T.shielded = (T.shielded || 0) + 1;
+          T.sighted = false;
+          T.note = 'The window in front shows student records, so you were not given a picture of it and will not be. Actions that need no screen work as they are. If the task is about another app or page, open that first (open_app, open_url) and then look; if it is about this window, say in one sentence that you cannot see it and why.';
+          this.d.log('the screenshot was held back (student records in front); taking the step without it');
+          continue;
+        }
+        this.d.log('model failed: ' + clip(e.message, 400)); this.finish('error', plainAskError(llm && llm.provider, e)); return;
+      }
       finally { if (this.abort === ac) this.abort = null; }
       if (gen !== this.gen) return;
       for (const s of rs.end()) this.d.speak(s, said++ === 0);
@@ -248,11 +269,15 @@ class HandsAgent {
         for (const s of reply.feed(raw).concat(reply.end())) this.d.speak(s, said++ === 0);
       }
       const tags = reply.tags();
-      const prose = reply.prose() || clip(String(raw || '').replace(/\[[^\]]*\]/g, ''), 200);
+      // Never the raw reply: tool markup the model wrote as text is not for the person to read (REPLY-INVOKE).
+      const prose = reply.prose() || clip(visibleText(raw), 200);
       const modelMs = this.d.now() - t0;
       this.d.log('step ' + (T.steps + 1) + ' model ' + modelMs + ' ms, window "' + clip(screen.fg && screen.fg.title, 60) + '", ' + screen.elements.length + ' controls: ' + clip(String(raw || reply.raw || ''), 300));
       if (tags.goal && T.history.length === 0) T.goal = tags.goal;
-      if (tags.muted) this.d.log('model wrote tool markup as text; the rest of that reply was dropped');
+      if (tags.muted) {
+        this.d.log('model wrote tool markup as text; ' + (tags.recovered ? 'its first call was taken as the step and the rest dropped' : 'the rest of that reply was dropped'));
+        T.note = 'Write every action as a [DO:name {json}] tag on its own line, exactly as in the instructions. Nothing else is read as an action.';
+      }
       if (tags.emptyType) { this.d.log('model sent an empty type; dropped'); T.note = 'You sent [DO:type] with no text. Never do that: if you do not know what the user wants typed, ask them in one sentence, with no action.'; }
 
       // DASH-CANT: nothing DASH has can do this. It is said once, plainly, and no action written in

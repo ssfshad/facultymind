@@ -44,6 +44,31 @@ test('looksFirst: files, the web, the PC and opening things start without one', 
   for (const t of no) assert.equal(looksFirst(t), false, t);
 });
 
+// What a live run on 2026-12-25 showed.
+test('an ask that begins by going somewhere else starts without a look, whatever it mentions later', () => {
+  for (const t of ['open the Phone Link app, pick Mum from the contacts and press the call button', 'go to gmail and click the first email', 'search youtube for lofi and play the first result',
+    'open settings and tick the dark mode checkbox', 'find the syllabus in downloads and drag it to the desktop', 'make a new folder and select it']) assert.equal(looksFirst(t), false, t);
+  // …unless it is about what is on the screen right now.
+  for (const t of ['open this file', 'find the word budget on this page', 'what does this button do', 'set this cell to bold']) assert.equal(looksFirst(t), true, t);
+  assert.equal(toolAsk('what is the latest stable version of Node.js'), true);
+  assert.equal(toolAsk('what is the most recent LTS release of Ubuntu'), true);
+});
+
+test('saysCannot: a plain answer that says it cannot do what was asked to be DONE', () => {
+  const { saysCannot } = require('../companion/src/hands/route');
+  assert.equal(saysCannot('call my mother on her phone', "Shihan, I can't place a phone call from here. I can open apps, files and websites on this PC, though."), true);
+  assert.equal(saysCannot('order a pizza', 'I cannot order food for you. You could open the restaurant\'s site.'), true);
+  assert.equal(saysCannot('please water the plants', 'I am not able to do anything outside this PC.'), true);
+  assert.equal(saysCannot('book a room for Sunday', "I don't have a way to book rooms yet."), true);
+  // A question answered with "I can't see…" is not a task DASH failed at.
+  assert.equal(saysCannot('what is on my screen', "I can't see your screen from here."), false);
+  assert.equal(saysCannot('how do I insert a table', 'I cannot see Word, but the Insert tab has Table.'), false);
+  // Only the first sentence counts, and an ordinary answer is an ordinary answer.
+  assert.equal(saysCannot('tell my class the quiz moved', 'Sure. Say what the message should read. I can\'t send it without your yes.'), false);
+  assert.equal(saysCannot('call my mother', 'Paris.'), false);
+  assert.equal(saysCannot('', ''), false);
+});
+
 test('needGate: a reply that is the hand-over mark is never released, however it is cut up', () => {
   for (const pieces of [['[NEED]'], ['[', 'NEED', ']'], ['[N', 'EE', 'D]'], ['  [NEED]'], ['[NEED: web]'], ['[ NEED ]'], ['[need]']]) {
     const out = []; const g = needGate((s) => out.push(s));

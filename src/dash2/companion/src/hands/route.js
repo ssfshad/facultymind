@@ -17,7 +17,7 @@ const LEAD = '(?:(?:hey|hi|hello|yo|ok|okay|so|um|uh|please|dash|can you|could y
 
 // ---- questions that need the web: anything current ----
 const LIVE = new RegExp('\\b(?:weather|forecast|temperature (?:in|at|outside|today|tomorrow|now)|is it (?:raining|going to rain|hot|cold)|will it rain|sunrise|sunset|air quality|aqi'
-  + '|news|headlines?|what(?:\'s| is) happening (?:in|with|at)|latest (?:on|about|in|version|news|release|update)|(?:newest|latest|current) (?:version|release|price|rate|score|news)'
+  + '|news|headlines?|what(?:\'s| is) happening (?:in|with|at)|latest (?:on|about|in|news|update)|(?:newest|latest|current|most recent)(?: \\w+){0,2} (?:version|release|price|rate|score|news|model|edition|update)'
   + '|(?:stock|share|gold|fuel|petrol|diesel|dollar|bitcoin|crypto) (?:price|rate)s?|exchange rate|price of|how much (?:is|are|does|do) [^?]{2,60}(?: cost| worth)\\??|(?:usd|dollar|euro|pound|rupee|taka|bdt) (?:to|in) (?:usd|dollars?|euros?|pounds?|rupees?|taka|bdt)'
   + '|score of|who (?:won|is winning|scored)|match (?:result|score|schedule)|fixtures?|league table|standings'
   + '|(?:opening|office|visiting|business) hours|is [^?]{2,40} open (?:today|now|tomorrow)|when does [^?]{2,60} (?:open|close|start|begin|end|release|come out)'
@@ -52,10 +52,27 @@ function toolAsk(text) {
 // ---- does the agent need to see the screen before its first step? ----
 const SCREEN_VERB = new RegExp('^\\s*' + LEAD + '(?:click|double[- ]?click|right[- ]?click|tap|press|hit|scroll|select|highlight|drag|drop|type|paste|undo|redo|zoom|go back|go forward|refresh|reload|close|minimi[sz]e|maximi[sz]e|restore|snap|next|previous|play|pause|resume|skip|submit|fill(?: in| out)?|tick|check the box|uncheck|choose|pick|copy|cut|save|print|reply|forward|scroll)\\b', 'i');
 const SCREEN_THING = /\b(?:the|a|an|my) (?:first|second|third|last|next|top|bottom) (?:one|result|video|link|item|tab|email|message|option|button)\b|\b(?:button|checkbox|drop-?down|menu|search (?:bar|box)|address bar|text box|field|scroll ?bar|dialog|pop-?up)\b/i;
+// An ask that begins by going somewhere else, or by finding something out, does not need the screen as it is
+// now, whatever it goes on to mention: "open Phone Link and press the call button" starts with opening Phone
+// Link. Seen live 2026-12-25: that ask began with a screenshot of the window that happened to be in front.
+const STARTS_ELSEWHERE = new RegExp('^\\s*' + LEAD + '(?:open(?: up)?|launch|start|go to|navigate to|visit|head to|take me to|search|google|look up|find|create|make|write|draft|compose|download|set|turn|switch|what|how much|how many|list|summari[sz]e|read|email|e-mail|message|remind|take a screenshot|lock|restart|shut ?down|mute|unmute)\\b', 'i');
 function looksFirst(text) {
   const t = String(text || '').trim();
   if (!t) return true;
-  return ON_SCREEN_WORDS.test(t) || SCREEN_VERB.test(t) || SCREEN_THING.test(t);
+  if (ON_SCREEN_WORDS.test(t)) return true;
+  if (STARTS_ELSEWHERE.test(t)) return false;
+  return SCREEN_VERB.test(t) || SCREEN_THING.test(t);
+}
+
+// ---- a plain answer that says it cannot ----
+// "I can't place a phone call from here." The answer is honest, and a dead end: the bubble then offers the
+// same two ways forward as the agent's own "I cannot do that yet" (Teach me, Add to my list). Only the first
+// sentence counts, and only for something asked to be DONE: "I can't see your screen" to a question is not it.
+const CANT_SAID = /\bI\s+(?:can(?:'|’)?t|cannot|can not|am not able to|(?:a|')m unable to|am unable to|do(?:n(?:'|’)t| not) have (?:a way|the ability|any way) to)\b/i;
+const ASKS_TO_KNOW = /^\s*(?:(?:hey|ok|okay|so|please|dash)[\s,]+)*(?:what|who|whom|whose|when|where|why|which|how|is|are|was|were|do|does|did|has|have|should|tell me (?:about|what|who|when|where|why|how)|explain|define|describe)\b/i;
+function saysCannot(ask, reply) {
+  const first = String(reply || '').trim().split(/(?<=[.!?])\s+/)[0] || '';
+  return CANT_SAID.test(first) && !ASKS_TO_KNOW.test(String(ask || ''));
 }
 
 // ---- a plain answer that hands the ask to the agent ----
@@ -99,4 +116,4 @@ function needGate(onPiece) {
 // The same decision for a reply that came back whole.
 const isNeed = (text) => NEED_RE.test(String(text || '')) && String(text || '').replace(NEED_RE, '').trim().length < 12;
 
-module.exports = { toolAsk, looksFirst, needGate, isNeed, NEED_LINE, NEED_RE };
+module.exports = { toolAsk, looksFirst, saysCannot, needGate, isNeed, NEED_LINE, NEED_RE };
