@@ -16,6 +16,31 @@ function noteFailure(source, err) {
 }
 function noteSuccess(source) { try { if (tracker) tracker.markUp(source); } catch (_) { /* ok */ } }
 
+// DASH-SHIELD (2026-12-25): FacultyMind's student shield (src/main/dash2-shield.js), set once by the host.
+// Every cloud provider object is wrapped where it is made (createLLMInner), so Gemini-for-screenshots in
+// createLocalLLM is covered too; the local model never is (nothing leaves the PC). Unset (DASH's own
+// tests), nothing changes.
+let shield = null;
+function setShield(s) { shield = s || null; }
+function withShield(llm) {
+  const sh = shield;
+  if (!sh || !llm || typeof llm.complete !== 'function') return llm;
+  const guarded = (fn) => async (params) => {
+    const p = params || {};
+    const turns = Array.isArray(p.turns) ? p.turns : [];
+    const red = sh.text({ system: p.system, turns });   // throws (code student_shield) when the student list cannot be read
+    // The screenshot rides on the last user turn: that turn's own words (window title, controls, the ask) decide.
+    const last = turns[turns.length - 1];
+    if (p.imageDataUrl && !sh.imageAllowed(last && last.text)) { const e = new Error(sh.IMAGE_LINE); e.code = 'student_shield'; throw e; }
+    if (!red.size) return fn(params);   // nothing to redact: the call as it was, streaming untouched
+    const tok = red.restoreStream(p.onToken), del = red.restoreStream(p.onDelta);
+    const out = await fn({ ...p, system: red.system, turns: red.turns, onToken: tok.onDelta, onDelta: del.onDelta });
+    tok.flush(); del.flush();
+    return red.restore(out);
+  };
+  return { ...llm, shielded: true, stream: guarded(llm.stream.bind(llm)), complete: guarded(llm.complete.bind(llm)) };
+}
+
 function stripDataUrl(dataUrl) {
   const m = /^data:(.+?);base64,(.*)$/s.exec(dataUrl || '');
   return m ? { mime: m[1], b64: m[2] } : null;
@@ -398,7 +423,7 @@ function createLLMInner(settings) {
   // ANTHROPIC_API_KEY already in the environment, whatever the settings say.
   // Opt-in because it spends API credits; the key is never written to settings.
   const envClaude = process.env.DASH_COMPANION_CLAUDE_API === '1' && !!process.env.ANTHROPIC_API_KEY;
-  if (!envClaude && hosted && hosted.active()) return hostedLLM()(settings);
+  if (!envClaude && hosted && hosted.active()) return withShield(hostedLLM()(settings));
   const provider = envClaude ? 'anthropic' : settings.provider;
   const keys = settings.apiKeys || {};
   const apiKey = envClaude ? process.env.ANTHROPIC_API_KEY : keys[provider];
@@ -411,7 +436,7 @@ function createLLMInner(settings) {
 
   if (DEBUG) console.log('[DEBUG LLM] createLLM initialized:', { provider, model, isKeyPresent: !!apiKey, ready: !!apiKey && !!model });
 
-  return {
+  return withShield({
     provider, model, apiKey,
     ready: !!apiKey && !!model,
     async stream(params) {
@@ -435,7 +460,11 @@ function createLLMInner(settings) {
       if (provider === 'anthropic') return streamAnthropic(args);
       throw new Error('unknown provider: ' + provider);
     }
-  };
+  });
 }
 
-module.exports = { withDashIdentity, setSourceTracker, setLocalModels, createLLM, createLocalLLM: createLocalLLMWithIdentity, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };
+// DASH-OFFLINE-FAST (2026-12-25): where DASH's Claude answers from. The host's online check (src/modules/ai/online.js)
+// TCP-connects here before trying Claude; kept in this file, the one already cleared to name the cloud providers.
+const CLAUDE_HOST = 'api.anthropic.com';
+
+module.exports = { withDashIdentity, setSourceTracker, setLocalModels, setShield, withShield, CLAUDE_HOST, createLLM, createLocalLLM: createLocalLLMWithIdentity, streamOpenAI, HOSTED_IDLE_AFTER_TEXT_MS, LOOKS_FINISHED, withBusyRetry, isBusy, BUSY_RETRY_MS };

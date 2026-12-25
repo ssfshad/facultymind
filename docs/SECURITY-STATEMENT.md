@@ -34,3 +34,21 @@ Where a claim has an exception, the exception is stated next to it.
 ## Not verified on the installed build
 
 Clean-machine install; Ctrl+Shift+I check on the installed app; live pilot-session log review for cloud requests; SECURITY.md §8 checklist. See `docs/RELEASE-NOTES.md`.
+
+## After 1.0.0-rc1 (branch `fable/dec25`; NOT in the congress build)
+
+Everything above describes the RC1 build and stays true for it. The work below is on `fable/dec25` only. Each row names its tests; none of it has been seen in a live session yet.
+
+| Exception above | What changes | Evidence |
+|---|---|---|
+| 1. DASH cloud calls not redacted | Every DASH call that leaves the PC (Claude through the login or a key, Gemini, the other own-key providers) passes the same PII guard as FacultyMind's own AI path. Known names, name parts, IDs, enrolment numbers and DIU-shaped IDs leave as placeholders and are put back on the laptop, streamed replies included. If the student list cannot be read, nothing is sent. The local model is not redacted: nothing leaves the PC. | `tests/unit/dash2-shield.test.js` (15), `src/dash2/test/llm-shield.test.js` (7) |
+| 2. Hands screenshots not redacted | A DASH screenshot reaches a cloud model only when the text that travels with it (the ask, the window title, the controls Windows lists) names no student and does not read like a roster. Otherwise only a local vision model sees it, or the person is told why. Also, a task that never touches the screen now takes no screenshot at all. | same; `src/dash2/test/agent-blind.test.js` |
+| new: DASH reads files | `read_file` never hands a model the text of a roster, a marks sheet or a file that names three or more students, and refuses when that cannot be checked. A file that only mentions a student is read, and the name leaves as a placeholder. | `tests/unit/dash2-tools-host.test.js` (11), `src/dash2/test/docs.test.js` |
+| new: DASH asks the web | A question that names a student is not sent. Once a task has read a file, the clipboard or a command's output, anything that would send words to the web is shown on a card first. | `tests/unit/dash2-tools-host.test.js`, `src/dash2/test/agent-blind.test.js` |
+
+**Still not guaranteed after this work:**
+- A student who is not in the database and is named in free text, with no ID beside the name.
+- Student data that exists only as pixels in a screenshot (a scanned marks sheet, an app that reports no text to Windows).
+- A marks sheet in a PDF whose columns come out as running text with no IDs.
+- Any surname a student shares holds back a screenshot that shows it, the teacher's own included.
+- Exceptions 3 to 9 above are being worked on separately (`docs/PRODUCTION-PLAN.md`).

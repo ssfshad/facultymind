@@ -108,8 +108,20 @@ async function askVisionInstall(localModel) {
   return r && r.response === 0;
 }
 
+// DASH-SHIELD (2026-12-25): FacultyMind's student guard on DASH's cloud calls (dash2-shield.js). DASH settings'
+// studentShield (no UI; on unless set to false) can turn it off. guard: pii-guard unless a test hands its own.
+function studentShield(guard) {
+  return require('./dash2-shield').createShield({ guard, enabled: () => store.getSettings().studentShield !== false, log: (m) => log('[dash2] ' + m) });
+}
+// DASH-OFFLINE-FAST (2026-12-25): the OS flag first, then a TCP connect to where Claude answers (online.js).
+function onlineCheck() {
+  const { createOnlineCheck, tcpProbe } = require('../modules/ai/online');
+  const isOnline = () => { const { net } = require('electron'); return !(net && typeof net.isOnline === 'function') || net.isOnline(); };
+  return createOnlineCheck({ isOnline, probe: tcpProbe({ host: dash('companion/src/llm').CLAUDE_HOST, port: 443 }) });
+}
+
 function createAiSources(opts = {}) {
-  const { createLLM, createLocalLLM, setSourceTracker, setLocalModels } = dash('companion/src/llm');
+  const { createLLM, createLocalLLM, setSourceTracker, setLocalModels, setShield } = dash('companion/src/llm');
   const aiSourceMod = dash('companion/src/ai-source');
   const localModel = opts.localModel || dash('companion/src/local-model');
   localModelRef = localModel;
@@ -117,6 +129,12 @@ function createAiSources(opts = {}) {
   const appModel = opts.appLocalModel || appLocalModel;
   aiSource = aiSourceMod.create({ file: path.join(dataRoot, 'companion', 'ai-source.json'), onChange: () => { try { send('home:ai', aiSource.status()); } catch (_) { /* ok */ } } });
   setSourceTracker(aiSource);
+  // One shield for every DASH call that leaves the PC: Claude below (completeWithFallback), and the own-key
+  // providers and Gemini in llm.js. Set once here, at start.
+  const shield = opts.shield !== undefined ? opts.shield : studentShield();
+  setShield(shield);
+  const online = opts.online || onlineCheck();
+  const { OFFLINE_LINE } = dash('companion/src/ask-error');
   const announce = () => { try { const line = aiSource.notice(); if (line && companion && companion.flash) companion.flash(line, 7000); } catch (_) { /* ok */ } };
   const flash = (line, ms) => { try { if (companion && companion.flash) companion.flash(line, ms || 7000); } catch (_) { /* overlay gone */ } };
   let localJob = null;
@@ -201,9 +219,10 @@ function createAiSources(opts = {}) {
   function fileDataUrl(file) {
     try { const b = fs.readFileSync(String(file)); return 'data:image/' + (/\.png$/i.test(String(file)) ? 'png' : 'jpeg') + ';base64,' + b.toString('base64'); } catch (_) { return ''; }
   }
-  async function viaOtherSource(p, o) {
+  // onlyLocal: the answer must come from this PC (offline, or the student shield said so).
+  async function viaOtherSource(p, o, onlyLocal) {
     const s = store.getSettings();
-    const local = aiSource.active().source === 'local';
+    const local = !!onlyLocal || aiSource.active().source === 'local';
     // Local is built directly: createLLM only resolves to it when it is the saved choice.
     const llm = local ? createLocalLLM(s) : createLLM(s);
     if (!llm.ready) return null;
@@ -218,12 +237,45 @@ function createAiSources(opts = {}) {
       return null;
     }
   }
+  // DASH-SHIELD: an ask the shield keeps on this PC. A screenshot goes only to a local vision model, and
+  // only when there is one: otherwise the person hears why (the shield's line), not the vision download offer.
+  async function viaLocalOnly(p, o) {
+    if (!aiSource.usable('local')) return null;
+    if (o.image || o.imagePath) {
+      await ensureLocal();
+      const m = localModels();
+      if (!(offline.isVisionModel(m.text) ? m.text : m.vision)) return null;
+    }
+    const r = await viaOtherSource(p, o, true);
+    return r && !r.error ? r : null;
+  }
+  // DASH-OFFLINE-FAST: Claude was marked down because the network was gone. ai-source rests an 'unreachable'
+  // source 2 min; this undoes the mark as soon as the network answers, so offline is remembered 8 s at most.
+  let offlineMark = false;
   async function completeWithFallback(p, o) {
+    o = o || {};
+    if (offlineMark && await online()) { offlineMark = false; aiSource.markUp('claude-code'); announce(); }
     // Claude first: another source answers first only when it is the saved choice or Claude is
     // not usable now (signed out, no login, or marked down after a failure; it is retried later).
     const a = aiSource.active();
     if (a.source && a.source !== 'claude-code') { const r = await viaOtherSource(p, o); if (r) return r; }
-    const r = await ai.complete(p, o);
+    // DASH-OFFLINE-FAST: no network, so no 45 s wait for the Claude CLI to give up: only this PC can answer.
+    if (!(await online())) {
+      aiSource.markDown('claude-code', 'unreachable'); offlineMark = true; announce();
+      const r = aiSource.usable('local') ? await viaOtherSource(p, o, true) : null;
+      return r || { error: 'offline', detail: OFFLINE_LINE };
+    }
+    // DASH-SHIELD: what goes to Claude (login or key) carries placeholders, mapped back here, streamed
+    // pieces included. A screenshot of student records goes to no cloud model. Can't check: nothing goes.
+    let red = null;
+    if (shield) {
+      try { red = shield.text({ system: o.system, prompt: p }); }
+      catch (_) { return (await viaLocalOnly(p, o)) || { error: shield.CODE, detail: shield.UNCHECKED_LINE }; }
+      if ((o.image || o.imagePath) && !shield.imageAllowed(p)) return (await viaLocalOnly(p, o)) || { error: shield.CODE, detail: shield.IMAGE_LINE };
+    }
+    const piece = red && red.size ? red.restoreStream(o.onDelta) : null;
+    let r = await ai.complete(piece ? red.prompt : p, piece ? { ...o, system: red.system, onDelta: piece.onDelta } : o);
+    if (piece && r && !r.error) { piece.flush(); r = { ...r, text: red.restore(r.text) }; }
     if (r && r.error) {
       const reason = r.error === 'no_ai' ? 'signedout' : aiSourceMod.classifyFailure('claude-code', r);
       if (reason) aiSource.markDown('claude-code', reason);
@@ -233,12 +285,32 @@ function createAiSources(opts = {}) {
     } else if (r && !r.error) aiSource.markUp('claude-code');
     return r;
   }
+  // DASH-SHIELD: a warm Claude spare is matched by its system prompt, so it is started with the system prompt
+  // as the ask will send it (redacted first, so the same). Null when the student list can't be read: the ask
+  // will not go to Claude, so nothing is warmed.
+  function warmOptions(o) {
+    if (!shield || !o || typeof o.system !== 'string') return o;
+    try { return { ...o, system: shield.text({ system: o.system }).system }; } catch (_) { return null; }
+  }
+  // DASH-TOOLS (2026-12-25): what DASH's file and web actions ask of FacultyMind.
+  // read_file: a file that holds student records (a roster, a marks sheet, a class list) is not read out at
+  // all. When that cannot be checked this throws, and the action refuses the file: fail closed. With the
+  // shield switched off nothing is held back.
+  function holdsStudentRecords(text) { return shield ? shield.holdsRecords(text) : false; }
+  // web_answer: one Claude Code run that has only the two web tools (src/dash2/src/ai.js research). A question
+  // that names a student is not sent; with no network there is nothing to ask.
+  async function research(question, o) {
+    if (shield && !shield.webQuestionAllowed(question)) return { error: shield.CODE, detail: shield.WEB_LINE };
+    if (!(await online())) return { error: 'offline', detail: OFFLINE_LINE };
+    if (!ai || typeof ai.research !== 'function') return { error: 'no_web', detail: 'Web answers need Claude (my login).' };
+    return ai.research(question, o);
+  }
   if (!opts.noTimers) {
     timers.push(setTimeout(() => refreshAiReady().catch(() => {}), 3000));
     timers.push(setInterval(() => refreshAiReady().catch(() => {}), 60 * 1000));
     for (const t of timers) if (t.unref) t.unref();
   }
-  return { refreshAiReady, completeWithFallback, localModel, createLLM, setupLocal, localModels, visionOffer, ensureLocal, getJob: () => localJob, setJob: (j) => { localJob = j; } };
+  return { refreshAiReady, completeWithFallback, warmOptions, holdsStudentRecords, research, localModel, createLLM, setupLocal, localModels, visionOffer, ensureLocal, getJob: () => localJob, setJob: (j) => { localJob = j; } };
 }
 
 // ── settings the dashboard may change (main-companion.js settingsPatch, minus stats/hosted/sync) ──
@@ -490,7 +562,12 @@ async function start(opts) {
   companion = dash('companion').initCompanion({
     standalone: true,
     desktopComplete: (p, o) => sources.completeWithFallback(p, o),
-    desktopWarm: (o) => ((!aiSource.choice || aiSource.active().source === 'claude-code') ? ai.warm(o) : false),
+    desktopWarm: (o) => { if (aiSource.choice && aiSource.active().source !== 'claude-code') return false; const w = sources.warmOptions(o); return w ? ai.warm(w) : false; },
+    // DASH-TOOLS: an answer from the web; the text inside a file, read by FacultyMind's own readers (PDF,
+    // Word, sheets, slides, pictures by OCR, all on this PC); and whether that text is student records.
+    desktopResearch: (question, o) => sources.research(question, o),
+    readFileText: (buf, name) => require('../modules/vault/vault-text').fileText(buf, name),
+    studentCheck: (text) => sources.holdsStudentRecords(text),
     audioRoot: () => path.join(dataRoot, 'companion', 'audio'),
     // One app, one tray: FacultyMind's icon and name; a tray click opens FacultyMind.
     trayIcon: path.join(__dirname, '..', '..', 'assets', 'icon.ico'),
@@ -596,4 +673,7 @@ module.exports = { start, shutdown, setAppRouter, say, speak, handToDash, DASH_D
   _test: { electronFor, setDataRoot: (d) => { dataRoot = d; shimmedElectron = null; }, getAppRouter: () => appRouter,
     // DASH-W6: the AI sources with fakes for DASH's store, Claude and Ollama; FacultyMind's model getter
     appLocalModel, stopLocalModel,
-    aiSources: ({ dataRoot: d, store: st, ai: a, ...opts }) => { dataRoot = d; store = st; ai = a; return createAiSources({ noTimers: true, ...opts }); } } };
+    // DASH-SHIELD / DASH-OFFLINE-FAST: guard (pii-guard or a fake) builds the real shield, settings switch included;
+    // without one there is no shield (the older host tests have no student database). online: the network check
+    // (an online.js check with fake probes); without one the network is taken as up.
+    aiSources: ({ dataRoot: d, store: st, ai: a, guard, online, ...opts }) => { dataRoot = d; store = st; ai = a; return createAiSources({ noTimers: true, shield: guard ? studentShield(guard) : null, online: online || (async () => true), ...opts }); } } };

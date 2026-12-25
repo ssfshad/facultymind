@@ -62,7 +62,10 @@ function looksFirst(text) {
 // The line added to the answer prompt, and the gate its streamed reply passes through. Until the first
 // few characters show whether the reply is the hand-over mark, nothing is released, so "[NEED]" is never
 // heard or seen. Everything else passes through untouched, in order, with at most one short hold.
-const NEED_LINE = 'You have no tools in this reply and cannot look anything up or do anything on the PC. Never say you will do something ("I will check", "let me open"). If answering properly needs the internet (anything current: weather, news, prices, scores, recent events, what a web page says), the user\'s files or folders, or an action on their PC, reply with exactly [NEED] and nothing else, and DASH will use its tools for it.';
+// The second half was added after a live run on 2026-12-25: "call my mother on her phone" was answered in
+// words ("I can't place phone calls…"), which is honest but a dead end. Handed over, the agent says the same
+// thing and then offers Teach me and Add to my list.
+const NEED_LINE = 'You have no tools in this reply and cannot look anything up or do anything on the PC. Never say you will do something ("I will check", "let me open"). If answering properly needs the internet (anything current: weather, news, prices, scores, recent events, what a web page says), the user\'s files or folders, or an action on their PC, reply with exactly [NEED] and nothing else, and DASH will use its tools for it. The same goes for any request to DO something rather than to say something ("call my mother", "book a room", "print this", "order lunch"): reply with exactly [NEED] even when you think it cannot be done, because DASH\'s tools decide that and then offer the user a way to teach it. A request for words is not that: an explanation, a definition, an opinion, a translation, a joke, a short piece of writing are yours to answer here.';
 const NEED_RE = /^\s*\[\s*NEED\b[^\]]{0,40}\]?/i;
 const COULD_BE_NEED = /^\s*(?:\[(?:\s*(?:N(?:E(?:E(?:D[^\]]{0,40})?)?)?)?)?)?$/i;
 function needGate(onPiece) {
