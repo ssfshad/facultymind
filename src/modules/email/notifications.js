@@ -2,18 +2,15 @@
 
 const { Notification, BrowserWindow } = require('electron');
 const emailBackend = require('./email-backend');
-const { fetchEmails } = emailBackend;
-const { classifyBatch } = require('./email-classifier');
 
 let pollTimer       = null;
-let eodTimer        = null;
 let _keychain       = null;
 let _aiRouter       = null;
 let _isConnected    = false;
 let _cachedEmails   = []; // Last synced inbox snapshot
 
 const POLL_INTERVAL = 2 * 60 * 1000; // 2 minutes
-const suppressedQueue = [];
+const PAGE_SIZE     = 20;
 
 function getRecentEmails() { return _cachedEmails; }
 
@@ -37,9 +34,22 @@ function visible(emails) {
     return { emails: EF.applyFilters(emails, fs), filter: EF.describeFilters(fs) };
   } catch (_) { return { emails, filter: '' }; }
 }
+
+// EMAIL-P3 (audit D13): the list is pushed only when what the person sees changed. A poll that changed
+// nothing, or an inbox that stays empty, sends nothing, so the screen never redraws for no reason.
+let _lastPushed = null;
+function listSignature(emails, filter, more) {
+  return JSON.stringify([filter || '', !!more, (emails || []).map(e => (e ? [e.id, e.subject, e.from_name, e.from_email, e.snippet, e.received_at,
+    !!e.unread, !!e.has_attachment, e.ai_category || '', e.ai_priority || '', e.ai_summary || '', (e.labels || []).join(',')] : null))]);
+}
 function pushInbox(emails) {
   const v = visible(emails);
-  pushToRenderer('email:inbox-update', { emails: v.emails, filter: v.filter });
+  const more = hasMore();
+  const sig = listSignature(v.emails, v.filter, more);
+  if (sig === _lastPushed) return false;
+  _lastPushed = sig;
+  pushToRenderer('email:inbox-update', { emails: v.emails, filter: v.filter, more });
+  return true;
 }
 // A filter was just set or cleared: re-list the cached inbox at once.
 function republish() { pushInbox(_cachedEmails); }
@@ -112,8 +122,6 @@ function classifyInBackground(emails) {
 // open-or-vault for the first 2 attachments. Attachment index i is the index in
 // getEmail(id).attachments, the same array 'email:attachment-at' reads.
 
-let _seen   = new Set();   // message ids already known (announced or present at start)
-let _seeded = false;
 let _fullLoader = null;    // main.js getEmailCached (shared cache → same attachment order)
 
 // FILE-OPS / EMAIL-FOCUS: the email the person last opened or DASH announced ("that attachment" = its attachment).
@@ -181,6 +189,26 @@ function buildAlert(items) {
   return { text, buttons: main ? emailButtons(main.mail.id, main.attachments) : [] };
 }
 
+// EMAIL-P3: clicking the Windows notification brings FacultyMind forward and opens that email
+// (several new emails: the inbox). The renderer listens on 'email:open'.
+function openFromNotification(id) {
+  const win = _getWindow();
+  if (win && !win.isDestroyed()) {
+    try { if (typeof win.isMinimized === 'function' && win.isMinimized() && typeof win.restore === 'function') win.restore(); } catch (_) { /* best effort */ }
+    try { if (typeof win.show === 'function') win.show(); } catch (_) { /* best effort */ }
+    try { if (typeof win.focus === 'function') win.focus(); } catch (_) { /* best effort */ }
+  }
+  pushToRenderer('email:open', { id: id || null });
+}
+
+function showNotification(opts, onClick) {
+  try {
+    const n = new Notification(opts);
+    if (onClick && typeof n.on === 'function') n.on('click', onClick);
+    n.show();
+  } catch (_) { /* notifications unavailable */ }
+}
+
 async function announceNewEmails(mails) {
   // Attachments are looked up only for the few listed non-OTP emails
   const items = await Promise.all(mails.map(async (mail, i) => ({
@@ -194,12 +222,11 @@ async function announceNewEmails(mails) {
     else if (real.length > 1) focus.setList(real.slice(0, MAX_LISTED), { source: 'alert' });
   }
   pushToRenderer('ai:proactive', { text: alert.text, buttons: alert.buttons, source: 'email' });
-  try {
-    const first = items[0].mail;
-    new Notification(items.length === 1
-      ? { title: `📬 New email from ${first.from_name || first.from_email || 'someone'}`, body: first.subject || '' }
-      : { title: `📬 ${items.length} new emails`, body: items.slice(0, MAX_LISTED).map(x => x.mail.subject).join('\n') }).show();
-  } catch (_) {}
+  const first = items[0].mail;
+  showNotification(items.length === 1
+    ? { title: `📬 New email from ${first.from_name || first.from_email || 'someone'}`, body: first.subject || '' }
+    : { title: `📬 ${items.length} new emails`, body: items.slice(0, MAX_LISTED).map(x => x.mail.subject).join('\n') },
+  () => openFromNotification(items.length === 1 ? first.id : null));
 }
 
 // ── EMAIL-MEMORY: save mail to the local memory after each poll ─────────────
@@ -222,80 +249,290 @@ function rememberInBackground() {
     .finally(() => { _memoryRunning = false; });
 }
 
-// ── Full fetch + push (categories follow in the background) ─────────────────
+// ── EMAIL-P3: incremental sync ──────────────────────────────────────────────
+// Gmail says what changed since the last sync (users.history.list from the stored historyId): when nothing
+// changed, no list call is made and nothing is pushed. New mail is mail that ARRIVED: added to the inbox
+// according to the history or, without history, received after the newest mail already known (internalDate
+// high-water mark). Archiving or deleting mail never makes older mail look new (audit D2), and an old message
+// whose headers failed to load once is not announced when it loads later.
+const sync = {
+  seeded: false,         // the first list only learns the inbox (it is never announced)
+  historyId: null,       // where the next users.history.list starts
+  highWater: 0,          // newest internalDate (ms) seen in the inbox
+  known: new Set(),      // ids listed or announced: never announced (again)
+  pendingNew: new Map(), // id -> when: new mail whose headers could not be read yet, announced once they load
+  meta: new Map(),       // id -> list row, reused while the history says the message did not change
+  incomplete: false,     // the last list missed some messages: list again even when the history is quiet
+  window: PAGE_SIZE,     // EMAIL-P7: how many of the newest inbox emails are kept in sync ("Load more" adds a page)
+  nextPageToken: null,   // where the next older page starts (Gmail's pageToken), null at the end of the inbox
+};
+const MAX_WINDOW = 500;  // Gmail lists at most 500 ids in one call
+const PENDING_MS = 30 * 60 * 1000;
+let _syncing = null;
+let _account = null;     // EMAIL-P2: the mailbox the snapshot and categories belong to
 
-async function syncEmails() {
-  if (!_keychain || !_isConnected) return;
+function resetSync() {
+  sync.seeded = false; sync.historyId = null; sync.highWater = 0; sync.known = new Set();
+  sync.pendingNew = new Map(); sync.meta = new Map(); sync.incomplete = false;
+  sync.window = PAGE_SIZE; sync.nextPageToken = null;
+}
+function hasMore() { return !!sync.nextPageToken && sync.window < MAX_WINDOW; }
+
+/** Everything that belongs to the mailbox that was connected: list, categories, sync marks, "it". */
+function forgetMailbox() {
+  _cachedEmails = [];
+  _classified.clear();
+  _lastPushed = null;
+  resetSync();
+  try { focus.reset(); } catch (_) { /* focus is memory only */ }
+}
+
+// ── EMAIL-P2: connection status ─────────────────────────────────────────────
+// 'ok' | 'offline' (Gmail unreachable or failing: the last list stays) | 'rate' | 'expired' (Google ended
+// the sign-in) | 'scope' (reading not allowed) | 'signed-out' | 'error'. The Email screen gets a push
+// when the state changes; an expired sign-in also gets ONE DASH message and stops the poll (audit D11).
+const STATE_FOR_CODE = { OFFLINE: 'offline', SERVER: 'offline', RATE_LIMIT: 'rate', AUTH_EXPIRED: 'expired', SCOPE_MISSING: 'scope', NOT_CONNECTED: 'signed-out', CLIENT: 'error', SETUP: 'error' };
+let _status = { state: 'idle', message: '', lastSync: null };
+
+function setStatus(state, message = '') {
+  const prev = _status.state;
+  _status = { state, message, lastSync: state === 'ok' ? Date.now() : _status.lastSync };
+  if (prev === state) return false;
+  pushToRenderer('email:status', { state, message, lastSync: _status.lastSync });
+  return true;
+}
+
+function onSyncError(err) {
+  const c = typeof emailBackend.classifyGmailError === 'function'
+    ? emailBackend.classifyGmailError(err)
+    : { code: (err && err.code) || 'UNKNOWN', message: String((err && err.message) || err) };
+  const state = STATE_FOR_CODE[c.code] || 'error';
+  const changed = setStatus(state, c.message);
+  if (state === 'expired' || state === 'scope' || state === 'signed-out') {
+    stopPoll();   // nothing works until the person signs in again; polling would only fail every 2 minutes
+    if (changed && state !== 'signed-out') {
+      pushToRenderer('ai:proactive', {
+        text: state === 'expired'
+          ? '📭 Your Gmail sign-in has ended, so I stopped checking your email. Open the Email screen and click Reconnect.'
+          : '📭 FacultyMind is no longer allowed to read your Gmail, so I stopped checking your email. Open the Email screen and click Reconnect.',
+        buttons: [{ label: 'Open Email', action: 'nav:email' }],
+        source: 'email',
+      });
+    }
+  }
+  return c;
+}
+
+/** For DASH and the screen: how fresh the inbox snapshot is. */
+function getSyncStatus() {
+  return { state: _status.state, message: _status.message, lastSync: _status.lastSync, polling: !!pollTimer, account: _account };
+}
+
+const dateOf = (e) => Number(e && e.internal_date) || 0;
+
+/** The new mail among this sync's rows (newest first). page: { order, failed, added } from fetchChanges. */
+function pickNew(rows, { order = [], failed = [], added = null } = {}) {
+  const now = Date.now();
+  const list = rows.filter(e => e && e.id);
+  const newest = list.reduce((m, e) => Math.max(m, dateOf(e)), 0);
+  if (!sync.seeded) {
+    for (const e of list) sync.known.add(e.id);
+    sync.highWater = Math.max(sync.highWater, newest);
+    sync.seeded = true;
+    return [];
+  }
+  const byId = new Map(list.map(e => [e.id, e]));
+  const firstKnown = order.findIndex(id => sync.known.has(id));   // the newest mail already known
+  const aboveKnown = (id) => { const i = order.indexOf(id); return i >= 0 && firstKnown >= 0 && i < firstKnown; };
+  const isNew = (e) => {
+    if (sync.pendingNew.has(e.id)) return true;
+    if (added) return added.has(e.id);
+    if (dateOf(e)) return dateOf(e) > sync.highWater;
+    return aboveKnown(e.id) || (firstKnown < 0 && order.includes(e.id));   // no date (older backends): by position
+  };
+  const fresh = list.filter(e => !sync.known.has(e.id) && isNew(e));
+  // New mail whose headers could not be read this time is announced when it loads.
+  for (const id of failed) {
+    if (sync.known.has(id) || sync.pendingNew.has(id)) continue;
+    const i = order.indexOf(id);
+    const olderIsNew = order.slice(i + 1).some(x => byId.has(x) && dateOf(byId.get(x)) > sync.highWater);
+    if (added ? added.has(id) : (olderIsNew || aboveKnown(id))) sync.pendingNew.set(id, now);
+  }
+  for (const e of list) { sync.known.add(e.id); sync.pendingNew.delete(e.id); }
+  sync.highWater = Math.max(sync.highWater, newest);
+  for (const [id, t] of sync.pendingNew) if (now - t > PENDING_MS) sync.pendingNew.delete(id);
+  if (sync.known.size > 2000) sync.known = new Set([...[...sync.known].slice(-500), ...list.map(e => e.id)]);
+  return fresh;
+}
+
+/** What to show and announce now: { unchanged } or { rows, order, failed, added }. */
+async function fetchChanges(gmail) {
+  const be = emailBackend;
+  let added = null, nextHistoryId = null, touched = null;
+  if (sync.seeded && sync.historyId && typeof be.listHistory === 'function') {
+    try {
+      const h = await be.listHistory(gmail, sync.historyId);
+      if (!h.tooMany) {
+        if (!h.records && !sync.incomplete) {
+          if (h.historyId) sync.historyId = h.historyId;
+          return { unchanged: true };
+        }
+        added = new Set(h.added || []);
+        touched = h.touched || new Set();
+        nextHistoryId = h.historyId || sync.historyId;
+      }
+    } catch (err) {
+      if (err.code !== 'HISTORY_EXPIRED') throw err;   // expired: list in full below
+    }
+  }
+  if (!nextHistoryId) {
+    // first sync, history expired or too many changes: start from the mailbox's current point (read
+    // BEFORE the list, so nothing that arrives in between is missed)
+    if (typeof be.getProfileInfo === 'function') {
+      const p = await be.getProfileInfo(gmail);
+      if (p.email && _account && p.email !== _account) forgetMailbox();   // EMAIL-P2: another account
+      if (p.email) _account = p.email;
+      nextHistoryId = p.historyId || null;
+    }
+    sync.meta.clear();
+  } else {
+    for (const id of touched) sync.meta.delete(id);
+  }
+  // the whole window in one list (the newest page plus any older pages the person loaded), so rows that
+  // shift between pages when mail arrives or goes stay in the list
+  const page = await be.listInbox(gmail, { max: sync.window, reuse: added ? sync.meta : null });
+  sync.meta = new Map(page.rows.map(e => [e.id, e]));
+  sync.historyId = nextHistoryId;
+  sync.incomplete = page.failed.length > 0;
+  sync.nextPageToken = page.nextPageToken || null;
+  return { rows: page.rows, order: page.order, failed: page.failed, added };
+}
+
+/**
+ * EMAIL-P7 "Load more": the next older page (Gmail's pageToken) joins the list and the synced window.
+ * Older mail is never announced as new. -> { ok, added, more } or { ok: false, code, error }
+ */
+async function loadMore() {
+  const be = emailBackend;
+  if (typeof be.getGmailClient !== 'function' || typeof be.listInbox !== 'function') return { ok: false, code: 'UNKNOWN', error: 'Loading more is not available.' };
+  while (_syncing) await _syncing.catch(() => {});   // after the sync that is running, never beside it
+  if (!hasMore()) return { ok: true, added: 0, more: false };
+  _syncing = runLoadMore().finally(() => { _syncing = null; });   // a poll meanwhile waits for it
+  return _syncing;
+}
+
+async function runLoadMore() {
+  const be = emailBackend;
   try {
-    let emails = await fetchEmails(_keychain);
-    if (!emails) return;
-    rememberInBackground();
-    if (emails.length === 0) { _seeded = true; return; }
-    emails = applyCategories(emails);
+    const gmail = await be.getGmailClient(_keychain);
+    if (!gmail) { const e = new Error('Gmail not connected'); e.code = 'NOT_CONNECTED'; throw e; }
+    const have = new Set(_cachedEmails.map(e => e.id));
+    const page = await be.listInbox(gmail, { max: PAGE_SIZE, pageToken: sync.nextPageToken, offset: _cachedEmails.length });
+    const rows = applyCategories(page.rows.filter(e => !have.has(e.id)));
+    for (const e of rows) { sync.known.add(e.id); sync.meta.set(e.id, page.rows.find(r => r.id === e.id)); }
+    sync.window = Math.min(MAX_WINDOW, sync.window + page.order.length);
+    sync.nextPageToken = page.nextPageToken || null;
+    if (page.failed.length) sync.incomplete = true;
+    _cachedEmails = _cachedEmails.concat(rows);
+    pushInbox(_cachedEmails);
+    classifyInBackground(_cachedEmails);
+    return { ok: true, added: rows.length, more: hasMore() };
+  } catch (err) {
+    const c = onSyncError(err);
+    return { ok: false, code: c.code, error: c.message };
+  }
+}
 
-    // Push full inbox to renderer (handles both initial load and refresh)
+/** One sync: list what changed, push it if the screen would change, announce new mail. */
+async function runSync() {
+  const be = emailBackend;
+  try {
+    let page;
+    if (typeof be.getGmailClient === 'function' && typeof be.listInbox === 'function') {
+      const gmail = await be.getGmailClient(_keychain);
+      if (!gmail) { const e = new Error('Gmail not connected'); e.code = 'NOT_CONNECTED'; throw e; }
+      page = await fetchChanges(gmail);
+    } else {
+      // older backends and test doubles: the plain list, new mail by position
+      const rows = await be.fetchEmails(_keychain);
+      page = rows ? { rows, order: rows.map(e => e && e.id), failed: [], added: null } : { unchanged: true };
+    }
+    setStatus('ok');
+    rememberInBackground();
+    if (page.unchanged) return { ok: true, changed: false };
+
+    const emails = applyCategories(page.rows);
+    const fresh = pickNew(emails, page);
     _cachedEmails = emails;
-    pushInbox(emails);
+    const changed = pushInbox(emails);
     classifyInBackground(emails);
 
-    // DASH-5 / BUG-E3: new = not seen before. The first fetch only fills the set (the
-    // existing inbox is never announced). Ids are marked seen before any await, so an
-    // overlapping poll cannot announce the same email twice.
-    const firstSync = !_seeded;
-    const newEmails = firstSync ? [] : emails.filter(e => e && e.id && !_seen.has(e.id));
-    for (const e of emails) if (e && e.id) _seen.add(e.id);
-    _seeded = true;
-    if (_seen.size > 500) _seen = new Set(emails.map(e => e.id));
-
-    const announce = visible(newEmails.filter(e => !isAdvert(e))).emails;
+    const announce = visible(fresh.filter(e => !isAdvert(e))).emails;
     if (announce.length > 0) {
       pushToRenderer('email:new-count', { count: announce.filter(e => e.ai_category !== 'OTP').length });
       await announceNewEmails(announce);
-      for (const mail of announce) if (mail.ai_category !== 'OTP') suppressedQueue.push(mail);
     }
+    return { ok: true, changed };
   } catch (err) {
-    if (!err.message.includes('not connected') && !err.message.includes('refresh_token')) {
-      console.error('[Email Monitor] Polling error:', err.message);
-    }
+    // EMAIL-P2: the snapshot is kept (offline shows the last list); the screen and DASH hear the kind once
+    const c = onSyncError(err);
+    if (!['NOT_CONNECTED', 'AUTH_EXPIRED', 'OFFLINE'].includes(c.code)) console.error('[Email Monitor] Polling error:', c.code);
+    return { ok: false, error: c.message, code: c.code };
   }
+}
+
+/** The 2-minute poll (only while connected). Two at once never run: the second joins the first. */
+function syncEmails() {
+  if (_syncing) return _syncing;
+  if (!_keychain || !_isConnected) return Promise.resolve({ ok: false, code: 'NOT_CONNECTED', error: 'Gmail not connected' });
+  _syncing = runSync().finally(() => { _syncing = null; });
+  return _syncing;
+}
+
+/** A sync the person asked for (Email screen opened, Refresh, DASH): runs even before the poll started. */
+function syncNow() {
+  if (_syncing) return _syncing;
+  if (!_keychain) return Promise.resolve({ ok: false, code: 'NOT_CONNECTED', error: 'Gmail not connected' });
+  _syncing = runSync().finally(() => { _syncing = null; });
+  return _syncing;
 }
 
 // ── Start the monitor ─────────────────────────────────────────────────────────
 
-let _assistantOn = () => false;
+function startPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(syncEmails, POLL_INTERVAL);
+}
+function stopPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+/**
+ * EMAIL-P2 (audit D15): signed out. The poll stops and nothing of the old mailbox stays in memory: the
+ * inbox snapshot, AI categories, new-mail marks and the focus ("it"). main.js clears the message cache.
+ */
+function signOut() {
+  stopPoll();
+  _isConnected = false;
+  _account = null;
+  forgetMailbox();
+  setStatus('signed-out', '');
+}
 
 function startEmailMonitor(keychain, aiRouter, opts = {}) {
   _keychain  = keychain;
   _aiRouter  = aiRouter;
-  if (typeof opts.assistantOn === 'function') _assistantOn = opts.assistantOn;
   if (typeof opts.getWindow === 'function') _getWindow = opts.getWindow;
 
-  if (pollTimer) clearInterval(pollTimer);
-  if (eodTimer)  clearInterval(eodTimer);
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 
   // Check if Gmail is connected before starting
   keychain.getKey('gmail_refresh').then(token => {
     if (!token) return; // not connected — stay silent
     _isConnected = true;
-
-    // Immediate first sync
-    syncEmails();
-
-    // Recurring poll every 2 minutes
-    pollTimer = setInterval(syncEmails, POLL_INTERVAL);
-
-    // End-of-day snooze summary at 5 PM
-    eodTimer = setInterval(() => {
-      const now = new Date();
-      if (now.getHours() === 17 && suppressedQueue.length > 0) {
-        new Notification({
-          title: '💤 End of Day Summary',
-          body:  `You snoozed ${suppressedQueue.length} emails today. They are in your Smart Inbox.`,
-        }).show();
-        suppressedQueue.length = 0;
-      }
-    }, 10 * 60 * 1000);
-
+    syncEmails();       // immediate first sync
+    startPoll();        // then every 2 minutes
   }).catch(() => {});
 }
 
@@ -304,10 +541,10 @@ function setConnected(keychain, aiRouter) {
   _keychain    = keychain;
   _aiRouter    = aiRouter;
   _isConnected = true;
-  _seeded      = false;   // (re)connected: the next fetch only learns the inbox
+  resetSync();          // (re)connected: the next fetch only learns the inbox
   if (!pollTimer) {
     syncEmails();
-    pollTimer = setInterval(syncEmails, POLL_INTERVAL);
+    startPoll();
   }
 }
 
@@ -319,5 +556,6 @@ function setContext(keychain, aiRouter) {
 function rememberInbox(emails) { _cachedEmails = emails; }
 function getKeychain() { return _keychain; }   // EMAIL-SEARCH: the DASH search handler reuses the connected keychain
 
-module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
-  setFullLoader, emailButtons, buildAlert, announceNewEmails, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories };
+module.exports = { visible, republish, startEmailMonitor, setConnected, syncEmails, syncNow, getRecentEmails, applyCategories, classifyInBackground, setContext, rememberInbox, quickCategory,
+  setFullLoader, emailButtons, buildAlert, announceNewEmails, getKeychain, setLastEmail, getLastEmail, loadAttachments, setMemorySync, categoryFor, classifiedCategories,
+  signOut, getSyncStatus, loadMore, hasMore };

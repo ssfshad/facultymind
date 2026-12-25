@@ -1,14 +1,20 @@
 const { google } = require('googleapis');
 const http = require('http');
-const url = require('url');
+const crypto = require('crypto');
 const { shell } = require('electron');
+// EMAIL-P6: one way to turn mail into text (charsets, entities, HTML), shared with the rest of the app
+const { decodeEntities, htmlToText, decodeBytes, decodeMimeWords, messageText } = require('./email-text');
 
-const REDIRECT_URI = 'http://localhost:3000/oauth2callback';
+// EMAIL-P2: reading mail is required; sending is optional (a sign-in without it still reads mail)
+const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+const SCOPES = [READ_SCOPE, SEND_SCOPE];
 
-const SCOPES = [
-  'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/gmail.send'
-];
+// EMAIL-P2 (audit D26): every Gmail and Google sign-in request gives up after about 20 s. Google's own
+// 5xx/429 answers get two quick retries; a request with no answer at all (offline, a stalled captive
+// portal) is not retried, so a dead connection costs one timeout, not three.
+const REQUEST_TIMEOUT_MS = 20 * 1000;
+const gmailOptions = (auth) => ({ version: 'v1', auth, timeout: REQUEST_TIMEOUT_MS, retryConfig: { retry: 2, noResponseRetries: 0 } });
 
 /**
  * Resolve Google OAuth credentials from keychain.
@@ -41,10 +47,187 @@ async function getOAuthCredentials(keychain) {
   return { clientId, clientSecret };
 }
 
+// ── EMAIL-P2: errors in words the Email screen and DASH can use ─────────────
+// Every Gmail call that fails throws an Error whose .code is one of these and whose message can be shown
+// as it is. The original error is kept as .cause (never logged with content).
+
+const MESSAGES = {
+  NOT_CONNECTED: 'Gmail is not connected. Connect it on the Email screen.',
+  AUTH_EXPIRED:  'Google has ended the saved Gmail sign-in. Click Reconnect on the Email screen to sign in again.',
+  SCOPE_MISSING: 'FacultyMind does not have permission to read your Gmail. Click Reconnect and allow FacultyMind to read your email.',
+  OFFLINE:       'Cannot reach Gmail. Check the internet connection; FacultyMind keeps the last list and tries again.',
+  RATE_LIMIT:    'Gmail asked FacultyMind to slow down. It will try again in a few minutes.',
+  NOT_FOUND:     'That email is no longer in Gmail (it may have been deleted or moved).',
+  SERVER:        'Gmail is having a problem right now. FacultyMind will try again.',
+  SETUP:         'The Gmail API is not switched on for this Google sign-in client. Turn it on in the Google Cloud console (APIs & Services, Library, Gmail API).',
+  CLIENT:        'Google does not accept the Google Client ID and Secret saved in Settings. Check them in Settings, API Keys.',
+};
+const SEND_MISSING = 'Gmail is connected for reading. Sending was not allowed, so replies cannot be sent from FacultyMind. To send, click Reconnect and allow FacultyMind to send email.';
+const READ_MISSING = 'Google did not give FacultyMind permission to read your Gmail. Click Connect again and allow FacultyMind to read your email.';
+
+const OFFLINE_CODE = /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|ESOCKETTIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN|EPIPE|TimeoutError|AbortError|ERR_NETWORK|UND_ERR_\w+)$/;
+
+/** Statuses, system codes and texts found anywhere in an error and its causes (gaxios, node-fetch, google-auth-library). */
+function errorFacts(err) {
+  const statuses = new Set(), codes = new Set(), texts = [];
+  const seen = new Set();
+  const reason = (x) => { if (x && x.reason) texts.push(String(x.reason)); if (x && x.message) texts.push(String(x.message)); };
+  const visit = (e, depth) => {
+    if (!e || typeof e !== 'object' || seen.has(e) || depth > 5) return;
+    seen.add(e);
+    if (typeof e.status === 'number') statuses.add(e.status);
+    if (typeof e.code === 'number') statuses.add(e.code);
+    else if (typeof e.code === 'string') codes.add(e.code);
+    if (typeof e.name === 'string' && e.name !== 'Error' && /Error$/.test(e.name)) codes.add(e.name);
+    if (typeof e.message === 'string') texts.push(e.message);
+    const r = e.response;
+    if (r && typeof r === 'object') {
+      if (typeof r.status === 'number') statuses.add(r.status);
+      const d = r.data;
+      if (typeof d === 'string') texts.push(d);
+      else if (d && typeof d === 'object') {
+        if (typeof d.error === 'string') texts.push(d.error);
+        if (typeof d.error_description === 'string') texts.push(d.error_description);
+        if (d.error && typeof d.error === 'object') {
+          if (typeof d.error.code === 'number') statuses.add(d.error.code);
+          if (d.error.message) texts.push(String(d.error.message));
+          if (d.error.status) texts.push(String(d.error.status));
+          (d.error.errors || []).forEach(reason);
+        }
+      }
+    }
+    if (Array.isArray(e.errors)) e.errors.forEach(reason);
+    visit(e.cause, depth + 1);
+    visit(e.error, depth + 1);
+  };
+  visit(err, 0);
+  return { statuses, codes, text: texts.join(' | ') };
+}
+
+/** { code, message } for an error from Gmail or from Google sign-in. */
+function classifyGmailError(err) {
+  if (err && err.gmailCode) return { code: err.gmailCode, message: err.message };
+  const { statuses, codes, text } = errorFacts(err);
+  const has = (n) => statuses.has(n);
+  let code = 'UNKNOWN';
+  if (/invalid_grant|token has been (expired|revoked)|invalid_rapt|reauth/i.test(text)) code = 'AUTH_EXPIRED';
+  else if (codes.has('NOT_CONNECTED') || /gmail not connected|gmail is not connected|no refresh token/i.test(text)) code = 'NOT_CONNECTED';
+  else if (/invalid_client|unauthorized_client|OAuth client was not found/i.test(text)) code = 'CLIENT';
+  else if (has(403) && /insufficient ?permission|insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(text)) code = 'SCOPE_MISSING';
+  else if (has(429) || /rateLimitExceeded|userRateLimitExceeded|quotaExceeded|RESOURCE_EXHAUSTED|rate limit/i.test(text)) code = 'RATE_LIMIT';
+  else if (has(403) && /accessNotConfigured|has not been used|is disabled|SERVICE_DISABLED/i.test(text)) code = 'SETUP';
+  else if (has(401)) code = 'AUTH_EXPIRED';
+  else if ([...codes].some(c => OFFLINE_CODE.test(c)) || /getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|socket hang up|network|timed? ?out|timeout|fetch failed|aborted/i.test(text)) code = 'OFFLINE';
+  else if (has(404)) code = 'NOT_FOUND';
+  else if ([...statuses].some(s => s >= 500 && s < 600)) code = 'SERVER';
+  const short = text.replace(/\s+/g, ' ').trim().slice(0, 140);
+  return { code, message: MESSAGES[code] || `Gmail did not answer as expected${short ? ` (${short})` : ''}.` };
+}
+
+/** The error as FacultyMind reports it: .code from classifyGmailError, a message that can be shown, .cause. */
+function gmailError(err) {
+  if (err && err.gmailCode) return err;
+  const c = classifyGmailError(err);
+  const e = new Error(c.message);
+  e.code = c.code;
+  e.gmailCode = c.code;
+  e.cause = err;
+  if (err && typeof err.status === 'number') e.status = err.status;
+  return e;
+}
+const notConnected = () => gmailError(Object.assign(new Error('Gmail not connected'), { code: 'NOT_CONNECTED' }));
+
+/** Run one Gmail call; a failure comes out classified. */
+async function call(fn) {
+  try { return await fn(); } catch (err) { throw gmailError(err); }
+}
+
+// ── EMAIL-P2: one Google sign-in client for every Gmail call ────────────────
+// Built once from the keychain and reused, so a refreshed access token and its expiry stay with it; they
+// are saved too (gmail_access, gmail_access_expiry), so the first call after a restart does not start with
+// a rejected token (audit D9). Rebuilt when the saved sign-in or the client id changes.
+
+let _auth = null;      // { client, clientId, clientSecret, refresh, keychain }
+let _account = null;   // the connected Gmail address, once Gmail has told it (lower case)
+
+function newOAuthClient(clientId, clientSecret, redirectUri) {
+  return new google.auth.OAuth2({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: REQUEST_TIMEOUT_MS } });
+}
+async function keyOf(keychain, name) {
+  try { return (await keychain.getKey(name)) || null; } catch (_) { return null; }
+}
+function saveKey(keychain, name, value) {
+  try { return Promise.resolve(keychain.setKey(name, value)).catch(() => {}); } catch (_) { return Promise.resolve(); }
+}
+
 /**
- * Perform OAuth2 flow: spin up local HTTP server, open browser, capture code, exchange for tokens.
- * @param {object} keychain - The active keychain/portableConfig instance
- * @returns {Promise<boolean>}
+ * The shared OAuth2 client for the saved Gmail sign-in, or null when there is none.
+ */
+async function getAuthClient(keychain) {
+  if (!keychain) return null;
+  const refresh = await keyOf(keychain, 'gmail_refresh');
+  if (!refresh) { _auth = null; return null; }
+  const { clientId, clientSecret } = await getOAuthCredentials(keychain);
+  if (!clientId || !clientSecret) return null;
+  if (_auth && _auth.refresh === refresh && _auth.clientId === clientId && _auth.clientSecret === clientSecret && _auth.keychain === keychain) return _auth.client;
+
+  const access = await keyOf(keychain, 'gmail_access');
+  const expiry = Number(await keyOf(keychain, 'gmail_access_expiry')) || 0;
+  const client = newOAuthClient(clientId, clientSecret);
+  // a saved access token whose expiry is unknown is not used: the library gets a fresh one first
+  client.setCredentials({ refresh_token: refresh, ...(access && expiry ? { access_token: access, expiry_date: expiry } : {}) });
+  const entry = { client, clientId, clientSecret, refresh, keychain };
+  client.on('tokens', (t) => {
+    if (!t) return;
+    if (t.access_token) saveKey(keychain, 'gmail_access', t.access_token);
+    if (t.expiry_date) saveKey(keychain, 'gmail_access_expiry', String(t.expiry_date));
+    if (t.scope) saveKey(keychain, 'gmail_scopes', t.scope);
+    if (t.refresh_token && t.refresh_token !== entry.refresh) { entry.refresh = t.refresh_token; saveKey(keychain, 'gmail_refresh', t.refresh_token); }
+  });
+  if (_auth && _auth.refresh !== refresh) _account = null;   // a different sign-in
+  _auth = entry;
+  return client;
+}
+
+/** Forget the shared client (sign-in, sign-out): the next call builds it from the keychain again. */
+function resetAuthClient() { _auth = null; _account = null; }
+
+/** The connected Gmail address (lower case) once known this session, else null. EMAIL-P2: keys email memory. */
+function getAccount() { return _account; }
+function noteAccount(email) { if (email) _account = String(email).toLowerCase(); return _account; }
+
+/** A Gmail API client for the saved sign-in (shared auth, 20 s timeout), or null when not connected. */
+async function getGmailClient(keychain) {
+  const auth = await getAuthClient(keychain);
+  return auth ? google.gmail(gmailOptions(auth)) : null;
+}
+async function requireGmail(keychain) {
+  const gmail = await getGmailClient(keychain);
+  if (!gmail) throw notConnected();
+  return gmail;
+}
+
+// ── EMAIL-P2: sign-in ────────────────────────────────────────────────────────
+
+function signInPage(title, text, ok) {
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>FacultyMind</title></head>
+    <body style="font-family:Segoe UI,Arial,sans-serif;background:#0f1117;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+    <div style="text-align:center;max-width:520px;padding:24px"><div style="font-size:44px">${ok ? '✓' : '!'}</div>
+    <h2 style="color:${ok ? '#34d399' : '#f87171'}">${esc(title)}</h2><p style="color:#ccc;line-height:1.5">${esc(text)}</p></div></body></html>`;
+}
+function sameText(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+/**
+ * Sign in to Gmail. The browser opens Google's consent page; Google sends the person back to a one-time
+ * listener on 127.0.0.1 (a free port, reachable from this PC only) with a code. The callback must carry the
+ * random `state` of this sign-in (anything else is refused and the real one is still awaited), and the code
+ * is exchanged with this sign-in's PKCE verifier. The "you can close this tab" page shows only after the
+ * exchange worked. Reading mail must be granted; a sign-in without the send permission succeeds and says so.
+ * -> { ok: true, canSend, scopes, warning }
  */
 async function authenticate(keychain) {
   const { clientId, clientSecret } = await getOAuthCredentials(keychain);
@@ -53,24 +236,12 @@ async function authenticate(keychain) {
     throw new Error('Google OAuth credentials not configured. Go to Settings → API Keys and add your Google Client ID and Secret, or add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your .env file.');
   }
 
+  const state = crypto.randomBytes(24).toString('hex');
+
   return new Promise((resolve, reject) => {
-    const oauth2Client = new google.auth.OAuth2(
-      clientId,
-      clientSecret,
-      REDIRECT_URI
-    );
-
-    const authUrl = oauth2Client.generateAuthUrl({
-      access_type: 'offline',
-      scope: SCOPES,
-      prompt: 'consent',   // force consent screen so refresh_token is always returned
-    });
-
-    let settled = false;
-    let timer = null;
-    // BUG-B12: an abandoned sign-in (browser tab closed) left this server bound to port 3000 for the
-    // life of the process, so the next "Connect Gmail" failed with EADDRINUSE until restart. Now a new
-    // sign-in cancels the previous one, and a sign-in nobody completes times out.
+    let settled = false, exchanging = false, timer = null;
+    let client = null, codeVerifier = null;
+    // BUG-B12: a new sign-in cancels a previous one still waiting, and a sign-in nobody completes times out.
     const finish = () => {
       settled = true;
       if (timer) clearTimeout(timer);
@@ -78,127 +249,107 @@ async function authenticate(keychain) {
       try { if (server.closeAllConnections) server.closeAllConnections(); } catch (_) { /* ignore */ }
       try { server.close(); } catch (_) { /* ignore */ }
     };
-
-    const server = http.createServer(async (req, res) => {
-      if (settled) { res.end(); return; }
-      try {
-        const parsed = url.parse(req.url, true);
-        if (parsed.pathname !== '/oauth2callback') { res.end(); return; }
-
-        const code  = parsed.query.code;
-        const error = parsed.query.error;
-
-        if (error) {
-          res.writeHead(200, { 'Content-Type': 'text/html' });
-          res.end('<h2 style="font-family:sans-serif;color:#e74c3c">Access denied. You can close this tab.</h2>');
-          finish();
-          reject(new Error(`OAuth error: ${error}`));
-          return;
-        }
-
-        if (!code) { res.end('No code.'); return; }
-
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(`<html><body style="font-family:sans-serif;background:#0f1117;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
-          <div style="text-align:center">
-            <div style="font-size:48px">✓</div>
-            <h2 style="color:#34d399">Gmail connected!</h2>
-            <p style="color:#aaa">You can close this tab and return to FacultyMind.</p>
-          </div></body></html>`);
-
-        finish();
-
-        const { tokens } = await oauth2Client.getToken(code);
-        if (tokens.refresh_token) await keychain.setKey('gmail_refresh', tokens.refresh_token);
-        if (tokens.access_token)  await keychain.setKey('gmail_access',  tokens.access_token);
-        resolve(true);
-
-      } catch (err) {
-        res.end('<h2>Error. Close this tab.</h2>');
-        finish();
-        reject(err);
-      }
-    });
-
-    server.on('error', (err) => {
-      finish();
-      if (err.code === 'EADDRINUSE') {
-        reject(new Error('Port 3000 is in use. Close any other apps using it and try again.'));
-      } else {
-        reject(err);
-      }
-    });
-
-    let started = false;
-    const start = () => {
-      if (started || settled) return;
-      started = true;
-      _pendingAuth = { server, cancel: (err) => { if (settled) return; finish(); reject(err); } };
-      timer = setTimeout(() => {
-        if (settled) return;
-        finish();
-        reject(new Error('Gmail sign-in timed out. Click "Connect Gmail" to try again.'));
-      }, AUTH_TIMEOUT_MS);
-      if (timer.unref) timer.unref();
-      server.listen(3000, () => {
-        shell.openExternal(authUrl);
-      });
+    const page = (res, status, title, text, ok) => {
+      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(signInPage(title, text, ok));
     };
 
+    const server = http.createServer(async (req, res) => {
+      if (settled || exchanging) { page(res, 409, 'This sign-in is already finished', 'You can close this tab.', false); return; }
+      let u;
+      try { u = new URL(req.url, 'http://127.0.0.1'); } catch (_) { res.writeHead(400); res.end(); return; }
+      if (u.pathname !== '/oauth2callback') { res.writeHead(404); res.end(); return; }
+      const q = u.searchParams;
+      if (!sameText(q.get('state'), state)) {   // not this sign-in (a stale tab, another program): refused
+        page(res, 400, 'This sign-in link is not from FacultyMind', 'Go back to FacultyMind and click Connect Gmail again.', false);
+        return;
+      }
+      if (q.get('error')) {
+        page(res, 200, 'Gmail was not connected', 'Access was not given. You can close this tab.', false);
+        finish();
+        reject(new Error(`OAuth error: ${q.get('error')}`));
+        return;
+      }
+      const code = q.get('code');
+      if (!code) { page(res, 400, 'No sign-in code', 'Go back to FacultyMind and click Connect Gmail again.', false); return; }
+
+      exchanging = true;
+      try {
+        const { tokens } = await client.getToken({ code, codeVerifier });
+        const granted = new Set(String(tokens.scope || '').split(/\s+/).filter(Boolean));
+        const known = granted.size > 0;   // Google lists the granted scopes; without the list, assume what was asked
+        if (known && !granted.has(READ_SCOPE)) {
+          throw Object.assign(new Error(READ_MISSING), { gmailCode: 'SCOPE_MISSING', code: 'SCOPE_MISSING' });
+        }
+        if (!tokens.refresh_token) throw new Error('Google did not return a lasting sign-in. Click Connect Gmail again.');
+        await keychain.setKey('gmail_refresh', tokens.refresh_token);
+        if (tokens.access_token) await keychain.setKey('gmail_access', tokens.access_token);
+        if (tokens.expiry_date) await keychain.setKey('gmail_access_expiry', String(tokens.expiry_date));
+        await keychain.setKey('gmail_scopes', known ? [...granted].join(' ') : SCOPES.join(' '));
+        resetAuthClient();
+        const canSend = !known || granted.has(SEND_SCOPE);
+        page(res, 200, 'Gmail connected', canSend ? 'You can close this tab and return to FacultyMind.' : SEND_MISSING, true);
+        finish();
+        resolve({ ok: true, canSend, scopes: known ? [...granted] : SCOPES.slice(), warning: canSend ? null : SEND_MISSING });
+      } catch (err) {
+        const e = gmailError(err);
+        page(res, 200, 'Gmail was not connected', e.message, false);
+        finish();
+        reject(e);
+      }
+    });
+
+    server.on('error', (err) => { finish(); reject(err); });
+
     const prev = _pendingAuth;
-    if (prev && prev.server) {
-      // A previous sign-in is still waiting on port 3000: cancel it and start once its socket is closed.
-      const prevServer = prev.server;
-      prevServer.once('close', start);
-      prev.cancel(new Error('Gmail sign-in restarted.'));
-      setTimeout(start, 250);   // in case 'close' had already fired
-    } else {
-      start();
-    }
+    _pendingAuth = { server, cancel: (err) => { if (settled) return; finish(); reject(err); } };
+    if (prev && prev.server !== server) prev.cancel(new Error('Gmail sign-in restarted.'));
+    timer = setTimeout(() => {
+      if (settled) return;
+      finish();
+      reject(new Error('Gmail sign-in timed out. Click "Connect Gmail" to try again.'));
+    }, AUTH_TIMEOUT_MS);
+    if (timer.unref) timer.unref();
+
+    // 127.0.0.1 and port 0: this PC only, a free port (no Windows Firewall prompt, no clash with port 3000)
+    server.listen(0, '127.0.0.1', async () => {
+      try {
+        const redirectUri = `http://127.0.0.1:${server.address().port}/oauth2callback`;
+        client = newOAuthClient(clientId, clientSecret, redirectUri);
+        const pkce = await client.generateCodeVerifierAsync();
+        codeVerifier = pkce.codeVerifier;
+        const authUrl = client.generateAuthUrl({
+          access_type: 'offline',
+          prompt: 'consent',   // force consent screen so refresh_token is always returned
+          scope: SCOPES,
+          state,
+          code_challenge_method: 'S256',
+          code_challenge: pkce.codeChallenge,
+        });
+        if (!settled) await shell.openExternal(authUrl);
+      } catch (err) { if (!settled) { finish(); reject(err); } }
+    });
   });
 }
 
-// BUG-B12: the one sign-in that may be waiting on port 3000 ({ server, cancel(err) }), and how long it waits.
+// BUG-B12: the one sign-in that may be waiting ({ server, cancel(err) }), and how long it waits.
 let _pendingAuth = null;
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
-/**
- * Helper to get an authenticated OAuth2 driver.
- */
-async function getAuthClient(keychain) {
-  const refresh_token = await keychain.getKey('gmail_refresh');
-  const access_token  = await keychain.getKey('gmail_access');
-
-  if (!refresh_token) return null;
-
-  const { clientId, clientSecret } = await getOAuthCredentials(keychain);
-  if (!clientId || !clientSecret) return null;
-
-  const oauth2Client = new google.auth.OAuth2(
-    clientId,
-    clientSecret,
-    REDIRECT_URI
-  );
-
-  oauth2Client.setCredentials({
-    refresh_token,
-    access_token
-  });
-
-  return oauth2Client;
+/** EMAIL-P2: may FacultyMind send mail for this sign-in? (false when the person did not allow it) */
+async function canSend(keychain) {
+  const s = await keyOf(keychain, 'gmail_scopes');
+  return !s || String(s).split(/\s+/).includes(SEND_SCOPE);
 }
 
 /**
- * Fetch the connected Gmail account profile (email address + display name).
+ * The connected Gmail account (address, message count). Throws a classified error (EMAIL-P2, audit D10:
+ * offline is no longer reported as "not connected").
  */
 async function fetchProfile(keychain) {
-  const auth = await getAuthClient(keychain);
-  if (!auth) return null;
-  try {
-    const gmail = google.gmail({ version: 'v1', auth });
-    const res = await gmail.users.getProfile({ userId: 'me' });
-    return { email: res.data.emailAddress, messagesTotal: res.data.messagesTotal };
-  } catch (_) { return null; }
+  const gmail = await requireGmail(keychain);
+  const p = await call(() => getProfileInfo(gmail));
+  return { email: p.email, messagesTotal: p.messagesTotal };
 }
 
 /**
@@ -206,9 +357,8 @@ async function fetchProfile(keychain) {
  * which is much lighter than format=full; the whole message is loaded on click (getEmail).
  */
 async function fetchEmails(keychain, max = 20) {
-  const auth = await getAuthClient(keychain);
-  if (!auth) throw new Error("Gmail not connected");
-  return listMessages(google.gmail({ version: 'v1', auth }), 'in:inbox', max);
+  const gmail = await requireGmail(keychain);
+  return call(() => listMessages(gmail, 'in:inbox', max));
 }
 
 /**
@@ -218,134 +368,352 @@ async function fetchEmails(keychain, max = 20) {
 async function searchEmails(keychain, query, opts = {}) {
   const q = String(query || '').trim();
   if (!q) return [];
-  let gmail = opts.gmail;
-  if (!gmail) {
-    const auth = await getAuthClient(keychain);
-    if (!auth) throw new Error('Gmail not connected');
-    gmail = google.gmail({ version: 'v1', auth });
-  }
-  return listMessages(gmail, q, Math.max(1, Math.min(50, opts.max || 10)));
+  const gmail = opts.gmail || await requireGmail(keychain);
+  return call(() => listMessages(gmail, q, Math.max(1, Math.min(50, opts.max || 10))));
 }
 
 async function listMessages(gmail, q, max) {
-  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q });
-  const messages = res.data.messages || [];
+  return (await listPage(gmail, q, max)).rows;
+}
 
-  async function fetchOne(msg) {
+/** One list row from a format=metadata message (no body; the whole message is loaded on click). */
+function rowFrom(id, data) {
+  const headers = data.payload?.headers || [];
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
+  const labels = data.labelIds || [];
+  return {
+    id,
+    threadId:    data.threadId,
+    snippet:     decodeEntities(data.snippet || ''),
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
+    body:        '',
+    from_name:   from.name || 'Unknown',
+    from_email:  from.email,
+    received_at: toIso(header(headers, 'Date'), data.internalDate),
+    internal_date: Number(data.internalDate) || null,   // EMAIL-P3: Gmail's receive time, the "is it new" mark
+    labels,
+    unread:      labels.includes('UNREAD'),
+    // a multipart/mixed message carries attachments; listInbox replaces this with Gmail's own has:attachment
+    has_attachment: /^\s*multipart\/mixed/i.test(header(headers, 'Content-Type')),
+  };
+}
+
+/**
+ * A message that cannot be read because of the connection or the sign-in stops the whole list: an empty
+ * or half list would look like mail that is gone. A message deleted meanwhile (404) or one broken
+ * response is skipped, and the caller retries it on the next sync.
+ */
+function stopsTheList(err) {
+  const status = err && (err.status || err.code || (err.response && err.response.status));
+  if (status === 401 || status === 403 || status === 429) return true;
+  if (err && err.response) return false;                     // an HTTP answer about this one message
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|invalid_grant|refresh token/i
+    .test(`${err && err.code} ${err && err.message}`);
+}
+
+/**
+ * One page of a Gmail search with each message's headers.
+ * opts.reuse: Map id -> row known to be unchanged (EMAIL-P3: history said so); those are not fetched again.
+ * -> { rows, order (ids as Gmail listed them, newest first), failed (ids whose headers could not be read), nextPageToken }
+ */
+async function listPage(gmail, q, max, { pageToken = null, reuse = null } = {}) {
+  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q, ...(pageToken ? { pageToken } : {}) });
+  const d = (res && res.data) || {};
+  const messages = (d.messages || []).filter(m => m && m.id);
+  const failed = [];
+  const rows = await Promise.all(messages.map(async (msg) => {
+    if (reuse && reuse.has(msg.id)) return reuse.get(msg.id);
     try {
       const detail = await gmail.users.messages.get({
         userId: 'me', id: msg.id, format: 'metadata',
-        metadataHeaders: ['From', 'Subject', 'Date'],
+        metadataHeaders: ['From', 'Subject', 'Date', 'Content-Type'],
       });
-      const headers = detail.data.payload?.headers || [];
-      const from = parseFrom(header(headers, 'From'));
-      return {
-        id:          msg.id,
-        threadId:    detail.data.threadId,
-        snippet:     decodeEntities(detail.data.snippet || ''),
-        subject:     header(headers, 'Subject') || '(no subject)',
-        body:        '',
-        from_name:   from.name || 'Unknown',
-        from_email:  from.email,
-        received_at: toIso(header(headers, 'Date'), detail.data.internalDate),
-        labels:      detail.data.labelIds || [],
-        unread:      (detail.data.labelIds || []).includes('UNREAD'),
-        has_attachment: false,
-      };
-    } catch (_) {
-      return null; // skip malformed
+      return rowFrom(msg.id, detail.data || {});
+    } catch (err) {
+      if (stopsTheList(err)) throw err;
+      failed.push(msg.id);
+      return null;
+    }
+  }));
+  return { rows: rows.filter(Boolean), order: messages.map(m => m.id), failed, nextPageToken: d.nextPageToken || null };
+}
+
+/**
+ * EMAIL-P3: the inbox list for the screen and the background sync. Same rows as fetchEmails, plus
+ * has_attachment by Gmail's own rule (the paperclip): one extra list call over the same window.
+ * offset: rows already shown above this page ("Load more").
+ */
+async function listInbox(gmail, { max = 20, pageToken = null, reuse = null, offset = 0 } = {}) {
+  const page = await listPage(gmail, 'in:inbox', max, { pageToken, reuse });
+  const span = offset + max;
+  if (page.rows.length && span <= 500) {
+    try {
+      const r = await gmail.users.messages.list({ userId: 'me', q: 'in:inbox has:attachment', maxResults: span });
+      const withFiles = new Set(((r && r.data && r.data.messages) || []).map(m => m.id));
+      page.rows = page.rows.map(e => (e.has_attachment === withFiles.has(e.id) ? e : { ...e, has_attachment: withFiles.has(e.id) }));
+    } catch (err) { if (stopsTheList(err)) throw err; /* keep the Content-Type guess */ }
+  }
+  return page;
+}
+
+/** The mailbox's address and current history id (where an incremental sync starts). Remembers the address. */
+async function getProfileInfo(gmail) {
+  const res = await gmail.users.getProfile({ userId: 'me' });
+  const d = (res && res.data) || {};
+  const email = String(d.emailAddress || '').toLowerCase() || null;
+  noteAccount(email);
+  return { email, historyId: d.historyId ? String(d.historyId) : null, messagesTotal: d.messagesTotal };
+}
+
+/**
+ * EMAIL-P3: what changed in the mailbox since startHistoryId (users.history.list).
+ * -> { historyId, records, added: [ids that arrived in the inbox], touched: Set(ids changed in any way), tooMany }
+ * An expired or unknown start id throws an error with code 'HISTORY_EXPIRED' (the caller lists in full).
+ */
+async function listHistory(gmail, startHistoryId, { maxPages = 5 } = {}) {
+  let pageToken = null, historyId = null, records = 0;
+  const added = new Set(), touched = new Set();
+  for (let i = 0; i < maxPages; i++) {
+    let res;
+    try {
+      res = await gmail.users.history.list({ userId: 'me', startHistoryId: String(startHistoryId), maxResults: 500, ...(pageToken ? { pageToken } : {}) });
+    } catch (err) {
+      const status = err && (err.status || err.code || (err.response && err.response.status));
+      if (status === 404 || status === 400) { const e = new Error('Gmail history is no longer available'); e.code = 'HISTORY_EXPIRED'; throw e; }
+      throw err;
+    }
+    const d = (res && res.data) || {};
+    if (d.historyId) historyId = String(d.historyId);
+    for (const h of d.history || []) {
+      records++;
+      for (const m of h.messagesAdded || []) {
+        const msg = m && m.message;
+        if (!msg || !msg.id) continue;
+        touched.add(msg.id);
+        if ((msg.labelIds || []).includes('INBOX')) added.add(msg.id);
+      }
+      for (const k of ['messagesDeleted', 'labelsAdded', 'labelsRemoved']) {
+        for (const m of h[k] || []) if (m && m.message && m.message.id) touched.add(m.message.id);
+      }
+      for (const m of h.messages || []) if (m && m.id) touched.add(m.id);
+    }
+    pageToken = d.nextPageToken || null;
+    if (!pageToken) return { historyId, records, added: [...added], touched, tooMany: false };
+  }
+  return { historyId, records, added: [...added], touched, tooMany: true };
+}
+
+// ── EMAIL-P6: reading a message correctly ───────────────────────────────────
+// Each body part is decoded by its own charset (windows-1252, ISO-8859-1, UTF-8, ...); bodies Gmail sends
+// as an attachmentId are fetched up to BODY_CAP; nested multiparts are walked; an attached email
+// (message/rfc822) is shown after the body; calendar invites are named as such; a part without a name gets
+// one with an extension; a picture the HTML shows (cid:) is embedded, one it does not show is an attachment.
+
+const BODY_CAP = 2 * 1024 * 1024;     // bytes of one text or HTML body fetched by attachmentId
+const INLINE_CAP = 3 * 1024 * 1024;   // a bigger inline picture is listed instead of embedded
+const TOO_BIG = 'Part of this email is too large to show here. Open it in Gmail to read all of it.';
+
+const EXT = {
+  'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif',
+  'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/tiff': 'tif', 'image/heic': 'heic',
+  'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv', 'text/calendar': 'ics', 'application/ics': 'ics',
+  'message/rfc822': 'eml', 'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'application/vnd.rar': 'rar',
+  'application/x-rar-compressed': 'rar', 'application/x-7z-compressed': '7z', 'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx', 'application/rtf': 'rtf',
+  'text/rtf': 'rtf', 'application/json': 'json', 'application/xml': 'xml', 'text/xml': 'xml', 'audio/mpeg': 'mp3',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'video/mp4': 'mp4',
+  'video/quicktime': 'mov', 'application/vnd.oasis.opendocument.text': 'odt', 'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  'application/epub+zip': 'epub', 'application/octet-stream': 'bin',
+};
+
+/** A parameter of a Content-Type / Content-Disposition value (RFC 2231 name*= and quoted forms). */
+function paramOf(value, name) {
+  const v = String(value || '');
+  const star = new RegExp(`;\\s*${name}\\*\\s*=\\s*([^';]*)'[^']*'([^;]*)`, 'i').exec(v);
+  if (star) {
+    try {
+      const bytes = Buffer.from(star[2].trim().replace(/%([0-9A-Fa-f]{2})/g, (_, x) => String.fromCharCode(parseInt(x, 16))), 'latin1');
+      return decodeBytes(bytes, star[1] || 'utf-8').trim();
+    } catch (_) { /* fall through to the plain form */ }
+  }
+  const plain = new RegExp(`;\\s*${name}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, 'i').exec(v);
+  return plain ? decodeMimeWords((plain[1] !== undefined ? plain[1] : plain[2]).trim()) : '';
+}
+const charsetOf = (part) => paramOf(header(part.headers || [], 'Content-Type'), 'charset');
+const partText = (part, data) => decodeBytes(Buffer.from(toStdB64(data || ''), 'base64'), charsetOf(part));
+
+function withExtension(name, mime) {
+  if (/\.[A-Za-z0-9]{1,8}$/.test(name)) return name;
+  return EXT[mime] ? `${name}.${EXT[mime]}` : name;
+}
+function namelessName(mime, cid, n) {
+  const fromCid = /^([^@\s/\\]+\.[A-Za-z0-9]{2,5})@/.exec(cid || '');   // "image001.png@01DA..." -> image001.png
+  if (fromCid) return fromCid[1];
+  const ext = EXT[mime] || (String(mime).split('/')[1] || '').replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'bin';
+  const base = String(mime).startsWith('image/') ? 'image' : 'attachment';
+  return n > 1 ? `${base}-${n}.${ext}` : `${base}.${ext}`;
+}
+const cleanName = (s) => decodeMimeWords(String(s || '')).replace(/[\r\n\t]+/g, ' ').trim();
+
+/**
+ * Walk a Gmail MIME payload. -> { texts, htmls, attachments, inline: [{cid, part, item, listed}],
+ * pending: [{list, index, part, html}] (bodies to fetch by attachmentId), attached: [{from, date, subject,
+ * texts, htmls}] (attached emails) }. Pure: no Gmail calls.
+ */
+function parsePayload(payload) {
+  const root = { attachments: [], inline: [], pending: [], attached: [], invites: [], nameless: 0 };
+  const body = { texts: [], htmls: [] };
+  walkPart(payload, body, root, 0);
+  // an invite usually comes twice (inline text/calendar and invite.ics): list it once, by its name
+  if (root.invites.some(x => x.named)) {
+    const drop = new Set(root.invites.filter(x => !x.named).map(x => x.item));
+    root.attachments = root.attachments.filter(a => !drop.has(a));
+  }
+  return { ...body, ...root };
+}
+
+function walkPart(part, body, root, depth) {
+  if (!part || depth > 25) return;
+  const mime = String(part.mimeType || '').toLowerCase();
+  const hdrs = part.headers || [];
+  const disp = header(hdrs, 'Content-Disposition');
+  const isAttachment = /^\s*attachment/i.test(disp);
+  const children = Array.isArray(part.parts) ? part.parts : [];
+  const b = part.body || {};
+  const named = cleanName(part.filename || paramOf(disp, 'filename') || paramOf(header(hdrs, 'Content-Type'), 'name'));
+
+  if (mime === 'message/rfc822') {
+    // an attached email: Gmail gives its structure; its own headers sit on its first part
+    const head = children[0] && header(children[0].headers || [], 'From') ? children[0].headers : hdrs;
+    const subject = decodeMimeWords(header(head, 'Subject'));
+    if (b.attachmentId) {
+      const name = named || (subject || 'Attached email').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Attached email';
+      root.attachments.push({ attachmentId: b.attachmentId, partId: part.partId, filename: withExtension(name, mime), mimeType: mime, size: b.size || 0 });
+    }
+    if (children.length) {
+      const inner = { texts: [], htmls: [] };
+      for (const c of children) walkPart(c, inner, root, depth + 1);
+      root.attached.push({ from: decodeMimeWords(header(head, 'From')), date: header(head, 'Date'), subject, ...inner });
+    }
+    return;
+  }
+  if (mime.startsWith('multipart/') || (children.length && !b.attachmentId && !b.data)) {
+    for (const c of children) walkPart(c, body, root, depth + 1);
+    return;
+  }
+  if ((mime === 'text/plain' || mime === 'text/html') && !named && !isAttachment) {
+    const list = mime === 'text/html' ? body.htmls : body.texts;
+    if (b.data) list.push(partText(part, b.data));
+    else if (b.attachmentId) { list.push(''); root.pending.push({ list, index: list.length - 1, part, html: mime === 'text/html' }); }
+    return;
+  }
+  if (!b.attachmentId && !b.data) return;   // an empty part
+  const cid = (header(hdrs, 'Content-ID') || header(hdrs, 'X-Attachment-Id') || '').replace(/[<>\s]/g, '');
+  const invite = mime === 'text/calendar' || mime === 'application/ics';
+  const name = named ? withExtension(named, mime) : invite ? 'Calendar invite.ics' : namelessName(mime, cid, ++root.nameless);
+  const item = { attachmentId: b.attachmentId || null, partId: part.partId, filename: name, mimeType: mime || 'application/octet-stream', size: b.size || 0 };
+  if (invite) { item.kind = 'invite'; root.invites.push({ item, named: !!named }); }
+  if (cid && mime.startsWith('image/')) root.inline.push({ cid, part, item, listed: isAttachment });   // listed: also an attachment
+  else root.attachments.push(item);
+}
+
+const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The body text and HTML of a parse, with attached emails after the body. */
+function assemble(p) {
+  let text = p.texts.filter(Boolean).join('\n\n');
+  let html = p.htmls.filter(Boolean).join('\n');
+  for (const a of p.attached) {
+    const lines = [a.from && `From: ${a.from}`, a.date && `Date: ${a.date}`, a.subject && `Subject: ${a.subject}`].filter(Boolean);
+    const innerText = messageText({ text: a.texts.filter(Boolean).join('\n\n'), html: a.htmls.filter(Boolean).join('\n') });
+    const block = `---------- Attached email ----------\n${lines.join('\n')}\n\n${innerText}`.trim();
+    if (text || !html) text = text ? `${text}\n\n${block}` : block;
+    if (html) {
+      const innerHtml = a.htmls.filter(Boolean).join('\n') || `<pre>${escHtml(innerText)}</pre>`;
+      html += `\n<hr><div class="fm-attached-email"><p><b>Attached email</b><br>${lines.map(escHtml).join('<br>')}</p>${innerHtml}</div>`;
     }
   }
-
-  const results = await Promise.all(messages.map(fetchOne));
-  return results.filter(Boolean);
+  return { text, html };
 }
 
 /**
  * BUG-EM1: one whole message: text, HTML (inline cid: images turned into data: URLs),
  * and the attachment list. Content is untrusted; the renderer shows HTML in a sandboxed frame.
+ * opts.gmail: a client for tests.
  */
-async function getEmail(keychain, id) {
-  const auth = await getAuthClient(keychain);
-  if (!auth) throw new Error('Gmail not connected');
-  const gmail = google.gmail({ version: 'v1', auth });
+async function getEmail(keychain, id, opts = {}) {
+  const gmail = opts.gmail || await requireGmail(keychain);
+  return call(() => readEmail(gmail, id));
+}
+
+async function readEmail(gmail, id) {
   const { data } = await gmail.users.messages.get({ userId: 'me', id, format: 'full' });
-
   const headers = data.payload?.headers || [];
-  const parts = flattenParts(data.payload);
-  const texts = [], htmls = [], attachments = [], inline = [];
-  for (const p of parts) {
-    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
-    const cid = (header(p.headers || [], 'Content-ID') || '').replace(/[<>]/g, '');
-    const isFile = !!p.filename || disp.startsWith('attachment');
-    if (!isFile && p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
-    else if (!isFile && p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
-    else if (p.body?.attachmentId || p.body?.data) {
-      const item = {
-        attachmentId: p.body.attachmentId || null,
-        partId:       p.partId,
-        filename:     p.filename || (cid ? cid : 'attachment'),
-        mimeType:     p.mimeType || 'application/octet-stream',
-        size:         p.body.size || 0,
-      };
-      if (cid && item.mimeType.startsWith('image/') && !disp.startsWith('attachment')) inline.push({ cid, part: p, item });
-      else attachments.push(item);
-    }
-  }
+  const p = parsePayload(data.payload);
 
-  let html = htmls.join('\n');
+  // long bodies arrive as an attachmentId: fetched (up to BODY_CAP), decoded by their charset. A failure
+  // fails the whole read, so a half message is never cached.
+  for (const pb of p.pending) {
+    const size = (pb.part.body && pb.part.body.size) || 0;
+    if (size > BODY_CAP) { pb.list[pb.index] = pb.html ? `<p><em>${TOO_BIG}</em></p>` : TOO_BIG; continue; }
+    const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: pb.part.body.attachmentId });
+    pb.list[pb.index] = partText(pb.part, r && r.data && r.data.data);
+  }
+  let { text, html } = assemble(p);
+  const attachments = p.attachments.slice();
+
   // Inline images referenced as cid: in the HTML (logos, signatures, pasted screenshots)
-  if (html && inline.length) {
-    await Promise.all(inline.map(async ({ cid, part, item }) => {
-      if (!html.includes('cid:' + cid)) { attachments.push(item); return; }
-      try {
-        let raw = part.body.data;
-        if (!raw && part.body.attachmentId && (part.body.size || 0) < 3 * 1024 * 1024) {
-          const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: part.body.attachmentId });
-          raw = r.data.data;
-        }
-        if (raw) html = html.split('cid:' + cid).join(`data:${item.mimeType};base64,${toStdB64(raw)}`);
-      } catch (_) { attachments.push(item); }
-    }));
-  } else {
-    inline.forEach(x => attachments.push(x.item));
+  for (const { cid, part, item, listed } of p.inline) {
+    if (!html || !html.includes('cid:' + cid)) { attachments.push(item); continue; }
+    let raw = part.body && part.body.data;
+    try {
+      if (!raw && part.body && part.body.attachmentId && (part.body.size || 0) < INLINE_CAP) {
+        const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId: id, id: part.body.attachmentId });
+        raw = r && r.data && r.data.data;
+      }
+    } catch (_) { raw = null; }
+    if (raw) html = html.split('cid:' + cid).join(`data:${item.mimeType};base64,${toStdB64(raw)}`);
+    if (!raw || listed) attachments.push(item);
   }
 
-  const from = parseFrom(header(headers, 'From'));
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
   return {
     id,
     threadId:    data.threadId,
-    subject:     header(headers, 'Subject') || '(no subject)',
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
     from_name:   from.name || from.email || 'Unknown',
     from_email:  from.email,
-    to:          header(headers, 'To'),
-    cc:          header(headers, 'Cc'),
+    to:          decodeMimeWords(header(headers, 'To')),
+    cc:          decodeMimeWords(header(headers, 'Cc')),
     // EMAIL-REPLY: threading headers (RFC 5322 ids, not Gmail ids) and where a reply goes
     message_id:  header(headers, 'Message-ID'),
     references:  header(headers, 'References'),
     reply_to:    header(headers, 'Reply-To'),
     received_at: toIso(header(headers, 'Date'), data.internalDate),
-    text:        texts.join('\n\n'),
+    text,
     html,
     snippet:     decodeEntities(data.snippet || ''),
     attachments,
+    has_attachment: attachments.length > 0,   // EMAIL-P6
   };
 }
 
-/** Raw bytes of one attachment (Buffer). */
-async function getAttachment(keychain, messageId, attachmentId, partId) {
-  const auth = await getAuthClient(keychain);
-  if (!auth) throw new Error('Gmail not connected');
-  const gmail = google.gmail({ version: 'v1', auth });
-  if (attachmentId) {
-    const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId, id: attachmentId });
-    return Buffer.from(toStdB64(r.data.data || ''), 'base64');
-  }
-  // Small parts carry their data inline
-  const { data } = await gmail.users.messages.get({ userId: 'me', id: messageId, format: 'full' });
-  const p = flattenParts(data.payload).find(x => x.partId === partId);
-  if (!p?.body?.data) throw new Error('Attachment not found');
-  return Buffer.from(toStdB64(p.body.data), 'base64');
+/** Raw bytes of one attachment (Buffer). opts.gmail: a client for tests. */
+async function getAttachment(keychain, messageId, attachmentId, partId, opts = {}) {
+  const gmail = opts.gmail || await requireGmail(keychain);
+  return call(async () => {
+    if (attachmentId) {
+      const r = await gmail.users.messages.attachments.get({ userId: 'me', messageId, id: attachmentId });
+      return Buffer.from(toStdB64(r.data.data || ''), 'base64');
+    }
+    // Small parts carry their data inline
+    const { data } = await gmail.users.messages.get({ userId: 'me', id: messageId, format: 'full' });
+    const p = flattenParts(data.payload).find(x => x.partId === partId);
+    if (!p?.body?.data) throw Object.assign(new Error('That attachment is no longer in the email.'), { gmailCode: 'NOT_FOUND', code: 'NOT_FOUND' });
+    return Buffer.from(toStdB64(p.body.data), 'base64');
+  });
 }
 
 function flattenParts(payload, out = []) {
@@ -355,7 +723,7 @@ function flattenParts(payload, out = []) {
   return out;
 }
 function header(headers, name) {
-  const h = headers.find(x => x.name.toLowerCase() === name.toLowerCase());
+  const h = headers.find(x => x && x.name && x.name.toLowerCase() === name.toLowerCase());
   return h ? h.value : '';
 }
 function parseFrom(fromHeader) {
@@ -369,18 +737,13 @@ function toIso(dateHeader, internalDate) {
   try { return dateHeader ? new Date(dateHeader).toISOString() : null; } catch (_) { return null; }
 }
 function toStdB64(s) { return String(s).replace(/-/g, '+').replace(/_/g, '/'); }
-function b64(s) { return Buffer.from(toStdB64(s), 'base64').toString('utf-8'); }
-function decodeEntities(s) {
-  return s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-}
 
 /**
  * Plain text body from a Gmail MIME payload (kept for callers that classify by body).
  */
 function extractBody(payload) {
-  const parts = flattenParts(payload);
-  const t = parts.find(p => p.mimeType === 'text/plain' && p.body?.data && !p.filename);
-  return t ? b64(t.body.data).replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
+  const t = parsePayload(payload).texts.find(Boolean);
+  return t ? t.replace(/\s+/g, ' ').trim().slice(0, 2000) : '';
 }
 
 // ── EMAIL-REPLY: send one plain-text reply in the same thread ────────────────
@@ -453,12 +816,7 @@ async function sendReply(keychain, { threadId, inReplyToMessageId, references, t
 // users.messages.list/get shape) so they can be tested without Gmail.
 
 const MEMORY_BODY_CAP = 20000;   // characters of body text kept per message
-
-/** A real Gmail client for the connected account, or null when not connected. */
-async function getGmailClient(keychain) {
-  const auth = await getAuthClient(keychain);
-  return auth ? google.gmail({ version: 'v1', auth }) : null;
-}
+// (getGmailClient, the real client for the connected account, is defined with the shared sign-in above)
 
 /** One page of message ids for a Gmail search. -> { ids, nextPageToken } */
 async function listMessageIds(gmail, { q = '', pageToken, max = 50 } = {}) {
@@ -472,28 +830,21 @@ function listSent(gmail, { days, pageToken, max = 50 } = {}) {
   return listMessageIds(gmail, { q: 'in:sent' + (days ? ` newer_than:${Math.ceil(days)}d` : ''), pageToken, max });
 }
 
-function htmlToText(html) {
-  return decodeEntities(String(html || '')
-    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' '))
-    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
-}
+// (htmlToText comes from email-text.js: EMAIL-P6, one HTML-to-text for the whole app)
 
-/** A format=full Gmail message -> the record email-memory stores. */
+/**
+ * A format=full Gmail message -> the record email-memory stores. EMAIL-P6: the same parse as the reader
+ * (charsets, attached emails, real attachment names); bodies Gmail sends as an attachmentId are not
+ * fetched here (the snippet stands in).
+ */
 function toMemoryRecord(data) {
   const headers = data.payload?.headers || [];
-  const parts = flattenParts(data.payload);
-  const texts = [], htmls = [], attachmentNames = [];
-  for (const p of parts) {
-    const disp = (header(p.headers || [], 'Content-Disposition') || '').toLowerCase();
-    if (p.filename || disp.startsWith('attachment')) { if (p.filename) attachmentNames.push(p.filename); continue; }
-    if (p.mimeType === 'text/plain' && p.body?.data) texts.push(b64(p.body.data));
-    else if (p.mimeType === 'text/html' && p.body?.data) htmls.push(b64(p.body.data));
-  }
-  const text = (texts.length ? texts.join('\n\n') : htmlToText(htmls.join('\n'))).slice(0, MEMORY_BODY_CAP);
-  const from = parseFrom(header(headers, 'From'));
+  const p = parsePayload(data.payload);
+  const body = assemble(p);
+  const files = p.attachments.concat(p.inline.filter(x => x.listed || !body.html.includes('cid:' + x.cid)).map(x => x.item));
+  const attachmentNames = files.map(a => a.filename);
+  const text = messageText({ text: body.text, html: body.html }).slice(0, MEMORY_BODY_CAP);
+  const from = parseFrom(decodeMimeWords(header(headers, 'From')));
   const labels = data.labelIds || [];
   return {
     id:          data.id,
@@ -501,8 +852,8 @@ function toMemoryRecord(data) {
     direction:   labels.includes('SENT') ? 'out' : 'in',   // self-sent mail (SENT + INBOX) counts as sent
     from_name:   from.name || from.email || '',
     from_email:  String(from.email || '').toLowerCase(),
-    to:          [header(headers, 'To'), header(headers, 'Cc')].filter(Boolean).join(', '),
-    subject:     header(headers, 'Subject') || '(no subject)',
+    to:          [header(headers, 'To'), header(headers, 'Cc')].filter(Boolean).map(decodeMimeWords).join(', '),
+    subject:     decodeMimeWords(header(headers, 'Subject')) || '(no subject)',
     date:        toIso(header(headers, 'Date'), data.internalDate),
     labels,
     snippet:     decodeEntities(data.snippet || ''),
@@ -549,17 +900,38 @@ async function fetchBodyTexts(keychain, ids, cap = 1500) {
 }
 
 /**
- * Sign out — wipe stored Gmail tokens from keystore.
+ * Sign out (EMAIL-P2, audit D15): the permission is revoked at Google (revoking the refresh token ends
+ * every token of this sign-in), then the saved tokens are wiped and the shared client forgotten. Offline,
+ * the sign-in is still removed from this PC and the result says Google could not be told.
+ * -> { revoked, message }
  */
 async function signOut(keychain) {
-  try { await keychain.setKey('gmail_refresh', ''); } catch (_) {}
-  try { await keychain.setKey('gmail_access',  ''); } catch (_) {}
+  const refresh = await keyOf(keychain, 'gmail_refresh');
+  let revoked = false, message = null;
+  if (refresh) {
+    try {
+      const { clientId, clientSecret } = await getOAuthCredentials(keychain);
+      await newOAuthClient(clientId, clientSecret).revokeToken(refresh);
+      revoked = true;
+    } catch (err) {
+      const c = classifyGmailError(err);
+      // Google answers 400 invalid_token for a sign-in that already ended: nothing left to revoke
+      if (c.code === 'AUTH_EXPIRED' || /invalid_token/i.test(errorFacts(err).text)) revoked = true;
+      else message = 'Signed out on this PC. Google could not be reached to remove FacultyMind\'s permission; you can remove it at myaccount.google.com/permissions.';
+    }
+  } else revoked = true;
+  for (const k of ['gmail_refresh', 'gmail_access', 'gmail_access_expiry', 'gmail_scopes']) {
+    try { await keychain.setKey(k, ''); } catch (_) {}
+  }
+  resetAuthClient();
+  return { revoked, message };
 }
 
 module.exports = {
   authenticate,
   fetchEmails,
   fetchBodyTexts,
+  listInbox, listHistory, getProfileInfo,   // EMAIL-P3: incremental sync
   searchEmails,
   getEmail,
   getAttachment,
@@ -567,6 +939,9 @@ module.exports = {
   fetchProfile,
   getAuthClient,
   signOut,
+  // EMAIL-P2: one sign-in client, errors by kind, the connected account
+  classifyGmailError, gmailError, resetAuthClient, getAccount, canSend, REQUEST_TIMEOUT_MS, SCOPES,
+  parsePayload,     // EMAIL-P6: the MIME walk (pure), used by getEmail and toMemoryRecord
   sendReply,        // EMAIL-REPLY
   buildReplyRaw,
   replySubject,

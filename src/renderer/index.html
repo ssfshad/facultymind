@@ -605,6 +605,9 @@
            </div>
         </div>
 
+        <!-- EMAIL-P2: offline (the list stays) / sign-in ended (Reconnect) / a sign-in notice -->
+        <div id="email-status-banner" class="email-status-banner hidden" role="status" aria-live="polite"></div>
+
         <div id="email-inbox-list">
            <!-- Empty state -->
            <div class="empty-state" id="email-empty-state">
@@ -613,6 +616,8 @@
               <p class="empty-desc">Connect Gmail above. Your latest 20 emails appear here at once; click any email to read it in full with its attachments.</p>
            </div>
         </div>
+        <!-- EMAIL-P3: the open email; the list above is hidden (not redrawn) while it is shown -->
+        <div id="email-reader-pane" class="email-reader-pane hidden"></div>
       </section>
 
 

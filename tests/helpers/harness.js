@@ -77,9 +77,12 @@ class FakeBrowserWindow {
 }
 FakeBrowserWindow._all = [];
 
+const notificationObjects = [];   // the shown notifications themselves (their click handlers)
 class FakeNotification {
-  constructor(opts) { this.opts = opts; }
-  show() { notifications.push(this.opts); }
+  constructor(opts) { this.opts = opts; this.handlers = {}; }
+  on(ev, fn) { this.handlers[ev] = fn; return this; }
+  click() { if (this.handlers.click) this.handlers.click(); }
+  show() { notifications.push(this.opts); notificationObjects.push(this); }
   static isSupported() { return true; }
 }
 
@@ -241,5 +244,5 @@ function fakeAiRouter({ active = 'claude', reply = () => 'OK' } = {}) {
 module.exports = {
   ROOT, tmpRoot, TEST_STUDENT_KEY, src, bootMain, invoke, freshDb, fakeAiRouter, migrateAndSeed,
   keyStore, fakeKeytar, ipcHandlers, ipcListeners, sentToRenderer,
-  notifications, openedExternal, dialogQueue, messageBoxes,
+  notifications, notificationObjects, openedExternal, dialogQueue, messageBoxes,
 };

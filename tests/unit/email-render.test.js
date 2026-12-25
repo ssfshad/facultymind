@@ -3,50 +3,31 @@
 // Runs the real src/renderer/js/email.js against a minimal fake DOM and
 // pushes an inbox update the way the main process does.
 
-const h = require('../helpers/harness');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const { createDom } = require('../helpers/fake-dom');
 
 function loadEmailModule() {
-  const elements = new Map();
-  const el = (id) => {
-    if (!elements.has(id)) elements.set(id, {
-      id, innerHTML: '', textContent: '', style: {}, disabled: false,
-      classList: { add() {}, remove() {}, contains: () => false },
-      addEventListener(type, fn) { (this.listeners ||= {})[type] = fn; },
-      querySelector: () => null,
-      querySelectorAll: () => [],
-    });
-    return elements.get(id);
-  };
+  const dom = createDom();
+  const list = dom.mount('email-inbox-list');
+  dom.mount('email-reader-pane');
   let pushInbox = null;
   const opened = {};
-  const window = {
-    api: { email: {
-      onInboxUpdate: (cb) => { pushInbox = cb; }, onNewCount() {},
-      profile: async () => ({ ok: false }),
-      get: async (id) => ({ ok: true, data: opened[id] }),
-    } },
-  };
-  const ctx = {
-    window, console, setTimeout, Date,
-    document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
-    confirm: () => false,
-  };
-  vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(h.ROOT, 'src/renderer/js/email.js'), 'utf8'), ctx);
+  const ctx = dom.run('src/renderer/js/email.js', { api: { email: {
+    onInboxUpdate: (cb) => { pushInbox = cb; }, onNewCount() {},
+    profile: async () => ({ ok: false }),
+    get: async (id) => ({ ok: true, data: opened[id] }),
+    focus() {},
+  } } });
   ctx.window.EmailModule.init();
-  const list = el('email-inbox-list');
-  // Click on a row: the list's delegated click handler gets a target whose closest() is the row
+  // Click on a row: the list's delegated click handler finds the row with closest()
   const clickRow = async (id) => {
-    list.listeners.click({ target: { closest: () => ({ dataset: { id } }) } });
+    const row = list.children.find(r => r.dataset.id === id);
+    await row.click();
     await new Promise(r => setTimeout(r, 20));
   };
   return { push: (emails) => pushInbox({ emails }), list: () => list.innerHTML, opened, clickRow,
-    body: () => el('email-reader-body').innerHTML };
+    reader: () => dom.el('email-reader-pane').innerHTML, body: () => dom.el('email-reader-body').innerHTML };
 }
 
 test('BUG-S4: HTML in sender, subject, category, summary and snippet is rendered as text', () => {
@@ -74,7 +55,7 @@ test('BUG-EM1: clicking an email opens the whole message with its attachments, a
     attachments: [{ attachmentId: 'a1', partId: '1', filename: `routine${evil}.pdf`, mimeType: 'application/pdf', size: 20480 }],
   };
   await m.clickRow('abc123');
-  const html = m.list();
+  const html = m.reader();
   assert.ok(!/<img/i.test(html), 'raw tags must not reach innerHTML');
   assert.match(html, /Exam routine &lt;img/);
   assert.match(html, /1 attachment/);
