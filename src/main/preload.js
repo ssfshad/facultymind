@@ -83,7 +83,11 @@ contextBridge.exposeInMainWorld('api', {
   // Database
   db: {
     export: (opts) => ipcRenderer.invoke('db:export', opts),
-    import: (opts) => ipcRenderer.invoke('db:import', opts),
+    import: (opts) => ipcRenderer.invoke('db:import', opts),          // opts.backup: a daily backup's name (SHELL-P3)
+    // SHELL-P3: the recovery screen
+    status:     () => ipcRenderer.invoke('db:status'),
+    openFolder: () => ipcRenderer.invoke('db:open-folder'),
+    startFresh: () => ipcRenderer.invoke('db:start-fresh'),
   },
 
   // Student data key (recovery file, status)

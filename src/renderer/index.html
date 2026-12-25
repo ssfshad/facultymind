@@ -105,6 +105,38 @@
     </div>
   </div>
 
+  <!-- ── Database Recovery (SHELL-P3: in place of onboarding when the database cannot be used) ── -->
+  <div id="screen-recovery" class="screen hidden" style="background: var(--bg-primary); display: flex; overflow-y: auto;">
+    <div class="onboard-wrap" style="margin: auto; padding: 56px 0 24px;">
+      <div class="onboard-logo">
+        <div class="logo-glow">FM</div>
+        <h1>FacultyMind</h1>
+        <p class="onboard-sub">Your data needs attention before FacultyMind can start</p>
+      </div>
+
+      <div id="recovery-card" class="onboard-card">
+        <h2 id="recovery-title">Your database could not be opened</h2>
+        <p id="recovery-text"></p>
+        <p id="recovery-folder" class="settings-hint" style="word-break: break-all;"></p>
+        <div id="recovery-backup-row" class="key-field hidden">
+          <label for="recovery-backup-list">Daily backups on this computer</label>
+          <select id="recovery-backup-list"></select>
+          <button class="btn-primary" id="btn-recovery-backup">Restore this backup</button>
+        </div>
+        <p id="recovery-no-backups" class="settings-hint hidden">There is no daily backup on this computer yet.</p>
+        <button class="btn-ghost" id="btn-recovery-file">Restore from an exported file…</button>
+        <div id="recovery-pass" class="key-field hidden">
+          <label for="recovery-passphrase">Passphrase of the exported file</label>
+          <input type="password" id="recovery-passphrase" autocomplete="off" />
+          <button class="btn-primary" id="btn-recovery-unlock">Unlock and restore</button>
+        </div>
+        <div id="recovery-error" class="error-msg hidden"></div>
+        <button class="btn-ghost" id="btn-recovery-folder">Open the data folder</button>
+        <button class="btn-ghost" id="btn-recovery-fresh">Start fresh</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ── PIN Lock Screen ──────────────────────────────────────────── -->
   <div id="screen-pin-lock" class="screen hidden">
     <div class="pin-lock-wrap">

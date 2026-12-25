@@ -24,6 +24,8 @@ const studentCrypto = require('../modules/security/student-crypto');
 
 // Module imports — these work once VS Build Tools + npm install completes
 let dbModule, dbHandle, auth, keychain, aiRouter, moduleRouter, scheduleManager, whisperflow, portableConfig;
+// SHELL-P3: what happened when the database was opened: 'ok', or 'damaged' | 'missing' | 'unreadable' with a reason
+let dbState = { status: 'unknown', reason: null };
 
 // ─── Log (SHELL-P9) ───────────────────────────────────────────────────────────
 // crash.log in userData. It never throws (full disk, locked or read-only file, inside the crash
@@ -100,11 +102,12 @@ function flushLogHeader(ollama = 'unknown') {
   const pending = logPending;
   logPending = null;
   try {
-    let version = 'unknown', provider = 'unknown';
+    let version = 'unknown', provider = 'unknown', db = 'unknown';
     try { version = typeof app.getVersion === 'function' ? app.getVersion() : require('../../package.json').version; } catch (_) {}
     try { if (aiRouter) provider = String(aiRouter.getActiveModel()); } catch (_) {}
+    try { db = `${dbState.status}${dbState.reason ? ` (${dbState.reason})` : ''}`; } catch (_) {}
     const header = `==== FacultyMind ${version} | Windows ${os.release()} ${os.arch()} | Electron ${process.versions.electron || '?'}`
-      + ` | provider ${provider} | Ollama answered: ${ollama} ====`;
+      + ` | provider ${provider} | Ollama answered: ${ollama} | database ${db} ====`;
     writeLogText(`[${logRunStart.toISOString()}] ${scrubLog(header)}\n${pending.join('')}`);
   } catch (_) { /* the log never throws */ }
 }
@@ -150,18 +153,43 @@ process.on('exit', () => flushLogHeader());   // a run that ends before its head
 // A console that went away (a closed terminal) must not turn each log line into an uncaught error
 for (const out of [process.stdout, process.stderr]) { try { if (out && out.on) out.on('error', () => {}); } catch (_) { /* none */ } }
 
-function loadModules() {
-  try {
-    dbModule        = require('../database/db');
-    dbHandle        = dbModule.openDatabase();
-    auth            = require('../modules/security/auth');
-    keychain        = require('../modules/security/keychain');
-    aiRouter        = require('../modules/ai/model-router');
-    moduleRouter    = require('../modules/ai/module-router');
-    scheduleManager = require('../modules/schedule/schedule-manager');
-    whisperflow     = require('../modules/voice/whisperflow');
-    portableConfig  = require('../modules/security/portable-config');
+// SHELL-P3: each module loads on its own and the database opens in its own step, so one failure (a
+// damaged database, a native module that will not load) never leaves the other modules unloaded.
+function loadModule(name, load) {
+  try { return load(); }
+  catch (err) { appLog(`[main] ${name} did not load: ${errSummary(err)}`); return undefined; }
+}
 
+function loadModules() {
+  dbModule        = loadModule('database', () => require('../database/db'));
+  openDb();
+  auth            = loadModule('auth', () => require('../modules/security/auth'));
+  keychain        = loadModule('keychain', () => require('../modules/security/keychain'));
+  aiRouter        = loadModule('AI router', () => require('../modules/ai/model-router'));
+  moduleRouter    = loadModule('module router', () => require('../modules/ai/module-router'));
+  scheduleManager = loadModule('schedule', () => require('../modules/schedule/schedule-manager'));
+  whisperflow     = loadModule('voice', () => require('../modules/voice/whisperflow'));
+  portableConfig  = loadModule('portable config', () => require('../modules/security/portable-config'));
+  if (dbHandle && aiRouter) restorePreferences();
+}
+
+// SHELL-P3: open and check the database. Never throws: dbState says what happened, and the renderer shows
+// the recovery screen (db:status) for anything but 'ok'.
+function openDb() {
+  dbHandle = null;
+  if (!dbModule) { dbState = { status: 'unreadable', reason: 'engine' }; return null; }
+  try {
+    dbHandle = dbModule.openDatabase();
+    dbState = { status: 'ok', reason: null };
+  } catch (err) {
+    dbHandle = null;
+    dbState = { status: err.dbStatus || 'unreadable', reason: err.reason || 'unknown' };
+    appLog(`[db] not opened: ${dbState.status} (${dbState.reason}${SAFE_ERR_CODE.test(String(err.code || '')) ? `, ${err.code}` : ''})`);
+  }
+  return dbHandle;
+}
+
+function restorePreferences() {
     // Restore persisted active model and OpenRouter sub-model preference
     try {
       const { getActiveModel: getPersistedModel } = require('../database/queries');
@@ -266,12 +294,28 @@ function loadModules() {
         } catch (_) {}
       }, 2000);
     } catch (_) {}
-  } catch (err) {
-    console.error('[main] Module load error:', err.message);
-    appLog(`[main] Module load error: ${errSummary(err)}`);
-    // App will still open but features dependent on native modules won't work
-    // until VS Build Tools are installed and `npm install` re-run
-  }
+}
+
+// ─── Daily backup (SHELL-P3) ──────────────────────────────────────────────────
+// A little after the start, then every few hours: dailyBackup() takes one only if today has none.
+const BACKUP_FIRST_MS = 15 * 1000;
+const BACKUP_EVERY_MS = 3 * 60 * 60 * 1000;
+let backupTimer = null;
+let backupInterval = null;
+
+function runDailyBackup() {
+  if (!dbHandle || !dbModule || typeof dbModule.dailyBackup !== 'function') return Promise.resolve(null);
+  return dbModule.dailyBackup()
+    .then((r) => {
+      if (r && r.file) appLog(`[db] daily backup made${r.removed.length ? `, ${r.removed.length} older one(s) removed` : ''}`);
+      return r;
+    })
+    .catch((err) => { appLog(`[db] daily backup failed: ${errClass(err)}`); return null; });
+}
+
+function scheduleBackups() {
+  backupTimer = setTimeout(runDailyBackup, BACKUP_FIRST_MS);
+  backupInterval = setInterval(runDailyBackup, BACKUP_EVERY_MS);
 }
 
 let mainWindow = null;
@@ -518,6 +562,7 @@ app.whenReady().then(async () => {
   }
   loadModules();
   writeLogHeader();   // SHELL-P9: the run's header once Ollama has answered (or not); does not hold the start up
+  scheduleBackups();  // SHELL-P3
   try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${errSummary(e)}`); }
   createWindow();
   setupIpcHandlers();
@@ -549,6 +594,8 @@ async function quitCleanup() {
   if (scheduleNotifyInterval) clearInterval(scheduleNotifyInterval);
   if (reminderInterval) clearInterval(reminderInterval);
   if (cortexPeriodicInterval) clearInterval(cortexPeriodicInterval);
+  if (backupTimer) clearTimeout(backupTimer);
+  if (backupInterval) clearInterval(backupInterval);
   // DASH 2.0: its windows, tray, talk key, helper processes; its own database is flushed.
   try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${errClass(e)}`); }
   // The shared Claude Code pool (FacultyMind + DASH): spares killed, prompt files deleted.
@@ -709,10 +756,14 @@ function startCortexPeriodicLoop() {
 // launch / onboarding) there is nothing to lock.
 const LOCK_EXEMPT_CHANNELS = new Set([
   'auth:is-first-launch', 'auth:setup-pin', 'auth:verify-pin', 'auth:session', 'auth:reset-session-timer',
-  'settings:get', 'ai:get-active-model', 'ai:check-ollama',
+  'settings:get', 'ai:get-active-model', 'ai:check-ollama', 'db:status',
 ]);
+// SHELL-P3: the recovery screen's channels answer only while there is no usable database.
+const RECOVERY_CHANNELS = new Set(['db:import', 'db:open-folder', 'db:start-fresh']);
 
 function isLocked() {
+  // SHELL-P3: no readable database means no PIN to check: only the lock and recovery screens answer.
+  if (dbState.status !== 'ok') return true;
   if (!auth || auth.isSessionActive()) return false;
   try { return !!dbHandle && !auth.isFirstLaunch(dbHandle); } catch (_) { return true; }
 }
@@ -749,7 +800,8 @@ function guardIpcWhileLocked() {
   if (ipcMain.__lockGuarded) return;
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
-    if (!LOCK_EXEMPT_CHANNELS.has(channel) && isLocked()) {
+    const recovery = RECOVERY_CHANNELS.has(channel) && dbState.status !== 'ok';
+    if (!LOCK_EXEMPT_CHANNELS.has(channel) && !recovery && isLocked()) {
       return { ok: false, locked: true, error: 'FacultyMind is locked. Enter your PIN to continue.' };
     }
     let out;
@@ -773,14 +825,20 @@ function setupIpcHandlers() {
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
+  // SHELL-P3: true only when the database really is new. A database that could not be opened or read is
+  // never a first launch (onboarding would offer a new PIN over the teacher's data): the renderer shows
+  // the recovery screen from db:status instead.
   ipcMain.handle('auth:is-first-launch', () => {
-    if (!dbHandle) { appLog('[AUTH] isFirstLaunch: dbHandle is null — returning true'); return true; }
+    if (!dbHandle || dbState.status !== 'ok' || !auth) {
+      appLog(`[AUTH] isFirstLaunch: no usable database (${dbState.status}), returning false`);
+      return false;
+    }
     try {
       const result = auth.isFirstLaunch(dbHandle);
       appLog(`[AUTH] isFirstLaunch: ${result}`);
       return result;
     }
-    catch (e) { appLog(`[AUTH] isFirstLaunch ERROR: ${e.message} — returning true`); return true; }
+    catch (e) { appLog(`[AUTH] isFirstLaunch failed (${errClass(e)}), returning false`); return false; }
   });
 
   // BUG-A3: a PIN can be created freely only on first launch; changing it
@@ -2557,17 +2615,81 @@ function setupIpcHandlers() {
         if (bundle) studentCrypto.markBackedUp(dbHandle);
       }
       return { ok: true, path: result.filePath };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: friendlyDbError(e, 'The export did not finish. Try again, or choose another folder.') }; }
+  });
+
+  // ── Database status and recovery (SHELL-P3) ───────────────────────────────
+  // The renderer reads db:status first: anything but 'ok' gets the recovery screen (restore a daily
+  // backup or an exported file, open the data folder, start fresh), never onboarding.
+  const ENGINE_MISSING = 'Part of FacultyMind did not load, so it cannot open a database. Reinstall FacultyMind; your data folder is not touched.';
+  function dataFolder() {
+    try {
+      const missing = dbModule && dbModule.missingCustomDbPath();
+      return path.dirname(missing || (dbModule ? dbModule.getDbPath() : path.join(app.getPath('userData'), 'facultymind.db')));
+    } catch (_) { return app.getPath('userData'); }
+  }
+  // Plain words for what went wrong with the database file (B-15: no raw ENOENT / SqliteError text)
+  function friendlyDbError(e, fallback) {
+    const code = String((e && e.code) || '');
+    if (/^(EBUSY|EPERM|EACCES)$/.test(code) || /^SQLITE_(BUSY|LOCKED|CANTOPEN|READONLY|PERM)/.test(code)) {
+      return 'Windows did not let FacultyMind change the database file. Close any program that may be using it (a backup or an antivirus scan) and try again.';
+    }
+    if (code === 'ENOSPC' || /^SQLITE_FULL/.test(code)) return 'The disk is full. Free some space and try again.';
+    if (/^SQLITE_(CORRUPT|NOTADB)/.test(code) || (e && e.dbStatus === 'damaged')) return 'That database is damaged, so it was not used.';
+    return fallback;
+  }
+
+  ipcMain.handle('db:status', () => {
+    let backups = [];
+    try { if (dbModule) backups = dbModule.listBackups().map(b => ({ name: b.name, date: b.date, size: b.size })); } catch (_) { /* none */ }
+    return { ok: true, status: dbState.status, reason: dbState.reason || null, folder: dataFolder(), backups };
+  });
+
+  ipcMain.handle('db:open-folder', async () => {
+    try {
+      let dir = dataFolder();
+      if (!fs.existsSync(dir)) dir = app.getPath('userData');
+      const err = await require('electron').shell.openPath(dir);
+      return err ? { ok: false, error: 'Windows could not open the folder.' } : { ok: true, folder: dir };
+    } catch (_) { return { ok: false, error: 'Windows could not open the folder.' }; }
+  });
+
+  // "Start fresh": the file that could not be used is renamed facultymind.db.damaged-<date> beside the new
+  // one (a missing data folder is forgotten instead). Nothing is deleted.
+  ipcMain.handle('db:start-fresh', async () => {
+    if (dbState.status === 'ok') return { ok: false, error: 'Your database is working, so there is nothing to start fresh from.' };
+    if (!dbModule) return { ok: false, error: ENGINE_MISSING };
+    try {
+      const { kept, forgotten } = dbModule.startFresh();
+      dbHandle = dbModule.getDb();
+      dbState = { status: 'ok', reason: null };
+      appLog(`[db] started fresh${kept ? ', the old file kept beside the new one' : ''}${forgotten ? ', the missing data folder forgotten' : ''}`);
+      await initStudentCrypto();
+      if (aiRouter) restorePreferences();
+      return { ok: true, kept };
+    } catch (e) {
+      dbHandle = null;
+      if (e && e.dbStatus) dbState = { status: e.dbStatus, reason: e.reason || 'unknown' };
+      appLog(`[db] start fresh failed: ${errClass(e)}`);
+      return { ok: false, status: dbState.status, error: friendlyDbError(e, 'FacultyMind could not start fresh. Nothing was deleted.') };
+    }
   });
 
   // Two steps when the file needs its key: the first call picks and checks the
   // file; if a passphrase is needed it returns needsPassphrase and the renderer
   // calls again with it. The current DB is only replaced once the key is known.
+  // SHELL-P3: also from the recovery screen, with no live database: opts.backup names one of the daily
+  // backups (a name from db:status, never a path), and the file that could not be used is moved aside.
   let pendingImport = null;
   ipcMain.handle('db:import', async (_, opts = {}) => {
-    if (!dbHandle) return { ok: false, error: 'Database not available' };
+    if (!dbModule) return { ok: false, error: ENGINE_MISSING };
+    opts = opts || {};
     try {
       let file = opts.passphrase ? pendingImport : null;
+      if (!file && opts.backup) {
+        file = dbModule.backupPath(String(opts.backup));
+        if (!file) return { ok: false, error: 'That backup is no longer on this computer.' };
+      }
       if (!file) {
         const { dialog } = require('electron');
         const result = await dialog.showOpenDialog(mainWindow, {
@@ -2580,12 +2702,13 @@ function setupIpcHandlers() {
       }
       pendingImport = null;
 
-      // Inspect the file before touching the current DB
+      // Inspect the file before touching the current DB (SHELL-P3: a copy that fails its check is never used)
       const Database = require('better-sqlite3');
       let fp, bundleJson;
       try {
         const cand = new Database(file, { readonly: true, fileMustExist: true });
         try {
+          if (cand.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('damaged copy');
           cand.prepare('SELECT COUNT(*) FROM students').get();
           fp = studentCrypto.dbFingerprint(cand);
           bundleJson = cand.prepare('SELECT value FROM settings WHERE key=?').get(studentCrypto.RECOVERY_SETTING)?.value ?? null;
@@ -2602,26 +2725,45 @@ function setupIpcHandlers() {
         catch (e) { pendingImport = file; return { ok: false, needsPassphrase: true, error: e.message }; }
       }
 
-      // Replace the DB, keeping the old one until the key is stored
-      const fs = require('fs');
+      // Replace the DB, keeping the old one until the key is stored. SHELL-P3: with no live database
+      // (damaged, missing or unreadable) the old file is moved aside as facultymind.db.damaged-<date>,
+      // never deleted, and a missing data folder is forgotten (the restore goes to the standard folder).
+      const wasOpen = !!dbHandle;
+      const forgotten = !wasOpen && dbState.reason === 'folder-missing' ? dbModule.forgetMissingFolder() : null;
       const dbPath = dbModule.getDbPath();
       const prev = `${dbPath}.pre-import`;
+      let aside = null;
       dbModule.close();
-      fs.copyFileSync(dbPath, prev);
+      dbHandle = null;
+      try {
+        if (wasOpen) fs.copyFileSync(dbPath, prev);
+        else aside = dbModule.moveAside(dbPath);
+      } catch (e) {
+        if (forgotten) dbModule.saveCustomDbPath(forgotten);
+        if (openDb()) await initStudentCrypto();
+        return { ok: false, error: friendlyDbError(e, 'The database could not be replaced. Your data was not changed.') };
+      }
       // Undo: old DB file back, and the old key back in the keychain
       const rollback = async (result) => {
         try { dbModule.close(); } catch (_) {}
-        fs.copyFileSync(prev, dbPath);
-        fs.rmSync(prev, { force: true });
+        dbHandle = null;
+        for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
+        if (wasOpen) {
+          fs.copyFileSync(prev, dbPath);
+          fs.rmSync(prev, { force: true });
+        } else {
+          fs.rmSync(dbPath, { force: true });   // the copy that did not work; the old file comes back
+          dbModule.restoreAside(aside, dbPath);
+          if (forgotten) dbModule.saveCustomDbPath(forgotten);
+        }
         if (newKey && current) await keychain.setKey(studentCrypto.KEY_SERVICE, current).catch(() => {});
-        dbHandle = dbModule.openDatabase();
-        await initStudentCrypto();
+        if (openDb()) await initStudentCrypto();
         return result;
       };
       try {
         fs.copyFileSync(file, dbPath);
         for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
-        dbHandle = dbModule.openDatabase();
+        if (!openDb()) throw new Error('the restored database did not open');
         dbHandle.prepare('DELETE FROM settings WHERE key=?').run(studentCrypto.RECOVERY_SETTING);
         if (newKey) {
           const r = await studentCrypto.installKey(dbHandle, keychain, newKey);
@@ -2629,11 +2771,13 @@ function setupIpcHandlers() {
         }
         await initStudentCrypto();
       } catch (e) {
-        return rollback({ ok: false, error: e.message });
+        return rollback({ ok: false, error: friendlyDbError(e, 'The database could not be restored. Your data was not changed.') });
       }
-      fs.rmSync(prev, { force: true });
+      if (wasOpen) fs.rmSync(prev, { force: true });
+      else if (aiRouter) restorePreferences();   // the restored database's model choices, as at a start
+      appLog(`[db] database restored from ${opts.backup ? 'a daily backup' : 'a file'}${aside ? ', the old file kept beside it' : ''}`);
       return { ok: true };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: friendlyDbError(e, 'The database could not be restored. Your data was not changed.') }; }
   });
 
   // ── Student data key: status, recovery file ───────────────────────────────
