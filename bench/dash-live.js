@@ -201,7 +201,7 @@ let finish = async (code) => { removeBenchDir(); process.exit(code); };
     const t0 = Date.now();
     await ask({ text: a.ask });
     const limit = a.waitMs || 150000;
-    let seen = before, quiet = Date.now();
+    let seen = before, quiet = Date.now(), settledAt = 0;
     while (!r.done && Date.now() - t0 < limit) {
       await sleep(250);
       const fresh = await evaluate(overlay, 'window.__seen.slice(' + seen + ')');
@@ -217,10 +217,11 @@ let finish = async (code) => { removeBenchDir(); process.exit(code); };
         if (ids.includes('dismiss') || ids.includes('teach-me')) r.done = true;
       }
       // An ask FacultyMind itself takes ends on a short line, not always a bubble.
-      if (!r.done && a.settle && r.hints.length && Date.now() - quiet > 3500) r.done = true;
+      // (the time counted is when its line appeared, not the quiet seconds waited to be sure it was the last)
+      if (!r.done && a.settle && r.hints.length && Date.now() - quiet > 3500) { r.done = true; settledAt = quiet; }
       if (!r.done && a.settle && Date.now() - t0 > 12000) r.done = true;
     }
-    r.ms = Date.now() - t0;
+    r.ms = (settledAt || Date.now()) - t0;
     if (a.settle) await sleep(700);
     let mainView = '';
     try { mainView = await evaluate(main, "(document.querySelector('.view:not(.hidden)') || {}).id || ''"); } catch (_) { mainView = ''; }
@@ -238,12 +239,13 @@ let finish = async (code) => { removeBenchDir(); process.exit(code); };
   const ran = results.filter((x) => !x.skipped);
   const sorted = (xs) => xs.slice().sort((x, y) => x - y);
   const pct = (xs, p) => (xs.length ? sorted(xs)[Math.min(xs.length - 1, Math.floor(p * xs.length))] : null);
+  const mid = (xs) => { if (!xs.length) return null; const v = sorted(xs), h = Math.floor(v.length / 2); return v.length % 2 ? v[h] : +((v[h - 1] + v[h]) / 2).toFixed(1); };
   let commit = ''; try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch (_) { commit = ''; }
   const run = {
     source: SOURCE, date: new Date().toISOString(), commit,
     machine: { cpu: (os.cpus()[0] || {}).model || '', cores: os.cpus().length, ram_gb: Math.round(os.totalmem() / 2 ** 30), os: os.type() + ' ' + os.release() },
     passed: ran.filter((x) => x.pass).length, ran: ran.length, skipped: results.length - ran.length,
-    median_s: pct(ran.map((x) => x.done_s), 0.5), p90_s: pct(ran.map((x) => x.done_s), 0.9), median_first_s: pct(ran.filter((x) => x.first_s != null).map((x) => x.first_s), 0.5),
+    median_s: mid(ran.map((x) => x.done_s)), p90_s: pct(ran.map((x) => x.done_s), 0.9), median_first_s: mid(ran.filter((x) => x.first_s != null).map((x) => x.first_s)),
     results,
   };
   const dir = path.join(__dirname, 'results');

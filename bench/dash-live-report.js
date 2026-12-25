@@ -8,7 +8,8 @@ const path = require('path');
 const NAMES = { claude: 'Claude (my login)', local: 'Local model (Ollama)' };
 const load = (dir, source) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'dash-live-' + source + '.json'), 'utf8')); } catch (_) { return null; } };
 const sorted = (xs) => xs.slice().sort((a, b) => a - b);
-const median = (xs) => (xs.length ? sorted(xs)[Math.floor(xs.length / 2)] : null);
+// The middle value; with an even count, the mean of the two middle ones.
+const median = (xs) => { if (!xs.length) return null; const v = sorted(xs), h = Math.floor(v.length / 2); return v.length % 2 ? v[h] : +((v[h - 1] + v[h]) / 2).toFixed(1); };
 const s = (v) => (v == null ? 'n/a' : v + ' s');
 const cell = (t) => String(t == null ? '' : t).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 
@@ -24,7 +25,7 @@ function write(dir, outFile) {
 
   L.push('## Summary', '', '| Answering model | Right | Median time to the final line | 90% finished within | Median time to the first words | Run |', '|---|---|---|---|---|---|');
   for (const [k, r] of runs) {
-    L.push(`| ${NAMES[k]} | **${r.passed} of ${r.ran}**${r.skipped ? ` (${r.skipped} skipped)` : ''} | ${s(r.median_s)} | ${s(r.p90_s)} | ${s(r.median_first_s)} | ${r.date.slice(0, 10)}, commit \`${r.commit}\`, ${cell(r.machine.cpu)}, ${r.machine.ram_gb} GB RAM |`);
+    L.push(`| ${NAMES[k]} | **${r.passed} of ${r.ran}**${r.skipped ? ` (${r.skipped} skipped)` : ''} | ${s(median(r.results.filter((x) => !x.skipped).map((x) => x.done_s)))} | ${s(r.p90_s)} | ${s(median(r.results.filter((x) => !x.skipped && x.first_s != null).map((x) => x.first_s)))} | ${r.date.slice(0, 10)}, commit \`${r.commit}\`, ${cell(r.machine.cpu)}, ${r.machine.ram_gb} GB RAM |`);
   }
   for (const k of ['claude', 'local']) if (!runs.some(([x]) => x === k)) L.push(`| ${NAMES[k]} | not measured yet | | | | run \`node bench/dash-live.js --source ${k}\`${k === 'local' ? ' on a PC with Ollama and its model' : ''} |`);
   L.push('');
@@ -50,6 +51,7 @@ function write(dir, outFile) {
     '- "Right" is an automatic check, not a person\'s judgement of the wording.',
     '- The asks were written by the developer. A teacher\'s own phrasing will do worse than a list the developer chose.',
     '- One PC, one network, one run. The web asks depend on the network and on the day.',
+    '- Times vary from run to run, most where the model writes a long piece (a document, a web answer): on 25 Dec 2026 the same Word-document ask took 7 s in one run and 17 s in the next.',
     '- "Screenshot: no" means the task was done without sending a picture of the screen to the model: faster, and nothing on screen leaves the PC.',
     '- Tasks that click through another program\'s windows are not in this list: they cannot be checked without touching the owner\'s own programs.', '');
   fs.writeFileSync(outFile, L.join('\n'));
