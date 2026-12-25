@@ -6,6 +6,18 @@
 
 const SettingsModule = (() => {
 
+  // SWEEP-SETTINGS: init() runs at start-up and again on every visit to Settings, and each run added
+  // another listener to every button: after three visits Export opened three save dialogs and
+  // "Update API Keys" stacked three dialogs. Each listener is now added once, under its own name.
+  function wire(el, type, name, fn) {
+    if (!el) return;
+    const mark = 'wired' + name;
+    if (el.dataset[mark]) return;
+    el.dataset[mark] = '1';
+    el.addEventListener(type, fn);
+  }
+  let ollamaTimer = null;
+
   async function init() {
     await loadKeyStatus();
     setupModelSwitcher();
@@ -63,7 +75,7 @@ const SettingsModule = (() => {
     }
 
     // Wire Apply button
-    btnApply?.addEventListener('click', async () => {
+    wire(btnApply, 'click', 'OllamaApply', async () => {
       const modelId = modelInput?.value?.trim();
       if (!modelId) return;
       await window.api.ai.setOllamaModel(modelId);
@@ -71,13 +83,13 @@ const SettingsModule = (() => {
       setTimeout(() => { btnApply.textContent = 'Apply'; }, 2000);
     });
 
-    modelInput?.addEventListener('keydown', e => {
+    wire(modelInput, 'keydown', 'OllamaEnter', e => {
       if (e.key === 'Enter') btnApply?.click();
     });
 
     // Re-sync panel whenever any model button is clicked
     document.querySelectorAll('.model-btn').forEach(btn => {
-      btn.addEventListener('click', () => setTimeout(syncOllamaPanel, 100));
+      wire(btn, 'click', 'OllamaSync', () => setTimeout(syncOllamaPanel, 100));
     });
 
     // Initial load
@@ -85,12 +97,13 @@ const SettingsModule = (() => {
     refreshOllamaStatus();
     loadSavedModel();
 
-    // Auto-refresh status every 30s while Settings is open
-    const _ollamaInterval = setInterval(refreshOllamaStatus, 30_000);
+    // Auto-refresh status every 30s while Settings is open (one timer, however often Settings opens)
+    clearInterval(ollamaTimer);
+    ollamaTimer = setInterval(refreshOllamaStatus, 30_000);
     // Clean up interval when navigating away from settings
     document.querySelectorAll('.nav-item').forEach(item => {
-      item.addEventListener('click', () => {
-        if (item.dataset.view !== 'settings') clearInterval(_ollamaInterval);
+      wire(item, 'click', 'OllamaStop', () => {
+        if (item.dataset.view !== 'settings') clearInterval(ollamaTimer);
       });
     });
   }
@@ -108,7 +121,7 @@ const SettingsModule = (() => {
     });
 
     buttons.forEach(btn => {
-      btn.addEventListener('click', async () => {
+      wire(btn, 'click', 'ModelSwitch', async () => {
         const model  = btn.dataset.model;
         const result = await window.api.ai.switchModel(model);
 
@@ -135,7 +148,7 @@ const SettingsModule = (() => {
 
     if (!btnSave) return;
 
-    btnSave.addEventListener('click', async () => {
+    wire(btnSave, 'click', 'GoogleSave', async () => {
       const clientId     = clientIdInput?.value?.trim();
       const clientSecret = clientSecInput?.value?.trim();
 
@@ -236,18 +249,18 @@ const SettingsModule = (() => {
 
     // Re-sync panel whenever any model button is clicked
     document.querySelectorAll('.model-btn').forEach(btn => {
-      btn.addEventListener('click', () => setTimeout(syncOrPanel, 100));
+      wire(btn, 'click', 'OrSync', () => setTimeout(syncOrPanel, 100));
     });
 
     const orCustom = document.getElementById('or-model-custom');
 
     // Sync: picking from dropdown fills the custom input
-    orSelect?.addEventListener('change', () => {
+    wire(orSelect, 'change', 'OrPick', () => {
       if (orSelect.value && orCustom) orCustom.value = orSelect.value;
     });
 
     // Apply — custom input takes priority, falls back to dropdown
-    btnApply?.addEventListener('click', async () => {
+    wire(btnApply, 'click', 'OrApply', async () => {
       const selected = orCustom?.value?.trim() || orSelect?.value;
       if (!selected) return;
       await window.api.ai.setOpenRouterModel(selected);
@@ -256,7 +269,7 @@ const SettingsModule = (() => {
     });
 
     // Save OpenRouter API key
-    btnSaveKey?.addEventListener('click', async () => {
+    wire(btnSaveKey, 'click', 'OrKey', async () => {
       const key = orKeyInput?.value?.trim();
       if (!key) { if (orKeyStatus) { orKeyStatus.textContent = 'Enter a key first.'; orKeyStatus.style.color = '#f87171'; } return; }
       await window.api.keys.save('openrouter', key);
@@ -266,7 +279,7 @@ const SettingsModule = (() => {
       await loadKeyStatus();
     });
 
-    orKeyInput?.addEventListener('keydown', e => { if (e.key === 'Enter') btnSaveKey?.click(); });
+    wire(orKeyInput, 'keydown', 'OrKeyEnter', e => { if (e.key === 'Enter') btnSaveKey?.click(); });
   }
 
   // ── API Key Status ──────────────────────────────────────────────────────────
@@ -288,7 +301,7 @@ const SettingsModule = (() => {
       </div>
     `).join('');
 
-    document.getElementById('btn-update-keys')?.addEventListener('click', () => {
+    wire(document.getElementById('btn-update-keys'), 'click', 'UpdateKeys', () => {
       showUpdateKeysDialog();
     });
   }
@@ -393,7 +406,7 @@ const SettingsModule = (() => {
   function setupDbButtons() {
     loadStudentKeyStatus();
 
-    document.getElementById('btn-key-save-recovery')?.addEventListener('click', async () => {
+    wire(document.getElementById('btn-key-save-recovery'), 'click', 'KeySaveRecovery', async () => {
       const pp = await askPassphrase({ title: 'Save Recovery File', confirmIt: true,
         hint: 'You will need this passphrase to restore the key. It cannot be recovered if forgotten.' });
       if (pp == null) return;
@@ -403,7 +416,7 @@ const SettingsModule = (() => {
       loadStudentKeyStatus();
     });
 
-    document.getElementById('btn-key-restore')?.addEventListener('click', async () => {
+    wire(document.getElementById('btn-key-restore'), 'click', 'KeyRestore', async () => {
       const pp = await askPassphrase({ title: 'Restore Student Data Key', hint: 'Enter the passphrase of your recovery file, then choose the file.' });
       if (pp == null) return;
       const result = await window.api.studentKey.restore(pp);
@@ -411,7 +424,7 @@ const SettingsModule = (() => {
       else if (result.error !== 'Cancelled') alert(`Restore failed: ${result.error}`);
     });
 
-    document.getElementById('btn-db-export')?.addEventListener('click', async () => {
+    wire(document.getElementById('btn-db-export'), 'click', 'DbExport', async () => {
       let result = await window.api.db.export();
       if (result.needsPassphrase) {
         const pp = await askPassphrase({ title: 'Protect Export', confirmIt: true,
@@ -423,7 +436,7 @@ const SettingsModule = (() => {
       else if (result.error !== 'Cancelled') alert(`Export failed: ${result.error}`);
     });
 
-    document.getElementById('btn-db-import')?.addEventListener('click', async () => {
+    wire(document.getElementById('btn-db-import'), 'click', 'DbImport', async () => {
       const confirmed = confirm(
         'Importing a database will REPLACE all current data.\n\nContinue?'
       );
@@ -446,17 +459,16 @@ const SettingsModule = (() => {
 
   // ── Portable Mode ───────────────────────────────────────────────────────────
 
+  // SWEEP-SETTINGS (B-14): the toggle asked for the PIN with window.prompt, which Electron does not
+  // show, then said "Portable mode enabled" without calling anything: the preload exposes no call for
+  // the main-process handler (config:set-portable-mode). A switch that lies breaks the demo rule, so
+  // the group stays hidden until the preload offers window.api.config.setPortableMode.
   function setupPortableMode() {
     const toggle = document.getElementById('toggle-portable');
     if (!toggle) return;
-    toggle.addEventListener('change', async () => {
-      if (toggle.checked) {
-        const pin = prompt('Enter your PIN to enable portable mode:');
-        if (!pin) { toggle.checked = false; return; }
-        // Portable mode enabled — future API key saves go to encrypted file
-        alert('Portable mode enabled. API keys will now be stored in encrypted portable.enc file.');
-      }
-    });
+    const group = toggle.closest('.settings-group') || toggle.closest('label') || toggle;
+    const canSet = !!(window.api.config && typeof window.api.config.setPortableMode === 'function');
+    group.classList.toggle('hidden', !canSet);
   }
 
   // ── Cortex: Rules ────────────────────────────────────────────────────────────
@@ -527,25 +539,47 @@ const SettingsModule = (() => {
     const ruleInput = document.getElementById('rule-input');
     const btnAdd    = document.getElementById('btn-add-rule');
 
+    // SWEEP-SETTINGS: "Add Rule" did nothing with an empty box and said nothing when adding failed.
+    const ruleStatus = (msg) => {
+      let s = document.getElementById('rule-status');
+      if (!s && btnAdd) {
+        s = document.createElement('p');
+        s.id = 'rule-status';
+        s.className = 'settings-hint';
+        btnAdd.closest('.rule-input-row')?.insertAdjacentElement('afterend', s);
+      }
+      if (s) s.textContent = msg;
+    };
     const doAddRule = async () => {
       const text = ruleInput?.value?.trim();
-      if (!text) return;
+      if (!text) {
+        ruleStatus('Type a rule in the box first, for example "Never interrupt me during class hours", then press Add Rule.');
+        ruleInput?.focus();
+        return;
+      }
       ruleInput.value = '';
       btnAdd.textContent = 'Adding…';
       btnAdd.disabled = true;
-      await window.api.cortex.addRule({ text });
+      ruleStatus('');
+      let r = null;
+      try { r = await window.api.cortex.addRule({ text }); } catch (_) { r = null; }
       btnAdd.textContent = 'Add Rule';
       btnAdd.disabled = false;
+      if (!r || !r.ok) {
+        ruleInput.value = text;
+        ruleStatus('The rule was not added. The AI could not read it: check that the AI is ready in Settings, then try again.');
+        return;
+      }
       await loadRules();
     };
 
-    btnAdd?.addEventListener('click', doAddRule);
-    ruleInput?.addEventListener('keydown', (e) => {
+    wire(btnAdd, 'click', 'AddRule', doAddRule);
+    wire(ruleInput, 'keydown', 'AddRuleEnter', (e) => {
       if (e.key === 'Enter') doAddRule();
     });
 
     // Refresh thoughts
-    document.getElementById('btn-refresh-thoughts')?.addEventListener('click', async () => {
+    wire(document.getElementById('btn-refresh-thoughts'), 'click', 'RefreshThoughts', async () => {
       document.getElementById('thoughts-list').innerHTML = '<p class="text-dim">Loading…</p>';
       await loadThoughts();
     });
@@ -557,7 +591,7 @@ const SettingsModule = (() => {
       window.api.cortex.getState().then(({ ok, data }) => {
         if (ok && data) proactiveToggle.checked = data.proactive_enabled !== '0';
       });
-      proactiveToggle.addEventListener('change', () => {
+      wire(proactiveToggle, 'change', 'Proactive', () => {
         window.api.cortex.setProactive(proactiveToggle.checked);
       });
     }

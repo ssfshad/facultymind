@@ -40,7 +40,7 @@ const ShadSyncModule = (() => {
         modal.classList.remove('hidden');
         renderDataForm();
       } catch (err) {
-        toast("Bug detected when clicking Manage Data: " + err.message, 'error', 6000);
+        toast('The Manage Data form could not open. Restart FacultyMind, then try again.', 'error', 6000);
       }
     });
     document.getElementById('btn-ss-cancel')?.addEventListener('click', () => {
@@ -93,7 +93,12 @@ const ShadSyncModule = (() => {
     viewContent.classList.remove('hidden');
 
     if(!res.ok) {
-      document.getElementById('shadsync-clo-list').innerHTML = `<div style="color:var(--danger)">Error: ${res.error}</div>`;
+      // SWEEP-EMPTY: a plain sentence with the next step, never the raw error (and never as HTML)
+      const msg = el('div', /locked/i.test(String(res.error || ''))
+        ? 'FacultyMind is locked. Enter your PIN, then press Refresh Data.'
+        : 'The attainment for ' + (courseCode || 'this course') + ' could not be worked out. Check that the course has students and marks (Manage Data), then press Refresh Data.',
+        'color:var(--danger);font-size:13px');
+      document.getElementById('shadsync-clo-list').replaceChildren(msg);
       return;
     }
 
@@ -354,13 +359,13 @@ const ShadSyncModule = (() => {
         });
       }
 
-      if(!res.ok) toast('Could not save: ' + res.error, 'error', 6000);
+      if(!res.ok) toast(window.plainErrorText(res.error, 'The record was not saved. Check the fields, then press Save Record again.'), 'error', 6000);
       else {
          document.getElementById('modal-shadsync-data').classList.add('hidden');
          if(courseSel.value) loadAttainment(courseSel.value);
       }
     } catch(e) {
-      toast('Error: ' + e.message, 'error', 6000);
+      toast(window.plainErrorText(e && e.message, 'The record was not saved. Check the fields, then press Save Record again.'), 'error', 6000);
     }
     
     btn.textContent = 'Save Record';
@@ -410,8 +415,10 @@ const ShadSyncModule = (() => {
     btn.textContent = 'Export BAETE Report';
     btn.disabled = false;
     
-    if(res.ok) toast('BAETE report saved to: ' + res.path, 'success', 8000);
-    else toast('Error exporting PDF: ' + res.error, 'error', 6000);
+    // SWEEP-TEXT: say where the PDF went (the reply names the place: Desktop, Documents or home
+    // folder) and never show a raw error; export-dir's own message is already a plain sentence.
+    if (res.ok) toast('BAETE report saved to your ' + (res.place || 'computer') + ': ' + res.path, 'success', 8000);
+    else toast(/^The report could not be saved/.test(String(res.error || '')) ? res.error : 'The BAETE report could not be saved as a PDF. Press Export again; if it fails again, restart FacultyMind.', 'error', 6000);
   }
 
   // ── Marks sheet import ──────────────────────────────────────────
@@ -464,7 +471,7 @@ const ShadSyncModule = (() => {
       renderImportPreview(res.preview);
     } catch (err) {
       pendingImport = null;
-      showImportMessage('Could not read that file: ' + err.message, true);
+      showImportMessage('That file could not be read. Check that it is the marks sheet and that it is not open in another program, then choose it again.', true);
     }
   }
 

@@ -132,10 +132,10 @@ const VaultModule = (() => {
               || modal.appendChild(notice);
           }
         } else {
-          alert('Could not change vault location: ' + (res.error || 'Unknown error'));
+          alert(window.plainErrorText(res.error, 'The vault location was not changed. Choose a folder you can write to, then try again.'));
         }
       } catch(e) {
-        alert('Error: ' + e.message);
+        alert(window.plainErrorText(e && e.message, 'The vault location was not changed. Try again.'));
       }
       btn.textContent = '📁 Change';
       btn.disabled = false;
@@ -236,7 +236,7 @@ const VaultModule = (() => {
       const res = await window.api.vault.saveFile({ name: picked.name, mime: picked.type, title: record.title || picked.name,
         data: new Uint8Array(await picked.arrayBuffer()) });
       btn.textContent = '🔒 Encrypt & Save';
-      if (!res.ok) { alert('Vault Save Error: ' + res.error); return; }
+      if (!res.ok) { alert(window.plainErrorText(res.error, 'The file was not saved to your Vault. Try again.')); return; }
       if (record.favorite) await window.api.vault.favorite(res.id, true);
       closeAddModal();
       loadItems();
@@ -255,7 +255,7 @@ const VaultModule = (() => {
         closeAddModal();
         loadItems();
       } else {
-        alert('Vault Save Error: ' + res.error);
+        alert(window.plainErrorText(res.error, 'The item was not saved to your Vault. Check the title, then try again.'));
       }
     } else {
       // Demo mode — just add locally
@@ -581,7 +581,7 @@ const VaultModule = (() => {
           status.textContent = action === 'open' ? 'Opening…' : '';
           const r = await window.api.vault.openFile(item.id, action);
           status.textContent = r.ok ? (r.savedOnly ? `Programs and macro files are not opened directly. Saved to ${r.path}` : action === 'save' ? `Saved to ${r.path}` : 'Opened in its default app.')
-            : r.canceled ? '' : `Could not open: ${r.error}`;
+            : r.canceled ? '' : window.plainErrorText(r.error, 'The file could not be opened. Try again.');
         });
         wrap.appendChild(b);
       }
@@ -681,8 +681,8 @@ const VaultModule = (() => {
         if (!window.api?.vault?.saveFile) break;
         try {
           const r = await window.api.vault.saveFile({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) });
-          if (!r.ok) failed.push(`${file.name}: ${r.error}`);
-        } catch (err) { failed.push(`${file.name}: ${err.message}`); }
+          if (!r.ok) failed.push(`${file.name}: ${window.plainErrorText(r.error, 'not saved')}`);
+        } catch (err) { failed.push(`${file.name}: not saved`); }
       }
       await loadItems();
       if (failed.length) alert('Could not add:\n' + failed.join('\n'));

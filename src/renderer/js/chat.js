@@ -5,6 +5,36 @@
 
 'use strict';
 
+// SWEEP-CHAT-ERRORS (B-15): AI failures reached the teacher raw ("Error invoking remote method
+// 'ai:send': …", "Something went wrong processing your request: Claude login call timed out (90 s)…"),
+// and that ok:true failure text was kept in the history sent with every later message. Both chats
+// (this one and the floating chat) show one plain sentence instead and keep failures out of the history.
+const FAILED_REPLY = /^Something went wrong processing your request:/;
+function isFailedReply(text) { return FAILED_REPLY.test(String(text == null ? '' : text)); }
+function plainAiError(raw) {
+  const s = String(raw == null ? '' : raw);
+  if (/\blocked\b/i.test(s)) return 'FacultyMind is locked. Enter your PIN, then ask again.';
+  if (/ENOENT|spawn|not available|not installed|not loaded|ECONNREFUSED|11434|ollama/i.test(s)) return 'The AI is not available on this computer right now. Choose another AI in Settings, then ask again.';
+  if (/timed out|timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|network|offline/i.test(s)) return 'The AI did not answer in time. Check the internet connection, or choose Local AI in Settings, then ask again.';
+  if (/not logged in|signed out|log ?in|sign ?in/i.test(s)) return 'Claude is signed out on this computer. Sign in to Claude, or choose another AI in Settings, then ask again.';
+  if (/api key|\b401\b|\b403\b|unauthori[sz]ed/i.test(s)) return 'The AI key was not accepted. Check the key in Settings, then ask again.';
+  if (/spend|billing|quota|rate limit|\b429\b/i.test(s)) return 'The AI account has reached its limit for now. Try again later, or choose Local AI in Settings.';
+  return 'DASH could not answer that just now. Ask again in a moment; if it keeps happening, check the AI in Settings.';
+}
+window.plainAiError = plainAiError;
+window.isFailedReply = isFailedReply;
+
+// SWEEP-PLAIN-ERRORS: the other screens (Schedule, ShadSync, Vault, DIU portal) show a failed save with
+// this. A short message from the app ("Select a date first") is kept; anything that looks like a raw
+// technical error (exception names, SQLite, file paths, "Error: …") becomes the screen's own sentence.
+function plainErrorText(raw, fallback) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (/\blocked\b/i.test(s)) return 'FacultyMind is locked. Enter your PIN, then try again.';
+  if (!s || s.length > 160 || /error:|exception|ENOENT|EACCES|EPERM|EBUSY|sqlite|constraint|invoking remote|undefined|\bnull\b|TypeError|ReferenceError|\bat \S+ \(|\\|\/[\w.-]+\//i.test(s)) return fallback;
+  return s;
+}
+window.plainErrorText = plainErrorText;
+
 if (!window.chatSync) {
   const _csStatic  = document.getElementById('chat-messages');
   const _csFloat   = document.getElementById('fc-messages');
@@ -130,6 +160,18 @@ const ChatModule = (() => {
   function setupModelBadge() {
     if (!window.api) return;
     window.api.ai.getActiveModel().then(model => updateModelBadge(model));
+    // SWEEP-CHIP: the AI chip in DASH's top bar looks like a button (pointer, hover) but did nothing.
+    // It opens Settings at "AI & keys", where the AI is chosen.
+    const chip = document.getElementById('model-badge');
+    if (chip && !chip.dataset.wired) {
+      chip.dataset.wired = '1';
+      chip.setAttribute('role', 'button');
+      chip.title = 'Choose the AI in Settings';
+      chip.addEventListener('click', () => {
+        document.querySelector('.nav-item[data-view="settings"]')?.click();
+        setTimeout(() => document.querySelector('#settings-nav a[data-target="set-ai"]')?.click(), 300);
+      });
+    }
   }
 
   function updateModelBadge(model) {
@@ -215,9 +257,9 @@ const ChatModule = (() => {
 
       window.chatSync.removeThinking(thinkingId);
 
-      if (!result.ok) {
+      if (!result.ok || isFailedReply(result.text)) {
         window.sharedHistory.pop();
-        window.chatSync.appendAiMsg(`⚠️ ${result.error || 'Could not reach AI. Check your API key in Settings.'}`);
+        window.chatSync.appendAiMsg(plainAiError(result.ok ? result.text : result.error));
         return;
       }
 
@@ -230,7 +272,7 @@ const ChatModule = (() => {
     } catch (err) {
       window.chatSync.removeThinking(thinkingId);
       window.sharedHistory.pop();
-      window.chatSync.appendAiMsg(`⚠️ Error: ${err.message}`);
+      window.chatSync.appendAiMsg(plainAiError(err && err.message));
     } finally {
       isSending = false;
       busy?.done(branch);
@@ -291,7 +333,7 @@ const ChatModule = (() => {
       btnMic.classList.add('recording');
       recInd.classList.remove('hidden');
     } catch (err) {
-      window.chatSync.appendAiMsg(`⚠️ Microphone access denied: ${err.message}`);
+      window.chatSync.appendAiMsg('The microphone could not start. Allow microphone access for FacultyMind in Windows Settings (Privacy, Microphone), then hold the mic button again.');
     }
   }
 
@@ -326,7 +368,9 @@ const ChatModule = (() => {
       // Highlight text so user can edit before sending
       inputEl.select();
     } else {
-      window.chatSync.appendAiMsg(`⚠️ Transcription failed: ${result.error || 'Unknown error'}`);
+      window.chatSync.appendAiMsg(/key|401|403/i.test(String(result.error || ''))
+        ? 'Your words could not be turned into text: voice typing needs an OpenAI key in Settings. You can type the message instead.'
+        : 'Your words could not be turned into text. Hold the mic button and try again, or type the message.');
     }
   }
 

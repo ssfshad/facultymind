@@ -192,8 +192,14 @@
     t.textContent = 'Open ' + OPEN[el.dataset.branch][0];
     el.appendChild(t);
   });
+  // SWEEP-BRAIN: the glow ring round each hub (r 24; the hub is r 10) shows the pointer too, but it has
+  // no data-branch, so a click on the ring (most of what looks clickable) did nothing. A click on a
+  // ring now opens the screen of the hub at its centre.
+  const hubFor = (glow) => [...wrap.querySelectorAll('.db-hub[data-branch]')]
+    .find(h => h.getAttribute('cx') === glow.getAttribute('cx') && h.getAttribute('cy') === glow.getAttribute('cy'));
   wrap.addEventListener('click', (e) => {
-    const el = e.target.closest && e.target.closest('.db-hub[data-branch], .db-hubglow[data-branch], .db-title[data-branch]');
+    let el = e.target.closest && e.target.closest('.db-hub[data-branch], .db-hubglow[data-branch], .db-title[data-branch]');
+    if (!el && e.target.closest) { const glow = e.target.closest('.db-hubglow'); if (glow) el = hubFor(glow); }
     if (el && OPEN[el.dataset.branch]) OPEN[el.dataset.branch][1]();
   });
 

@@ -26,58 +26,71 @@ function showScreen(name) {
 }
 
 let _viewTransitioning = false;
+let _finishViewSwitch = null;
+// SWEEP-VIEW-SWITCH: a switch used to finish only in the views' animationend. That event never comes
+// when the window is covered or minimised (Chromium pauses CSS animations there), under reduced
+// motion, or without an animation rule: the old view stayed on screen next to the new one and the
+// following switches misbehaved. The animation is decoration now: a timer finishes the same work
+// exactly once (the animations take 180 ms), and a new switch first finishes the one still running.
+const VIEW_SWITCH_MS = 250;
 
 function showView(name) {
-  const currentView = document.querySelector('.view:not(.hidden)');
   const nextView = document.getElementById(`view-${name}`);
   if (!nextView) return;
+  if (_finishViewSwitch) _finishViewSwitch();
+  const currentView = document.querySelector('.view:not(.hidden)');
 
-  // If same view or mid-transition, do nothing
+  // Same view: nothing to do
   if (currentView === nextView) return;
-  if (_viewTransitioning) {
-    // Force-complete: hide all, show target immediately
+
+  _viewTransitioning = true;
+  let finished = false;
+  let enterTimer = null;
+  const onOut = (e) => {
+    if (finished || (e && e.target !== currentView)) return;
+    currentView.classList.add('hidden');
+    currentView.classList.remove('page-exit');
+  };
+  const onIn = (e) => { if (!e || e.target === nextView) finish(); };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(enterTimer);
+    clearTimeout(doneTimer);
+    if (currentView) currentView.removeEventListener('animationend', onOut);
+    nextView.removeEventListener('animationend', onIn);
     document.querySelectorAll('.view').forEach(v => {
-      v.classList.add('hidden');
+      if (v !== nextView) v.classList.add('hidden');
       v.classList.remove('page-enter', 'page-exit');
     });
     nextView.classList.remove('hidden');
     _viewTransitioning = false;
-    document.querySelectorAll('.nav-item').forEach(item => {
-      item.classList.toggle('active', item.dataset.view === name);
+    if (_finishViewSwitch === finish) _finishViewSwitch = null;
+    // Trigger fadeUp cleanup on cards
+    nextView.querySelectorAll('.animate-fadeUp').forEach(el => {
+      el.addEventListener('animationend', function onFade() {
+        el.removeEventListener('animationend', onFade);
+        el.classList.add('animated');
+      }, { once: true });
     });
-    return;
-  }
-
-  _viewTransitioning = true;
+  };
+  _finishViewSwitch = finish;
+  const doneTimer = setTimeout(finish, VIEW_SWITCH_MS);
 
   // Animate out current view
-  if (currentView && currentView !== nextView) {
+  if (currentView) {
     currentView.classList.add('page-exit');
-    currentView.addEventListener('animationend', function onOut() {
-      currentView.removeEventListener('animationend', onOut);
-      currentView.classList.add('hidden');
-      currentView.classList.remove('page-exit');
-    }, { once: true });
+    currentView.addEventListener('animationend', onOut);
   } else {
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
   }
 
   // Animate in next view (slight delay to let exit start)
-  setTimeout(() => {
+  enterTimer = setTimeout(() => {
+    if (finished) return;
     nextView.classList.remove('hidden');
     nextView.classList.add('page-enter');
-    nextView.addEventListener('animationend', function onIn() {
-      nextView.removeEventListener('animationend', onIn);
-      nextView.classList.remove('page-enter');
-      _viewTransitioning = false;
-      // Trigger fadeUp cleanup on cards
-      nextView.querySelectorAll('.animate-fadeUp').forEach(el => {
-        el.addEventListener('animationend', function onFade() {
-          el.removeEventListener('animationend', onFade);
-          el.classList.add('animated');
-        }, { once: true });
-      });
-    }, { once: true });
+    nextView.addEventListener('animationend', onIn);
   }, 20);
 
   document.querySelectorAll('.nav-item').forEach(item => {
@@ -299,7 +312,9 @@ function initOnboarding() {
     const geminiKey = document.getElementById('key-gemini').value.trim();
     const err       = document.getElementById('onboard-key-error');
 
-    if (!claudeKey) { showError(err, 'Claude API key is required to use AI features'); return; }
+    // SWEEP-ONBOARD (B-4): the default AI is the Claude login on this computer, which needs no key, yet
+    // this step refused to go on without an sk-ant- key ("required to use AI features"). Keys are
+    // optional now; a key that is typed is still checked for its shape before it is saved.
 
     // Format validation (QA-005)
     if (claudeKey && !claudeKey.startsWith('sk-ant-')) {

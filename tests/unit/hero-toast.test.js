@@ -17,8 +17,10 @@ describe('hero flow messages use the toast', () => {
     });
   }
 
-  test('BAETE export success is a success toast with the path', () => {
-    assert.match(read('shadsync.js'), /if\(res\.ok\) toast\('BAETE report saved to: ' \+ res\.path, 'success', \d+\)/);
+  test('BAETE export success is a success toast with the place and the path', () => {
+    // SWEEP-TEXT: the reply names the place (Desktop, Documents or home folder)
+    assert.match(read('shadsync.js'), /if \(res\.ok\) toast\('BAETE report saved to your ' \+ \(res\.place \|\| 'computer'\) \+ ': ' \+ res\.path, 'success', \d+\)/);
+    assert.doesNotMatch(read('shadsync.js'), /'Error exporting PDF: ' \+ res\.error/);
   });
 
   test('the toast takes a duration and is loaded before the hero screens use it', () => {

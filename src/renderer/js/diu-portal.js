@@ -322,7 +322,7 @@ async function saveAttendance() {
     diuToast('Attendance saved!', 'success');
     await renderAttSummary();
   } else {
-    diuToast('Error: ' + r.error, 'error');
+    diuToast(window.plainErrorText(r.error, 'The attendance was not saved. Try again.'), 'error');
   }
 }
 
@@ -447,7 +447,7 @@ async function saveDiuMarks() {
   if (r.ok) {
     diuToast('Marks saved and synced to ShadSync OBE!', 'success');
   } else {
-    diuToast('Error: ' + r.error, 'error');
+    diuToast(window.plainErrorText(r.error, 'The marks were not saved. Check that every mark is a number within its limit, then try again.'), 'error');
   }
 }
 
@@ -643,7 +643,7 @@ async function renderDiuCourseReg() {
       renderDiuCourseReg();
     } else {
       msg.style.color = '#dc3545';
-      msg.textContent = 'Error: ' + r.error;
+      msg.textContent = window.plainErrorText(r.error, 'The course was not registered. Check the course code and title, then try again.');
     }
   });
 }
@@ -655,7 +655,7 @@ document.addEventListener('DOMContentLoaded', () => {
     item.addEventListener('click', () => {
       const sec = item.dataset.sec;
       if (item.classList.contains('diu-stub')) {
-        diuToast('This section is available on the live DIU portal.', '');
+        diuToast('This section is on the live DIU portal: open it from Quick Portal.', '');
         return;
       }
       showDiuSection(sec);
