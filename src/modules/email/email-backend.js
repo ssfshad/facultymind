@@ -228,37 +228,132 @@ async function searchEmails(keychain, query, opts = {}) {
 }
 
 async function listMessages(gmail, q, max) {
-  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q });
-  const messages = res.data.messages || [];
+  return (await listPage(gmail, q, max)).rows;
+}
 
-  async function fetchOne(msg) {
+/** One list row from a format=metadata message (no body; the whole message is loaded on click). */
+function rowFrom(id, data) {
+  const headers = data.payload?.headers || [];
+  const from = parseFrom(header(headers, 'From'));
+  const labels = data.labelIds || [];
+  return {
+    id,
+    threadId:    data.threadId,
+    snippet:     decodeEntities(data.snippet || ''),
+    subject:     header(headers, 'Subject') || '(no subject)',
+    body:        '',
+    from_name:   from.name || 'Unknown',
+    from_email:  from.email,
+    received_at: toIso(header(headers, 'Date'), data.internalDate),
+    internal_date: Number(data.internalDate) || null,   // EMAIL-P3: Gmail's receive time, the "is it new" mark
+    labels,
+    unread:      labels.includes('UNREAD'),
+    // a multipart/mixed message carries attachments; listInbox replaces this with Gmail's own has:attachment
+    has_attachment: /^\s*multipart\/mixed/i.test(header(headers, 'Content-Type')),
+  };
+}
+
+/**
+ * A message that cannot be read because of the connection or the sign-in stops the whole list: an empty
+ * or half list would look like mail that is gone. A message deleted meanwhile (404) or one broken
+ * response is skipped, and the caller retries it on the next sync.
+ */
+function stopsTheList(err) {
+  const status = err && (err.status || err.code || (err.response && err.response.status));
+  if (status === 401 || status === 403 || status === 429) return true;
+  if (err && err.response) return false;                     // an HTTP answer about this one message
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|invalid_grant|refresh token/i
+    .test(`${err && err.code} ${err && err.message}`);
+}
+
+/**
+ * One page of a Gmail search with each message's headers.
+ * opts.reuse: Map id -> row known to be unchanged (EMAIL-P3: history said so); those are not fetched again.
+ * -> { rows, order (ids as Gmail listed them, newest first), failed (ids whose headers could not be read), nextPageToken }
+ */
+async function listPage(gmail, q, max, { pageToken = null, reuse = null } = {}) {
+  const res = await gmail.users.messages.list({ userId: 'me', maxResults: max, q, ...(pageToken ? { pageToken } : {}) });
+  const d = (res && res.data) || {};
+  const messages = (d.messages || []).filter(m => m && m.id);
+  const failed = [];
+  const rows = await Promise.all(messages.map(async (msg) => {
+    if (reuse && reuse.has(msg.id)) return reuse.get(msg.id);
     try {
       const detail = await gmail.users.messages.get({
         userId: 'me', id: msg.id, format: 'metadata',
-        metadataHeaders: ['From', 'Subject', 'Date'],
+        metadataHeaders: ['From', 'Subject', 'Date', 'Content-Type'],
       });
-      const headers = detail.data.payload?.headers || [];
-      const from = parseFrom(header(headers, 'From'));
-      return {
-        id:          msg.id,
-        threadId:    detail.data.threadId,
-        snippet:     decodeEntities(detail.data.snippet || ''),
-        subject:     header(headers, 'Subject') || '(no subject)',
-        body:        '',
-        from_name:   from.name || 'Unknown',
-        from_email:  from.email,
-        received_at: toIso(header(headers, 'Date'), detail.data.internalDate),
-        labels:      detail.data.labelIds || [],
-        unread:      (detail.data.labelIds || []).includes('UNREAD'),
-        has_attachment: false,
-      };
-    } catch (_) {
-      return null; // skip malformed
+      return rowFrom(msg.id, detail.data || {});
+    } catch (err) {
+      if (stopsTheList(err)) throw err;
+      failed.push(msg.id);
+      return null;
     }
-  }
+  }));
+  return { rows: rows.filter(Boolean), order: messages.map(m => m.id), failed, nextPageToken: d.nextPageToken || null };
+}
 
-  const results = await Promise.all(messages.map(fetchOne));
-  return results.filter(Boolean);
+/**
+ * EMAIL-P3: the inbox list for the screen and the background sync. Same rows as fetchEmails, plus
+ * has_attachment by Gmail's own rule (the paperclip): one extra list call over the same window.
+ * offset: rows already shown above this page ("Load more").
+ */
+async function listInbox(gmail, { max = 20, pageToken = null, reuse = null, offset = 0 } = {}) {
+  const page = await listPage(gmail, 'in:inbox', max, { pageToken, reuse });
+  const span = offset + max;
+  if (page.rows.length && span <= 500) {
+    try {
+      const r = await gmail.users.messages.list({ userId: 'me', q: 'in:inbox has:attachment', maxResults: span });
+      const withFiles = new Set(((r && r.data && r.data.messages) || []).map(m => m.id));
+      page.rows = page.rows.map(e => (e.has_attachment === withFiles.has(e.id) ? e : { ...e, has_attachment: withFiles.has(e.id) }));
+    } catch (err) { if (stopsTheList(err)) throw err; /* keep the Content-Type guess */ }
+  }
+  return page;
+}
+
+/** The mailbox's address and current history id (where an incremental sync starts). */
+async function getProfileInfo(gmail) {
+  const res = await gmail.users.getProfile({ userId: 'me' });
+  const d = (res && res.data) || {};
+  return { email: String(d.emailAddress || '').toLowerCase() || null, historyId: d.historyId ? String(d.historyId) : null, messagesTotal: d.messagesTotal };
+}
+
+/**
+ * EMAIL-P3: what changed in the mailbox since startHistoryId (users.history.list).
+ * -> { historyId, records, added: [ids that arrived in the inbox], touched: Set(ids changed in any way), tooMany }
+ * An expired or unknown start id throws an error with code 'HISTORY_EXPIRED' (the caller lists in full).
+ */
+async function listHistory(gmail, startHistoryId, { maxPages = 5 } = {}) {
+  let pageToken = null, historyId = null, records = 0;
+  const added = new Set(), touched = new Set();
+  for (let i = 0; i < maxPages; i++) {
+    let res;
+    try {
+      res = await gmail.users.history.list({ userId: 'me', startHistoryId: String(startHistoryId), maxResults: 500, ...(pageToken ? { pageToken } : {}) });
+    } catch (err) {
+      const status = err && (err.status || err.code || (err.response && err.response.status));
+      if (status === 404 || status === 400) { const e = new Error('Gmail history is no longer available'); e.code = 'HISTORY_EXPIRED'; throw e; }
+      throw err;
+    }
+    const d = (res && res.data) || {};
+    if (d.historyId) historyId = String(d.historyId);
+    for (const h of d.history || []) {
+      records++;
+      for (const m of h.messagesAdded || []) {
+        const msg = m && m.message;
+        if (!msg || !msg.id) continue;
+        touched.add(msg.id);
+        if ((msg.labelIds || []).includes('INBOX')) added.add(msg.id);
+      }
+      for (const k of ['messagesDeleted', 'labelsAdded', 'labelsRemoved']) {
+        for (const m of h[k] || []) if (m && m.message && m.message.id) touched.add(m.message.id);
+      }
+      for (const m of h.messages || []) if (m && m.id) touched.add(m.id);
+    }
+    pageToken = d.nextPageToken || null;
+    if (!pageToken) return { historyId, records, added: [...added], touched, tooMany: false };
+  }
+  return { historyId, records, added: [...added], touched, tooMany: true };
 }
 
 /**
@@ -560,6 +655,7 @@ module.exports = {
   authenticate,
   fetchEmails,
   fetchBodyTexts,
+  listInbox, listHistory, getProfileInfo,   // EMAIL-P3: incremental sync
   searchEmails,
   getEmail,
   getAttachment,

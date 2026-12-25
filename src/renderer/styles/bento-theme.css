@@ -1891,3 +1891,8 @@ html.theme-transitioning *::after {
 .email-frame-note { font-size: 11px; margin-top: 6px; }
 .email-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; color: var(--text-primary); }
 .email-text a { color: var(--accent-primary); }
+
+/* ── Email list states (EMAIL-P3) ───────────────────────────────────────── */
+.email-filter-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 8px; border-radius: 8px; background: var(--bg-tertiary); color: var(--text-secondary); font-size: 13px; }
+.email-filter-bar .email-filter-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.btn-email-filter-clear { cursor: pointer; border: 0; border-radius: 6px; padding: 4px 10px; background: var(--accent-primary); color: #fff; font-size: 12px; }

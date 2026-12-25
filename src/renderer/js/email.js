@@ -2,6 +2,11 @@
  * email.js — Email Intelligence screen: Gmail inbox, full message reader, attachments.
  * Every email field is untrusted (BUG-S4): text is escaped, HTML is shown only inside a
  * sandboxed frame with no scripts.
+ *
+ * EMAIL-P3: the list is updated by key (one element per email, kept across updates), so an update
+ * keeps the scroll position and the focused row, and a push that changes nothing changes nothing on
+ * screen. The reader is a separate pane: while an email is open the list is hidden, never redrawn
+ * under it, and Back returns to the same place in the list.
  */
 
 'use strict';
@@ -12,7 +17,16 @@ const EmailModule = (() => {
   let filterText = '';   // EMAIL-FILTER: "Showing only student emails until tonight." ('' = no filter)
   let wired = false;          // BUG-EM3: wire listeners once, however often the screen is opened
   let openId = null;          // message shown in the reader, if any
+  let current = null;         // the message object the reader shows
+  let checking = null;        // the connection check in progress (one at a time)
   const fullCache = new Map(); // id -> full message (re-opening is instant)
+
+  // EMAIL-P3: keyed list state
+  const rows = new Map();     // key (message id) -> { el, sig }
+  let listReady = false;      // the page's placeholder was replaced by managed rows
+  let bannerEl = null;        // the filter banner (first child while a filter is on)
+  let emptyEl = null;         // "Inbox is empty" (last child while there are no rows)
+  let savedScroll = 0;        // list scroll position while the reader is open
 
   function esc(value) {
     return String(value ?? '')
@@ -20,12 +34,14 @@ const EmailModule = (() => {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   const $ = (id) => document.getElementById(id);
+  const scroller = () => $('view-email');
 
   function init() {
     if (!wired) {
       wired = true;
       setupListeners();
       setupPushListeners();
+      if (typeof setInterval === 'function') setInterval(refreshTimes, 60 * 1000);
     }
     if (!openId) checkConnectionStatus();
   }
@@ -33,9 +49,9 @@ const EmailModule = (() => {
   function setupPushListeners() {
     if (window.api?.email?.onInboxUpdate) {
       window.api.email.onInboxUpdate(({ emails, filter }) => {
-        cachedEmails = emails;
+        cachedEmails = Array.isArray(emails) ? emails : [];
         filterText = filter || '';
-        if (!openId) renderEmails();
+        renderEmails();          // keyed: only what changed; hidden while a message is open
         updateRefreshTimestamp();
       });
     }
@@ -61,7 +77,7 @@ const EmailModule = (() => {
       cachedEmails = [];
       fullCache.clear();
       closeReader();
-      $('email-inbox-list').innerHTML = '';
+      clearList();
       btnSignout.disabled = false;
     });
 
@@ -85,15 +101,23 @@ const EmailModule = (() => {
 
     btnRefresh?.addEventListener('click', () => fetchEmails());
 
-    // Open an email (delegated: rows are re-rendered)
-    $('email-inbox-list')?.addEventListener('click', (e) => {
-      const row = e.target.closest('.email-item[data-id]');
-      if (row) openEmail(row.dataset.id);
+    // Open an email (delegated: rows come and go); the filter banner's "Show all"
+    const list = $('email-inbox-list');
+    list?.addEventListener('click', (e) => {
+      const t = e.target;
+      if (t && t.closest && t.closest('.btn-email-filter-clear')) {
+        e.stopPropagation?.();
+        Promise.resolve(window.api.email.clearFilter?.()).catch(() => { /* the list refreshes on the next sync */ });
+        return;
+      }
+      const row = t && t.closest ? t.closest('.email-item[data-id]') : null;
+      if (row && row.dataset.id) openEmail(row.dataset.id);
     });
-    $('email-inbox-list')?.addEventListener('keydown', (e) => {
-      const row = e.target.closest('.email-item[data-id]');
-      if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEmail(row.dataset.id); }
+    list?.addEventListener('keydown', (e) => {
+      const row = e.target && e.target.closest ? e.target.closest('.email-item[data-id]') : null;
+      if (row && row.dataset.id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEmail(row.dataset.id); }
     });
+    readerPane();   // the reader's buttons are delegated to the pane (it is rebuilt for every email)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && openId && !$('view-email')?.classList.contains('hidden')) closeReader();
     });
@@ -118,15 +142,22 @@ const EmailModule = (() => {
     if (avatarEl) avatarEl.textContent = '?';
   }
 
-  async function checkConnectionStatus() {
+  // One check at a time (audit D12: two overlapping checks drew the list over an email just opened)
+  function checkConnectionStatus() {
+    if (checking) return checking;
+    checking = runConnectionCheck().finally(() => { checking = null; });
+    return checking;
+  }
+
+  async function runConnectionCheck() {
     const connectArea = $('gmail-connect-area');
     const btnRefresh  = $('btn-email-refresh');
     const btnSignout  = $('btn-gmail-signout');
     try {
       const res = await window.api.email.profile();
       if (res.ok && res.profile) {
-        connectArea.classList.add('hidden');
-        btnRefresh.disabled = false;
+        connectArea?.classList.add('hidden');
+        if (btnRefresh) btnRefresh.disabled = false;
         if (btnSignout) btnSignout.style.display = 'inline-flex';
         updateProfileCard(res.profile.email);
         if (cachedEmails.length) renderEmails();
@@ -153,9 +184,10 @@ const EmailModule = (() => {
     const nameEl   = document.querySelector('#view-email .profile-name');
     const emailEl  = document.querySelector('#view-email .profile-email');
     const avatarEl = document.querySelector('#view-email .profile-avatar');
-    if (nameEl)   nameEl.textContent  = email.split('@')[0];
-    if (emailEl)  emailEl.textContent = email;
-    if (avatarEl) avatarEl.textContent = email.charAt(0).toUpperCase();
+    const addr = String(email || '');
+    if (nameEl)   nameEl.textContent  = addr.split('@')[0];
+    if (emailEl)  emailEl.textContent = addr;
+    if (avatarEl) avatarEl.textContent = addr.charAt(0).toUpperCase();
     updateRefreshTimestamp();
   }
 
@@ -163,34 +195,30 @@ const EmailModule = (() => {
     if (isFetching) return;
     isFetching = true;
     const btnRefresh = $('btn-email-refresh');
-    btnRefresh.textContent = '↻ Syncing…';
-    btnRefresh.disabled = true;
-    if (!cachedEmails.length && !openId) {
-      $('email-inbox-list').innerHTML = '<div class="email-loading">Loading your inbox…</div>';
-    }
+    if (btnRefresh) { btnRefresh.textContent = '↻ Syncing…'; btnRefresh.disabled = true; }
+    if (!rows.size) showListMessage('<div class="email-loading">Loading your inbox…</div>');
 
     try {
       const res = await window.api.email.fetch();
       if (!res.ok) {
         if (/invalid_grant|No keystore|refresh_token|not connected/i.test(res.error || '')) {
           showDisconnected('Google has ended the saved Gmail sign-in. Click Connect to sign in again.');
-          $('email-inbox-list').innerHTML = '';
-        } else {
-          $('email-inbox-list').innerHTML = `<div class="email-error">Could not load emails: ${esc(res.error)}. Check the internet connection and click Refresh.</div>`;
+          clearList();
+        } else if (!rows.size) {
+          showListMessage(`<div class="email-error">Could not load emails: ${esc(res.error)}. Check the internet connection and click Refresh.</div>`);
         }
       } else {
-        cachedEmails = res.data;
+        cachedEmails = Array.isArray(res.data) ? res.data : [];
         filterText = res.filter || '';
-        $('gmail-connect-area').classList.add('hidden');
+        $('gmail-connect-area')?.classList.add('hidden');
         updateRefreshTimestamp();
-        if (!openId) renderEmails();
+        renderEmails();
       }
     } catch (e) {
       console.error(e);
     }
 
-    btnRefresh.textContent = '↻ Refresh';
-    btnRefresh.disabled = false;
+    if (btnRefresh) { btnRefresh.textContent = '↻ Refresh'; btnRefresh.disabled = false; }
     isFetching = false;
   }
 
@@ -215,40 +243,36 @@ const EmailModule = (() => {
     return Math.floor(diffMins / 1440) + 'd ago';
   }
 
-  function filterBanner() {
-    if (!filterText) return '';
-    return `<div class="email-filter-bar" style="display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:8px;background:var(--bg-tertiary);color:var(--text-secondary);font-size:13px;">
-      <span style="flex:1">🔎 ${esc(filterText)}</span>
-      <button type="button" class="btn-email-filter-clear" style="cursor:pointer;border:0;border-radius:6px;padding:4px 10px;background:var(--accent-primary);color:#fff;">Show all</button>
-    </div>`;
-  }
-  function wireFilterBanner(listArea) {
-    listArea.querySelector('.btn-email-filter-clear')?.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      try { await window.api.email.clearFilter(); } catch (_) { /* the list refreshes on the next sync */ }
-    });
+  // ── The list (keyed) ──────────────────────────────────────────────────────
+
+  /** A message in the list area while there are no rows (loading, error). The next render replaces it. */
+  function showListMessage(html) {
+    if (rows.size) return;
+    const list = $('email-inbox-list');
+    if (!list) return;
+    list.innerHTML = html;
+    listReady = false;
   }
 
-  function renderEmails() {
-    const listArea = $('email-inbox-list');
-    if (cachedEmails.length === 0) {
-      listArea.innerHTML = filterBanner() + `
-        <div class="empty-state">
-          <div class="empty-title">${filterText ? 'No emails match the filter' : 'Inbox is empty'}</div>
-          <p class="empty-desc">${filterText ? 'Click Show all to see every email again.' : 'No emails in your Gmail inbox right now.'}</p>
-        </div>`;
-      wireFilterBanner(listArea);
-      return;
-    }
+  function clearList() {
+    rows.clear();
+    bannerEl = null; emptyEl = null;
+    const list = $('email-inbox-list');
+    if (list) list.innerHTML = '';
+    listReady = true;
+  }
 
-    listArea.innerHTML = filterBanner() + cachedEmails.map(email => {
-      const config = getCategoryConfig(email.ai_category);
-      const badge = email.ai_category
-        ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category)}</span>`
-        : '';
-      return `
-        <div class="email-item${email.unread ? ' unread' : ''}" data-id="${esc(email.id)}" role="button" tabindex="0" title="Open this email">
-          <div class="email-avatar">${esc(email.from_name ? email.from_name.charAt(0).toUpperCase() : '?')}</div>
+  function rowSig(e) {
+    return JSON.stringify([e.id, e.from_name, e.from_email, e.subject, e.snippet, e.ai_summary, e.ai_category, !!e.unread, !!e.has_attachment, e.received_at]);
+  }
+
+  function rowInner(email) {
+    const config = getCategoryConfig(email.ai_category);
+    const badge = email.ai_category
+      ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category)}</span>`
+      : '';
+    return `
+          <div class="email-avatar">${esc(email.from_name ? String(email.from_name).charAt(0).toUpperCase() : '?')}</div>
           <div class="email-body">
             <div class="email-row1">
               <span class="email-sender">${esc(email.from_name)}</span>
@@ -257,13 +281,109 @@ const EmailModule = (() => {
             <div class="email-subject">${esc(email.subject)}</div>
             <div class="email-preview">${esc(email.ai_summary ? '✨ ' + email.ai_summary : email.snippet)}</div>
           </div>
-          <div class="email-meta"><span class="email-time">${timeAgo(email.received_at)}</span></div>
-        </div>`;
-    }).join('');
-    wireFilterBanner(listArea);
+          <div class="email-meta"><span class="email-time" data-t="${esc(email.received_at || '')}">${esc(timeAgo(email.received_at))}</span></div>`;
+  }
+
+  function paintRow(el, email) {
+    el.className = 'email-item' + (email.unread ? ' unread' : '');
+    el.dataset.id = email.id || '';
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.title = 'Open this email';
+    el.innerHTML = rowInner(email);
+  }
+
+  function filterBannerInner() {
+    return `<span class="email-filter-text">🔎 ${esc(filterText)}</span>
+      <button type="button" class="btn-email-filter-clear">Show all</button>`;
+  }
+
+  /**
+   * Bring the list in line with cachedEmails by key: rows that are unchanged stay as they are (same
+   * element, same focus), changed rows are repainted in place, new rows inserted, gone rows removed.
+   */
+  function renderEmails() {
+    const list = $('email-inbox-list');
+    if (!list) return;
+    if (!listReady) { list.innerHTML = ''; listReady = true; }
+
+    // the filter banner, first
+    if (filterText) {
+      if (!bannerEl) { bannerEl = document.createElement('div'); bannerEl.className = 'email-filter-bar'; bannerEl.dataset.text = ''; }
+      if (bannerEl.dataset.text !== filterText) { bannerEl.innerHTML = filterBannerInner(); bannerEl.dataset.text = filterText; }
+      if (list.firstChild !== bannerEl) list.insertBefore(bannerEl, list.firstChild);
+    } else if (bannerEl) { bannerEl.remove(); bannerEl = null; }
+
+    const items = cachedEmails.map((e, i) => ({ key: e && e.id ? String(e.id) : `#${i}`, e: e || {} }));
+    const keep = new Set(items.map(x => x.key));
+    const active = document.activeElement;
+    let lostFocusAt = -1;
+    let index = 0;
+    for (const [key, r] of rows) {
+      if (!keep.has(key)) {
+        if (active && (r.el === active || (r.el.contains && r.el.contains(active)))) lostFocusAt = index;
+        r.el.remove();
+        rows.delete(key);
+      }
+      index++;
+    }
+    let prev = filterText ? bannerEl : null;
+    for (const { key, e } of items) {
+      let r = rows.get(key);
+      if (!r) { r = { el: document.createElement('div'), sig: null }; rows.set(key, r); }
+      const sig = rowSig(e);
+      if (r.sig !== sig) { paintRow(r.el, e); r.sig = sig; }
+      const want = prev ? prev.nextSibling : list.firstChild;
+      if (want !== r.el) list.insertBefore(r.el, want || null);
+      prev = r.el;
+    }
+
+    // the empty state, last
+    if (!items.length) {
+      if (!emptyEl) { emptyEl = document.createElement('div'); emptyEl.className = 'empty-state email-list-empty'; emptyEl.dataset.mode = ''; }
+      const mode = filterText ? 'filter' : 'empty';
+      if (emptyEl.dataset.mode !== mode) {
+        emptyEl.innerHTML = `
+          <div class="empty-title">${filterText ? 'No emails match the filter' : 'Inbox is empty'}</div>
+          <p class="empty-desc">${filterText ? 'Click Show all to see every email again.' : 'No emails in your Gmail inbox right now.'}</p>`;
+        emptyEl.dataset.mode = mode;
+      }
+      if (emptyEl.parentNode !== list || list.lastChild !== emptyEl) list.appendChild(emptyEl);
+    } else if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+
+    // the focused row was removed (archived elsewhere): focus its neighbour, not the page
+    if (lostFocusAt >= 0 && !openId && items.length) {
+      const next = rows.get(items[Math.min(lostFocusAt, items.length - 1)].key);
+      try { next?.el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
+    }
+  }
+
+  // relative times ("5m ago") age while the list does not change: refresh only their text
+  function refreshTimes() {
+    const list = $('email-inbox-list');
+    if (!list || !list.querySelectorAll) return;
+    for (const t of list.querySelectorAll('.email-time[data-t]')) {
+      const label = timeAgo(t.dataset.t);
+      if (t.textContent !== label) t.textContent = label;
+    }
   }
 
   // ── Reader ────────────────────────────────────────────────────────────────
+
+  let paneWired = null;
+  function readerPane() {
+    let pane = $('email-reader-pane');
+    if (!pane) {   // older page markup: add the pane after the list
+      const list = $('email-inbox-list');
+      if (!list || !list.parentNode) return null;
+      pane = document.createElement('div');
+      pane.id = 'email-reader-pane';
+      pane.className = 'email-reader-pane hidden';
+      list.parentNode.insertBefore(pane, list.nextSibling);
+    }
+    if (paneWired !== pane) { pane.addEventListener('click', onReaderClick); paneWired = pane; }
+    return pane;
+  }
 
   function fmtSize(n) {
     if (!n) return '';
@@ -283,11 +403,17 @@ const EmailModule = (() => {
   }
 
   async function openEmail(id) {
+    const list = $('email-inbox-list');
+    const pane = readerPane();
+    if (!pane) return;
+    if (!openId) savedScroll = scroller()?.scrollTop || 0;
     openId = id;
-    const listArea = $('email-inbox-list');
-    const summary = cachedEmails.find(e => e.id === id) || {};
-    listArea.innerHTML = readerShell(summary, '<div class="email-loading">Opening email…</div>');
-    wireReader(summary);
+    list?.classList.add('hidden');
+    pane.classList.remove('hidden');
+    const summary = cachedEmails.find(e => e && e.id === id) || {};
+    current = summary;
+    pane.innerHTML = readerShell(summary, '<div class="email-loading">Opening email…</div>');
+    if (scroller()) scroller().scrollTop = 0;
 
     let full = fullCache.get(id);
     if (full) { try { window.api.email.focus?.(id); } catch (_) { /* tracking only */ } }   // EMAIL-FOCUS
@@ -295,15 +421,16 @@ const EmailModule = (() => {
       const res = await window.api.email.get(id);
       if (openId !== id) return; // closed or another email opened meanwhile
       if (!res.ok) {
-        $('email-reader-body').innerHTML = `<div class="email-error">Could not open this email: ${esc(res.error)}</div>`;
+        const body = $('email-reader-body');
+        if (body) body.innerHTML = `<div class="email-error">Could not open this email: ${esc(res.error)}</div>`;
         return;
       }
       full = res.data;
       fullCache.set(id, full);
     }
     if (openId !== id) return;
-    listArea.innerHTML = readerShell(full, '');
-    wireReader(full);
+    current = full;
+    pane.innerHTML = readerShell(full, '');
     renderBody(full);
   }
 
@@ -345,32 +472,34 @@ const EmailModule = (() => {
       </div>`;
   }
 
-  function wireReader(m) {
-    $('btn-email-back')?.addEventListener('click', closeReader);
-    $('btn-email-gmail')?.addEventListener('click', () => {
+  async function onReaderClick(e) {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const m = current || {};
+    if (t.closest('#btn-email-back')) { closeReader(); return; }
+    if (t.closest('#btn-email-gmail')) {
       window.open(`https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(m.threadId)}`, '_blank');
+      return;
+    }
+    const btn = t.closest('[data-att-action]');
+    if (!btn) return;
+    e.stopPropagation?.();
+    const a = (m.attachments || [])[Number(btn.dataset.i)];
+    if (!a) return;
+    const status = $('email-att-status');
+    const action = btn.dataset.attAction;
+    btn.disabled = true;
+    if (status) status.textContent = `${action === 'open' ? 'Opening' : 'Downloading'} ${a.filename}…`;
+    const res = await window.api.email.attachment({
+      messageId: m.id, attachmentId: a.attachmentId, partId: a.partId, filename: a.filename, action,
     });
-    document.querySelectorAll('[data-att-action]').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const a = (m.attachments || [])[Number(btn.dataset.i)];
-        if (!a) return;
-        const status = $('email-att-status');
-        const action = btn.dataset.attAction;
-        btn.disabled = true;
-        if (status) status.textContent = `${action === 'open' ? 'Opening' : 'Downloading'} ${a.filename}…`;
-        const res = await window.api.email.attachment({
-          messageId: m.id, attachmentId: a.attachmentId, partId: a.partId, filename: a.filename, action,
-        });
-        btn.disabled = false;
-        if (!status) return;
-        if (res.ok && res.savedOnly) status.textContent = `${a.filename} is a program or macro file, so it was saved (not opened): ${res.path}`;
-        else if (res.ok && action === 'save') status.textContent = `Saved: ${res.path}`;
-        else if (res.ok) status.textContent = `Opened ${a.filename}.`;
-        else if (res.canceled) status.textContent = '';
-        else status.textContent = `Could not ${action} ${a.filename}: ${res.error}`;
-      });
-    });
+    btn.disabled = false;
+    if (!status) return;
+    if (res.ok && res.savedOnly) status.textContent = `${a.filename} is a program or macro file, so it was saved (not opened): ${res.path}`;
+    else if (res.ok && action === 'save') status.textContent = `Saved: ${res.path}`;
+    else if (res.ok) status.textContent = `Opened ${a.filename}.`;
+    else if (res.canceled) status.textContent = '';
+    else status.textContent = `Could not ${action} ${a.filename}: ${res.error}`;
   }
 
   function renderBody(m) {
@@ -394,7 +523,7 @@ const EmailModule = (() => {
       box.appendChild(note);
     } else if (m.text) {
       box.innerHTML = `<div class="email-text">${linkify(esc(m.text))}</div>`;
-      box.querySelectorAll('a').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); window.open(a.href, '_blank'); }));
+      box.querySelectorAll?.('a').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); window.open(a.href, '_blank'); }));
     } else {
       box.innerHTML = `<div class="email-text text-dim">${esc(m.snippet || 'This email has no text.')}</div>`;
     }
@@ -405,8 +534,17 @@ const EmailModule = (() => {
   }
 
   function closeReader() {
+    const id = openId;
     openId = null;
-    renderEmails();
+    current = null;
+    const pane = $('email-reader-pane');
+    if (pane) { pane.innerHTML = ''; pane.classList.add('hidden'); }
+    $('email-inbox-list')?.classList.remove('hidden');
+    renderEmails();   // what arrived while reading (keyed: only the changes)
+    if (!id) return;
+    if (scroller()) scroller().scrollTop = savedScroll;   // back to the same place in the list
+    const r = rows.get(id);
+    if (r) { try { r.el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ } }
   }
 
   return { init, open: (id) => { init(); return openEmail(id); } };
@@ -420,3 +558,12 @@ document.querySelectorAll('.nav-item').forEach(item => {
     if (item.dataset.view === 'email') EmailModule.init();
   });
 });
+
+// EMAIL-P3: a new-mail notification was clicked: show the Email screen with that email (several: the inbox)
+if (window.api?.email?.onOpen) {
+  window.api.email.onOpen((p) => {
+    const id = p && p.id;
+    document.querySelector('.nav-item[data-view="email"]')?.click();
+    if (id) EmailModule.open(id); else EmailModule.init();
+  });
+}

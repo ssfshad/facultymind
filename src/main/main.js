@@ -1066,11 +1066,13 @@ function setupIpcHandlers() {
     }
   });
 
+  // EMAIL-P3 (audit D28): says whether the sync worked, not always ok
   ipcMain.handle('email:refresh', async () => {
     try {
-      const { syncEmails } = require('../modules/email/notifications');
-      await syncEmails();
-      return { ok: true };
+      const notif = require('../modules/email/notifications');
+      notif.setContext(keychain || portableConfig, aiRouter);
+      const r = await notif.syncNow();
+      return r.ok ? { ok: true, changed: !!r.changed } : { ok: false, error: r.error, code: r.code };
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
@@ -1086,17 +1088,16 @@ function setupIpcHandlers() {
 
   ipcMain.handle('email:fetch', async () => {
     try {
-      const emailBackend = require('../modules/email/email-backend');
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error("No keystore available.");
 
       const notif = require('../modules/email/notifications');
       notif.setContext(activeKeystore, aiRouter);
-      // BUG-EM2: list at once (instant + cached categories); AI categories are pushed later
-      const emails = notif.applyCategories(await emailBackend.fetchEmails(activeKeystore));
-      notif.rememberInbox(emails);
-      notif.classifyInBackground(emails);
-      const shown = notif.visible(emails);   // EMAIL-FILTER: honour "only student mails today"
+      // BUG-EM2: list at once (instant + cached categories); AI categories are pushed later.
+      // EMAIL-P3: the same incremental sync as the poll (one at a time, new mail announced once).
+      const r = await notif.syncNow();
+      const shown = notif.visible(notif.getRecentEmails());   // EMAIL-FILTER: honour "only student mails today"
+      if (!r.ok) return { ok: false, error: r.error, code: r.code, data: shown.emails, filter: shown.filter };
       return { ok: true, data: shown.emails, filter: shown.filter };
     } catch (e) {
       return { ok: false, error: e.message };

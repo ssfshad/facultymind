@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld('api', {
     discardReply:    (draftId) => ipcRenderer.invoke('email:discard-reply', draftId),   // EMAIL-REPLY
     onInboxUpdate:   (cb) => ipcRenderer.on('email:inbox-update', (_, data) => cb(data)),
     onNewCount:      (cb) => ipcRenderer.on('email:new-count',    (_, data) => cb(data)),
+    onOpen:          (cb) => ipcRenderer.on('email:open',         (_, data) => cb(data)),   // EMAIL-P3: a notification was clicked
   },
 
   // ShadSync
