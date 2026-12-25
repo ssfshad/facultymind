@@ -1529,3 +1529,9 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
 .fm-tab .fm-icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -0.2em; }
 .fm-tab { filter: none !important; }
 #btn-analyze-clos .fm-icon, #blooms-kb-section .fm-icon, #blooms-syllabus-section .fm-icon { width: 15px; height: 15px; margin-right: 4px; vertical-align: -0.2em; }
+/* RENDERER-3: the CLO progress line, the saved analyses and the Shadow Edit header (blooms.js) */
+#clo-analysis-progress .fm-icon, #blooms-saved-analyses .fm-icon, .se-head .fm-icon { width: 15px; height: 15px; margin-right: 4px; vertical-align: -0.2em; }
+#blooms-saved-analyses .saved-analysis-delete .fm-icon { margin-right: 0; }
+#syllabus-result .fm-notice-icon .fm-icon { width: 16px; height: 16px; margin-right: 0; color: var(--ui-warn, #f59e0b); }
+/* A click on an icon inside a button reaches the button: some handlers read e.target.id (Bloom's KB) */
+button .fm-icon { pointer-events: none; }

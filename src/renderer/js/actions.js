@@ -18,9 +18,9 @@
       const t = byId(arg);
       if (!t) return;
       navigator.clipboard.writeText(t.textContent.replace(/^"|"$/g, '').trim());
-      el.textContent = '✓ Copied';
+      el.textContent = 'Copied';
       el.classList.add('copied');
-      setTimeout(() => { el.textContent = '📋 Copy'; el.classList.remove('copied'); }, 1500);
+      setTimeout(() => { el.textContent = 'Copy'; el.classList.remove('copied'); }, 1500);
     },
 
     // screens

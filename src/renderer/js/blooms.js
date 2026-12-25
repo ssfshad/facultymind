@@ -12,7 +12,8 @@ const BloomsModule = (() => {
   // Messages use the app's toast (diu-portal.js), never a blocking alert box.
   const toast = (msg, type = '', ms = 4000) => (typeof diuToast === 'function' ? diuToast(msg, type, ms) : console.warn(msg));
   // UI-DARK pass 2: the design layer's line icons (js/icons.js) instead of emoji in labels this file writes
-  const I = (name) => (typeof window.fmIcon === 'function' ? window.fmIcon(name) : '');
+  // RENDERER-3: a label makes the icon carry meaning (role="img"); without one it is decorative
+  const I = (name, label) => (typeof window.fmIcon === 'function' ? window.fmIcon(name, label) : '');
 
   // ── Shared elements ──────────────────────────────────────────────────────
   const uploadArea = document.getElementById('blooms-upload-area');
@@ -113,17 +114,17 @@ const BloomsModule = (() => {
                    background:var(--bg-input); color:var(--text); font-size:13px;
                    box-sizing:border-box; margin-bottom:10px;" />
           <div style="text-align:center; padding: 20px 0;">
-            <button id="btn-kb-select" class="btn-secondary" data-action="pick-file" data-arg="kb-file-input">📄 Select Question Paper (PDF, DOCX or images)</button>
+            <button id="btn-kb-select" class="btn-secondary" data-action="pick-file" data-arg="kb-file-input">${I('upload')}Select question paper (PDF, DOCX or images)</button>
             <p style="margin-top:12px; font-size:12px; color:var(--text-dim);">Or drag and drop anywhere on screen</p>
             <input type="file" id="kb-file-input" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" multiple
               style="display:none" />
           </div>
           <div style="display:flex; gap:8px; margin-bottom:10px;">
-            <button id="btn-kb-import" class="btn-primary" style="flex:1;">🔍 Parse &amp; Import Selected</button>
-            <button id="btn-kb-scan-folder" class="btn-ghost" style="flex:1;">📁 Scan Folder</button>
+            <button id="btn-kb-import" class="btn-primary" style="flex:1;">${I('search')}Parse and import selected</button>
+            <button id="btn-kb-scan-folder" class="btn-ghost" style="flex:1;">${I('folder')}Scan folder</button>
           </div>
           <p style="font-size:12px; color:var(--text-dim); margin:0 0 10px 0;">
-            💡 <strong>Scan Folder:</strong> Put your question papers (PDF, DOCX or images) in one folder, click Scan Folder, and FacultyMind will process them all at once.
+            ${I('bulb')}<strong>Scan folder:</strong> put your question papers (PDF, DOCX or images) in one folder, press Scan folder, and FacultyMind reads them all at once.
           </p>          <div id="kb-import-progress" class="hidden"
             style="margin-top:10px; font-size:13px; color:var(--text-dim);"></div>
         </div>
@@ -132,11 +133,11 @@ const BloomsModule = (() => {
         <div id="kb-review-section" class="hidden" style="margin-top:20px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <h4 style="margin:0; font-size:14px;">Review Parsed Questions</h4>
-            <button id="btn-kb-accept-all" class="btn-primary small">✓ Accept All</button>
+            <button id="btn-kb-accept-all" class="btn-primary small">${I('check')}Accept all</button>
           </div>
           <div id="kb-review-list"></div>
           <button id="btn-kb-save-accepted" class="btn-primary"
-            style="width:100%; margin-top:12px;">💾 Save Accepted to Knowledge Base</button>
+            style="width:100%; margin-top:12px;">${I('save')}Save accepted to knowledge base</button>
         </div>
 
         <!-- Existing knowledge base -->
@@ -144,8 +145,8 @@ const BloomsModule = (() => {
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
             <h4 style="margin:0; font-size:14px;">Knowledge Base</h4>
             <div style="display:flex; gap:8px; align-items:center;">
-              <button id="btn-kb-verify-all" class="btn-primary small">✓ Verify All</button>
-              <button id="btn-kb-delete-all" class="btn-ghost small" style="color:var(--danger);">🗑 Clear All</button>
+              <button id="btn-kb-verify-all" class="btn-primary small">${I('check')}Verify all</button>
+              <button id="btn-kb-delete-all" class="btn-ghost small" style="color:var(--danger);">${I('trash')}Clear all</button>
               <select id="kb-filter-course"
                 style="padding:4px 8px; border-radius:4px; border:1px solid var(--border);
                        background:var(--bg-input); color:var(--text); font-size:12px;">
@@ -164,13 +165,13 @@ const BloomsModule = (() => {
           Upload your <strong>Course Profile</strong> document (DOCX or PDF). The engine extracts your Course Outcomes and weekly topics, then flags any alignment gaps automatically.
         </p>
         <div style="text-align:center; padding: 20px 0; margin-bottom:10px;">
-          <button class="btn-secondary" data-action="pick-file" data-arg="syllabus-file-input">📄 Select Course Profile (DOCX or PDF)</button>
+          <button class="btn-secondary" data-action="pick-file" data-arg="syllabus-file-input">${I('upload')}Select course profile (DOCX or PDF)</button>
           <p style="margin-top:12px; font-size:12px; color:var(--text-dim);">Or drag and drop anywhere on screen</p>
           <input type="file" id="syllabus-file-input" accept=".pdf,.docx" style="display:none" />
         </div>
         <div style="text-align:center; margin-bottom:10px;">
           <button id="btn-syllabus-manual-toggle" class="btn-ghost small" style="font-size:12px;">
-            ✏️ Or paste CO and weekly text manually
+            ${I('pencil')}Or paste CO and weekly text manually
           </button>
         </div>
         <div id="syllabus-manual-section" class="hidden" style="margin-bottom:12px;">
@@ -199,7 +200,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           </div>
           <button id="btn-syllabus-analyze-manual" class="btn-primary"
             style="width:100%; margin-top:10px; padding:8px;">
-            🔍 Analyze Manual Input
+            ${I('search')}Analyze manual input
           </button>
         </div>
         <div id="syllabus-progress" class="hidden"
@@ -386,10 +387,12 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (cloSection && resultDiv2) cloSection.insertBefore(cloProgressEl, resultDiv2);
     }
 
-    const setProgress = (msg, icon = '⏳') => {
+    // RENDERER-3: one line icon per state (clock while working, check when a step is done, alert on an
+    // error). The step labels below carry no emoji, so "Analysis complete" no longer shows two signs.
+    const setProgress = (msg, icon = 'clock') => {
       if (cloProgressEl) {
         cloProgressEl.style.display = '';
-        cloProgressEl.innerHTML = `${icon} ${msg}`;
+        cloProgressEl.innerHTML = `${icon ? I(icon, icon === 'alert' ? 'Error' : '') : ''}${msg}`;
       }
     };
 
@@ -404,17 +407,17 @@ Week 3: Thevenin's theorem, Norton's theorem
 
     // Listen for step-by-step progress from the engine
     const stepLabels = {
-      ocr:        '🔍 Extracting text from document…',
-      ocr_done:   '✅ Text extracted',
-      kb:         '📚 Searching knowledge base for similar examples…',
+      ocr:        'Extracting text from the document…',
+      ocr_done:   'Text extracted',
+      kb:         'Searching the knowledge base for similar examples…',
       kb_done:    null, // use detail directly
-      pass1:      '🤖 Pass 1: Mapping CLOs to Bloom\'s levels…',
+      pass1:      'Pass 1: mapping CLOs to Bloom\'s levels…',
       pass1_done: null,
-      pass2:      '🔎 Pass 2: Expert review checking for errors…',
+      pass2:      'Pass 2: expert review, checking for errors…',
       pass2_done: null,
-      pass3:      '✏️ Pass 3: Applying corrections…',
+      pass3:      'Pass 3: applying corrections…',
       pass3_done: null,
-      done:       '✅ Analysis complete',
+      done:       'Analysis complete',
     };
 
     let progressListener = null;
@@ -422,7 +425,8 @@ Week 3: Thevenin's theorem, Norton's theorem
       progressListener = window.api.blooms.onCloProgress((data) => {
         const label = stepLabels[data.step];
         const msg = label !== null ? (label || data.detail) : data.detail;
-        if (msg) setProgress(msg, data.step.endsWith('_done') ? '✅' : '⏳');
+        const finished = data.step === 'done' || String(data.step).endsWith('_done');
+        if (msg) setProgress(escapeHtml(msg), finished ? 'check' : 'clock');
       });
     }
 
@@ -441,7 +445,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         );
       }
     } catch (e) {
-      setProgress(`❌ ${e.message}`, '');
+      setProgress(escapeHtml(e.message), 'alert');
       toast('CLO analysis failed: ' + e.message, 'error', 6000);
     } finally {
       if (analyzeBtn) { analyzeBtn.disabled = false; analyzeBtn.innerHTML = I('search') + 'Analyze CLOs'; }
@@ -982,11 +986,11 @@ Week 3: Thevenin's theorem, Norton's theorem
           <div style="flex:1; min-width:0;">
             <div style="font-size:13px; font-weight:600;">${escapeHtml(r.course_code)} · ${r.item_count} item${r.item_count === 1 ? '' : 's'}</div>
             <div style="font-size:12px; color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-              ${r.source === 'upload' ? '📄' : '✏️'} ${escapeHtml(r.title || '')} · ${escapeHtml(formatSavedDate(r.updated_at || r.created_at))}
+              ${r.source === 'upload' ? I('file-text', 'Uploaded file') : I('pencil', 'Pasted text')}${escapeHtml(r.title || '')} · ${escapeHtml(formatSavedDate(r.updated_at || r.created_at))}
             </div>
           </div>
           <button class="btn-ghost small saved-analysis-open" data-id="${r.id}">Open</button>
-          <button class="btn-ghost small saved-analysis-delete" data-id="${r.id}" style="color:var(--danger);" title="Delete">🗑</button>
+          <button class="btn-ghost small saved-analysis-delete" data-id="${r.id}" style="color:var(--danger);" title="Delete" aria-label="Delete">${I('trash')}</button>
         </div>`).join('')}</div>`;
   }
 
@@ -1263,7 +1267,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         const el = document.getElementById('syllabus-progress');
         if (el) {
           el.classList.remove('hidden');
-          el.innerHTML = `⏳ ${escapeHtml(data.detail || data.step)}`;
+          el.innerHTML = `${I(data.step === 'done' ? 'check' : 'clock')}${escapeHtml(data.detail || data.step)}`;
         }
       });
     }
@@ -1278,7 +1282,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     }
     const progressEl = document.getElementById('syllabus-progress');
     const resultEl   = document.getElementById('syllabus-result');
-    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.innerHTML = '⏳ Analyzing manual input…'; }
+    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.innerHTML = I('clock') + 'Analyzing manual input…'; }
     if (resultEl) resultEl.classList.add('hidden');
 
     try {
@@ -1287,7 +1291,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       renderSyllabusResult(res.result, resultEl);
       if (progressEl) progressEl.classList.add('hidden');
     } catch (e) {
-      if (progressEl) progressEl.innerHTML = `❌ ${escapeHtml(e.message)}`;
+      if (progressEl) progressEl.innerHTML = `${I('alert', 'Error')}${escapeHtml(e.message)}`;
       toast('Manual analysis failed: ' + e.message, 'error', 6000);
     }
   }
@@ -1303,7 +1307,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     const resultEl   = document.getElementById('syllabus-result');
     const dropZone   = document.getElementById('syllabus-drop-zone');
 
-    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.innerHTML = '⏳ Reading document…'; }
+    if (progressEl) { progressEl.classList.remove('hidden'); progressEl.innerHTML = I('clock') + 'Reading the document…'; }
     if (resultEl)   resultEl.classList.add('hidden');
     if (dropZone)   dropZone.style.opacity = '0.5';
 
@@ -1314,7 +1318,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       renderSyllabusResult(res.result, resultEl);
       if (progressEl) progressEl.classList.add('hidden');
     } catch (e) {
-      if (progressEl) { progressEl.innerHTML = `❌ ${escapeHtml(e.message)}`; }
+      if (progressEl) { progressEl.innerHTML = `${I('alert', 'Error')}${escapeHtml(e.message)}`; }
       toast('Syllabus analysis failed: ' + e.message, 'error', 6000);
     } finally {
       if (dropZone) dropZone.style.opacity = '1';
@@ -1411,7 +1415,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     // Diagnostics notice
     const diagnosticsHtml = diagnostics?.suggestion
       ? `<div class="fm-notice-banner warn fm-animate">
-           <span class="fm-notice-icon">⚠️</span>
+           <span class="fm-notice-icon">${I('alert', 'Warning')}</span>
            <div>
              <strong>Extraction Notice</strong><br/>
              ${escapeHtml(diagnostics.suggestion)}
@@ -1461,7 +1465,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           ${rewrite ? `
             <div class="fm-rewrite-box" style="margin-top:12px;">
               <div class="fm-rewrite-text" id="${rewriteId}">"${escapeHtml(rewrite)}"</div>
-              <button class="fm-copy-btn" data-action="copy-text" data-arg="${rewriteId}">📋 Copy</button>
+              <button class="fm-copy-btn" data-action="copy-text" data-arg="${rewriteId}">Copy</button>
             </div>` : ''}
         </div>`;
     }).join('');
@@ -1505,8 +1509,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         <span class="fm-health-badge ${healthClass}">${escapeHtml(healthLabel)}</span>
         <span class="fm-report-meta">${courseOutcomes.length} COs · ${weeklyTopics.length} weeks · ${escapeHtml(sylFindingsLine(result))}</span>
         <div class="fm-export-row">
-          <button id="btn-syllabus-copy-md" class="fm-copy-btn">📋 Markdown</button>
-          <button id="btn-syllabus-export-pdf" class="btn-primary small">📄 Export PDF</button>
+          <button id="btn-syllabus-copy-md" class="fm-copy-btn">Copy as Markdown</button>
+          <button id="btn-syllabus-export-pdf" class="btn-primary small">Export as PDF</button>
         </div>
       </div>
 
@@ -1527,14 +1531,14 @@ Week 3: Thevenin's theorem, Norton's theorem
           })()}
 
       <details class="fm-accordion fm-animate" style="margin-bottom:12px;">
-        <summary>📋 Course Outcomes (${courseOutcomes.length})</summary>
+        <summary>Course Outcomes (${courseOutcomes.length})</summary>
         <div class="fm-accordion-body">
           ${coRows || '<p style="color:var(--text-dim);font-size:13px;">No Course Outcomes detected.</p>'}
         </div>
       </details>
 
       <details class="fm-accordion fm-animate">
-        <summary>📅 Unit / Topic Mapping (${weeklyTopics.length} units)</summary>
+        <summary>Unit / Topic Mapping (${weeklyTopics.length} units)</summary>
         <div class="fm-accordion-body" style="padding:0; overflow-x:auto;">
           <table class="fm-week-table">
             <thead><tr>
@@ -1761,7 +1765,7 @@ Week 3: Thevenin's theorem, Norton's theorem
           <div style="background:#10B981;height:6px;border-radius:4px;width:${pct}%;transition:width .3s;"></div>
         </div>`;
         const where = data.units > 1 && data.label ? ` (${escapeHtml(data.label)} of ${data.units})` : '';
-        progressEl.innerHTML = `${bar}Processing file ${data.index + 1} of ${data.total}${where} — ${data.current} done${data.questionsFound > 0 ? ` (${data.questionsFound} CLO${data.questionsFound === 1 ? '' : 's'} found)` : ''}${data.error ? ` ⚠️ ${escapeHtml(data.error)}` : ''}`;
+        progressEl.innerHTML = `${bar}Processing file ${data.index + 1} of ${data.total}${where} — ${data.current} done${data.questionsFound > 0 ? ` (${data.questionsFound} CLO${data.questionsFound === 1 ? '' : 's'} found)` : ''}${data.error ? ` ${I('alert', 'Warning')}${escapeHtml(data.error)}` : ''}`;
         progressEl.classList.remove('hidden');
       });
     }
@@ -1807,9 +1811,9 @@ Week 3: Thevenin's theorem, Norton's theorem
   function updateDropZoneLabel(count) {
     const btn = document.getElementById('btn-kb-select');
     if (!btn) return;
-    btn.textContent = count > 0
-      ? `📄 ${count} file${count === 1 ? '' : 's'} selected — click to change`
-      : '📄 Select Question Paper (PDF, DOCX or images)';
+    btn.innerHTML = count > 0
+      ? `${I('file-text')}${Number(count)} file${count === 1 ? '' : 's'} selected (click to change)`
+      : `${I('upload')}Select question paper (PDF, DOCX or images)`;
   }
 
   async function handleKbImport() {
@@ -1870,13 +1874,13 @@ Week 3: Thevenin's theorem, Norton's theorem
         const name = fileNames[i] || `File ${i + 1}`;
         const parsed = imgResult.ok ? ((imgResult.parsed && imgResult.parsed.parsed_questions) || []).length : 0;
         const pages = imgResult.pages > 1 ? ` (${imgResult.pages} pages)` : '';
-        if (!imgResult.ok) return `<span style="color:#EF4444;">❌ ${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
-        if (parsed === 0)  return `<span style="color:#F59E0B;">⚠️ ${escapeHtml(name)}${pages} — no CLO questions found</span>`;
-        return `<span style="color:#10B981;">✅ ${escapeHtml(name)}${pages} — ${parsed} question${parsed === 1 ? '' : 's'}</span>`;
+        if (!imgResult.ok) return `<span style="color:#EF4444;">${I('x', 'Failed')}${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
+        if (parsed === 0)  return `<span style="color:#F59E0B;">${I('alert', 'Warning')}${escapeHtml(name)}${pages} — no CLO questions found</span>`;
+        return `<span style="color:#10B981;">${I('check', 'Done')}${escapeHtml(name)}${pages} — ${parsed} question${parsed === 1 ? '' : 's'}</span>`;
       }).join('<br/>');
 
       if (progressEl) {
-        progressEl.innerHTML = `Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} — review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
+        progressEl.innerHTML = `Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} — review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
       }
 
       const reviewSection = document.getElementById('kb-review-section');
@@ -1887,7 +1891,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (progressEl) progressEl.textContent = 'Error: ' + err.message;
       toast('Import failed: ' + err.message, 'error', 6000);
     } finally {
-      if (importBtn) { importBtn.disabled = false; importBtn.textContent = '🔍 Parse & Import'; }
+      if (importBtn) { importBtn.disabled = false; importBtn.innerHTML = I('search') + 'Parse and import selected'; }
     }
   }
 
@@ -1947,13 +1951,13 @@ Week 3: Thevenin's theorem, Norton's theorem
       const statusLines = (res.results || []).map((imgResult, i) => {
         const name = files[i]?.name || `File ${i + 1}`;
         const parsed = imgResult.ok ? ((imgResult.parsed && imgResult.parsed.parsed_questions) || []).length : 0;
-        if (!imgResult.ok) return `<span style="color:#EF4444;">❌ ${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
-        if (parsed === 0)  return `<span style="color:#F59E0B;">⚠️ ${escapeHtml(name)} — no CLO questions found</span>`;
-        return `<span style="color:#10B981;">✅ ${escapeHtml(name)} — ${parsed} question${parsed === 1 ? '' : 's'} extracted</span>`;
+        if (!imgResult.ok) return `<span style="color:#EF4444;">${I('x', 'Failed')}${escapeHtml(name)} — failed: ${escapeHtml(imgResult.error || 'unknown error')}</span>`;
+        if (parsed === 0)  return `<span style="color:#F59E0B;">${I('alert', 'Warning')}${escapeHtml(name)} — no CLO questions found</span>`;
+        return `<span style="color:#10B981;">${I('check', 'Done')}${escapeHtml(name)} — ${parsed} question${parsed === 1 ? '' : 's'} extracted</span>`;
       }).join('<br/>');
 
       if (progressEl) {
-        progressEl.innerHTML = `✓ Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} from <strong>${count}</strong> file${count === 1 ? '' : 's'} in "<strong>${escapeHtml(folderPath.split('\\').pop() || folderPath)}</strong>". Review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">📋 Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
+        progressEl.innerHTML = `${I('check')}Parsed <strong>${kbPendingRecords.length}</strong> question${kbPendingRecords.length === 1 ? '' : 's'} from <strong>${count}</strong> file${count === 1 ? '' : 's'} in "<strong>${escapeHtml(folderPath.split('\\').pop() || folderPath)}</strong>". Review below.<br/><br/><details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">Per-file status</summary><div style="margin-top:6px;font-size:12px;line-height:1.8;">${statusLines}</div></details>`;
       }
 
       const reviewSection = document.getElementById('kb-review-section');
@@ -1964,7 +1968,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       if (progressEl) progressEl.textContent = 'Error: ' + err.message;
       toast('Folder scan failed: ' + err.message, 'error', 6000);
     } finally {
-      if (scanBtn)  { scanBtn.disabled  = false; scanBtn.textContent  = '📁 Scan Folder'; }
+      if (scanBtn)  { scanBtn.disabled  = false; scanBtn.innerHTML  = I('folder') + 'Scan folder'; }
       if (importBtn){ importBtn.disabled = false; }
     }
   }
@@ -2027,12 +2031,12 @@ Week 3: Thevenin's theorem, Norton's theorem
       await loadKbStats();
       await loadKbRecords(courseCode);
       if (window.api && window.api.notify) {
-        window.api.notify.send('✅ All Verified', `${res.count} records marked as verified`, true);
+        window.api.notify.send('All verified', `${res.count} records marked as verified`, true);
       }
     } catch (e) {
       toast('Verify all failed: ' + e.message, 'error', 6000);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '✓ Verify All'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = I('check') + 'Verify all'; }
     }
   }
 
@@ -2050,7 +2054,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     } catch (e) {
       toast('Delete all failed: ' + e.message, 'error', 6000);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '🗑 Clear All'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = I('trash') + 'Clear all'; }
     }
   }
 
@@ -2086,7 +2090,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       const reviewSection = document.getElementById('kb-review-section');
       if (reviewSection) reviewSection.classList.add('hidden');
       const progressEl = document.getElementById('kb-import-progress');
-      if (progressEl) progressEl.textContent = `✓ Saved ${toSave.length} record${toSave.length === 1 ? '' : 's'} to knowledge base.`;
+      if (progressEl) progressEl.textContent = `Saved ${toSave.length} record${toSave.length === 1 ? '' : 's'} to the knowledge base.`;
 
       // Refresh stats and records list
       await loadKbStats();
@@ -2095,7 +2099,7 @@ Week 3: Thevenin's theorem, Norton's theorem
       // Desktop notification — training complete
       if (window.api && window.api.notify) {
         window.api.notify.send(
-          '📚 Training Complete',
+          'Knowledge base updated',
           `${toSave.length} question${toSave.length === 1 ? '' : 's'} added to CLO Knowledge Base for ${courseCode}`,
           true
         );
@@ -2104,7 +2108,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     } catch (err) {
       toast('Save failed: ' + err.message, 'error', 6000);
     } finally {
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 Save Accepted to Knowledge Base'; }
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.innerHTML = I('save') + 'Save accepted to knowledge base'; }
     }
   }
 
@@ -2160,7 +2164,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         try { return JSON.parse(r.action_verbs || '[]').join(', '); } catch (_) { return ''; }
       })();
       const verifiedBadge = r.verified
-        ? `<span style="padding:2px 8px; border-radius:10px; background:#10B981; color:#fff; font-size:10px; font-weight:700;">✓ Verified</span>`
+        ? `<span style="padding:2px 8px; border-radius:10px; background:#10B981; color:#fff; font-size:10px; font-weight:700;">Verified</span>`
         : `<span style="padding:2px 8px; border-radius:10px; background:#F59E0B; color:#fff; font-size:10px; font-weight:700;">Unverified</span>`;
 
       return `<div data-kb-id="${r.id}" style="display:flex; align-items:flex-start; gap:10px; padding:10px 12px;
@@ -2181,11 +2185,11 @@ Week 3: Thevenin's theorem, Norton's theorem
         <div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0;">
           <button class="btn-kb-toggle-verify btn-ghost small" data-id="${r.id}" data-verified="${r.verified}"
             style="font-size:11px; padding:3px 8px;">
-            ${r.verified ? '✗ Unverify' : '✓ Verify'}
+            ${r.verified ? 'Unverify' : 'Verify'}
           </button>
           <button class="btn-kb-delete btn-ghost small" data-id="${r.id}"
             style="font-size:11px; padding:3px 8px; color:var(--danger, #ef4444);">
-            🗑 Delete
+            Delete
           </button>
         </div>
       </div>`;
@@ -2280,7 +2284,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
   // ── Shadow Editor ─────────────────────────────────────────────────────────
   // Interactive verb-badge view. Replaces the table when the professor clicks
-  // "📝 Shadow Edit". Each question row shows the full text with the detected
+  // "Shadow Edit". Each question row shows the full text with the detected
   // action verb wrapped in a color-coded badge. Clicking the badge opens a
   // micro-dropdown to change the Bloom's level. Changes are saved to the KB
   // and the badge color updates instantly.
@@ -2291,7 +2295,7 @@ Week 3: Thevenin's theorem, Norton's theorem
 
   /**
    * Inject the shadow editor view into the CLO result container.
-   * Called when the professor clicks "📝 Shadow Edit".
+   * Called when the professor clicks "Shadow Edit".
    */
   function renderShadowEditor(container, mappings) {
     _shadowMappings = mappings.map(m => ({ ...m })); // deep-ish copy
@@ -2418,11 +2422,11 @@ Week 3: Thevenin's theorem, Norton's theorem
     }
 
     container.innerHTML = `
-      <div style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
+      <div class="se-head" style="margin-bottom:12px; display:flex; align-items:center; gap:10px;">
         <span style="font-size:13px; font-weight:600; color:var(--text-dim);">
-          📝 Shadow Edit — click any verb badge to change its Bloom's level
+          ${I('pencil')}Shadow Edit: click any verb badge to change its Bloom's level
         </span>
-        <button data-action="shadow-close" class="btn-ghost small">✕ Close Shadow Edit</button>
+        <button data-action="shadow-close" class="btn-ghost small">${I('x')}Close Shadow Edit</button>
       </div>
       <div class="se-document-stream">${rows}</div>
       ${popoverHtml}`;
