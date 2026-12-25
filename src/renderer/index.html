@@ -24,6 +24,8 @@
   <link rel="stylesheet" href="styles/fonts.css" />
   <link rel="stylesheet" href="styles/dash-brain.css" />
   <link rel="stylesheet" href="styles/dash-tabs.css" />
+  <!-- Design layer (UI-DARK): tokens for dark and light, the shell and shared components. Keep it last. -->
+  <link rel="stylesheet" href="styles/design.css" />
 </head>
 <body>
 
@@ -54,12 +56,12 @@
       <div class="onboard-logo">
         <div class="logo-glow">FM</div>
         <h1>FacultyMind</h1>
-        <p class="onboard-sub">AI-powered academic management — powered by ShadSync</p>
+        <p class="onboard-sub">Accreditation work that takes days, done in minutes</p>
       </div>
 
       <!-- Step 1: Create PIN -->
       <div id="onboard-step-pin" class="onboard-card">
-        <h2>Create Your PIN</h2>
+        <h2>Create your PIN</h2>
         <p>This PIN encrypts your database and secures the app on startup.</p>
         <div class="pin-inputs" id="pin-create-inputs">
           <input type="password" class="pin-digit" maxlength="1" inputmode="numeric" />
@@ -79,12 +81,12 @@
           <input type="password" class="pin-digit" maxlength="1" inputmode="numeric" />
         </div>
         <div id="onboard-pin-error" class="error-msg hidden"></div>
-        <button class="btn-primary" id="btn-setup-pin">Set PIN &amp; Continue →</button>
+        <button class="btn-primary" id="btn-setup-pin">Set PIN and continue</button>
       </div>
 
       <!-- Step 2: API Keys -->
       <div id="onboard-step-keys" class="onboard-card hidden">
-        <h2>Connect Your AI Models</h2>
+        <h2>Connect your AI models</h2>
         <p>Enter your API keys. They are stored securely in Windows Credential Manager — never in any file.</p>
         <div class="key-field">
           <label>Anthropic (Claude) API Key <span class="badge-default">Default</span></label>
@@ -99,8 +101,8 @@
           <input type="password" id="key-gemini" placeholder="AIza..." autocomplete="off" />
         </div>
         <div id="onboard-key-error" class="error-msg hidden"></div>
-        <button class="btn-primary" id="btn-save-keys">Save &amp; Launch FacultyMind →</button>
-        <button class="btn-ghost" id="btn-skip-keys">Skip for now (limited functionality)</button>
+        <button class="btn-primary" id="btn-save-keys">Save and open FacultyMind</button>
+        <button class="btn-ghost" id="btn-skip-keys">Skip for now</button>
       </div>
     </div>
   </div>
@@ -283,7 +285,8 @@
       <section id="view-schedule" class="view hidden">
         <div class="view-header page-header">
           <div>
-            <h2>Smart Schedule Manager</h2>
+            <h2>Schedule</h2>
+            <p class="page-sub">Your week from the department routine, and what each class covered</p>
           </div>
           <div class="header-actions">
             <button class="btn-secondary" id="btn-import-routine" title="Upload the department class routine (PDF, Excel or CSV), pick your initial, get your week">
@@ -434,14 +437,18 @@
         <div class="view-header page-header">
           <div>
             <h2>ShadSync OBE Engine</h2>
+            <p class="page-sub">CLO, CO and PO attainment for one course, worked out from its marks sheet</p>
           </div>
           <div class="header-actions">
-            <select id="shadsync-course-sel" class="course-select"></select>
-            <button class="btn-primary" id="btn-shadsync-refresh">Refresh Data</button>
-            <button class="btn-secondary" id="btn-shadsync-manage" data-action="shadsync-manage">Manage Data</button>
+            <select id="shadsync-course-sel" class="course-select" aria-label="Course"></select>
+            <button class="btn-ghost" id="btn-shadsync-refresh" title="Work out the attainment again">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              Refresh
+            </button>
+            <button class="btn-secondary" id="btn-shadsync-manage" data-action="shadsync-manage">Manage data</button>
             <button class="btn-secondary" id="btn-shadsync-import" title="Import a marks sheet (.xls / .xlsx)">Import marks sheet</button>
             <input type="file" id="ss-import-file" accept=".xls,.xlsx" style="display:none" />
-            <button class="btn-secondary" id="btn-shadsync-report">
+            <button class="btn-primary" id="btn-shadsync-report">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Export BAETE
             </button>
@@ -456,20 +463,20 @@
           <div class="shadsync-grid">
             <!-- CLO Attainment Card -->
             <div class="card shadsync-card">
-              <h3 class="shadsync-card-title">CLO Attainment</h3>
+              <h3 class="shadsync-card-title">CLO attainment</h3>
               <div id="shadsync-clo-list"></div>
             </div>
 
             <!-- CO/PO Attainment Card -->
             <div class="card shadsync-card">
-              <h3 class="shadsync-card-title">CO & PO Attainment</h3>
+              <h3 class="shadsync-card-title">CO and PO attainment</h3>
               <div class="co-po-grid">
                 <div>
-                  <h4 class="co-po-col-header">Course Outcomes</h4>
+                  <h4 class="co-po-col-header">Course outcomes</h4>
                   <div id="shadsync-co-list"></div>
                 </div>
                 <div>
-                  <h4 class="co-po-col-header">Program Outcomes</h4>
+                  <h4 class="co-po-col-header">Program outcomes</h4>
                   <div id="shadsync-po-list"></div>
                 </div>
               </div>
@@ -486,7 +493,7 @@
           <div class="card at-risk-card">
             <h3 class="at-risk-title">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-              At-Risk Students
+              Students below the threshold
             </h3>
             <div id="shadsync-at-risk"></div>
           </div>
@@ -533,7 +540,10 @@
       <!-- ── Bloom's Engine ───────────────────────────────── -->
       <section id="view-blooms" class="view hidden">
         <div class="view-header page-header">
-          <div><h2>Bloom's Engine</h2></div>
+          <div>
+            <h2>Bloom's Engine</h2>
+            <p class="page-sub">Bloom's level for every question, CLO mapping, and the Syllabus Doctor</p>
+          </div>
         </div>
         
         <div id="blooms-upload-area" class="blooms-drop-zone">
@@ -640,12 +650,12 @@
             <nav class="vault-nav">
               <!-- All Items -->
               <button class="vault-nav-item active" data-vfilter="all">
-                <span class="vault-nav-icon">📋</span>
+                <span class="vault-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></span>
                 <span class="vault-nav-text">All Items</span>
               </button>
               <!-- Favorites -->
               <button class="vault-nav-item" data-vfilter="favorites">
-                <span class="vault-nav-icon">⭐</span>
+                <span class="vault-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg></span>
                 <span class="vault-nav-text">Favorites</span>
               </button>
 
@@ -656,15 +666,15 @@
                 </div>
                 <div class="vault-section-items">
                   <button class="vault-nav-item" data-vfilter="password">
-                    <span class="vault-nav-icon">🔑</span><span class="vault-nav-text">Passwords</span>
+                    <span class="vault-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span><span class="vault-nav-text">Passwords</span>
                     <span class="vault-nav-dot" style="background:var(--accent-primary)"></span>
                   </button>
                   <button class="vault-nav-item" data-vfilter="note">
-                    <span class="vault-nav-icon">📝</span><span class="vault-nav-text">Notes</span>
+                    <span class="vault-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span><span class="vault-nav-text">Notes</span>
                     <span class="vault-nav-dot" style="background:var(--success)"></span>
                   </button>
                   <button class="vault-nav-item" data-vfilter="link">
-                    <span class="vault-nav-icon">🔗</span><span class="vault-nav-text">Links</span>
+                    <span class="vault-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span><span class="vault-nav-text">Links</span>
                     <span class="vault-nav-dot" style="background:var(--warning)"></span>
                   </button>
                 </div>
@@ -673,8 +683,8 @@
 
             <!-- Sidebar Footer -->
             <div class="vault-sidebar-footer">
-              <button class="vault-footer-btn" id="btn-vault-lock" title="Lock Vault">🔒 Lock</button>
-              <button class="vault-footer-btn" id="btn-vault-open-location" title="Open Vault Location">📂</button>
+              <button class="vault-footer-btn" id="btn-vault-lock" title="Lock the vault"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Lock</button>
+              <button class="vault-footer-btn" id="btn-vault-open-location" title="Open the vault folder" aria-label="Open the vault folder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
             </div>
           </aside>
 
@@ -684,18 +694,18 @@
             <!-- Top Bar -->
             <div class="vault-topbar">
               <div class="vault-topbar-left">
-                <h2 class="vault-page-title" id="vault-page-title">📋 All Items</h2>
+                <h2 class="vault-page-title" id="vault-page-title">All Items</h2>
                 <span class="vault-item-count" id="vault-item-count"></span>
               </div>
               <div class="vault-topbar-center">
                 <button class="vault-search-trigger" id="btn-vault-search-trigger">
-                  <span>🔍</span>
-                  <span class="vault-search-text">Search vault...</span>
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <span class="vault-search-text">Search the vault</span>
                   <kbd class="vault-search-kbd">Ctrl+K</kbd>
                 </button>
               </div>
               <div class="vault-topbar-right">
-                <button class="btn-primary" id="btn-vault-add">➕ Add Item</button>
+                <button class="btn-primary" id="btn-vault-add"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Add item</button>
               </div>
             </div>
 
@@ -723,10 +733,10 @@
             <div class="vault-content" id="vault-content">
               <!-- Empty state -->
               <div id="vault-empty-state" class="vault-empty hidden">
-                <span class="vault-empty-icon">📭</span>
-                <h3 class="vault-empty-title">No items yet</h3>
-                <p>Click "Add Item" or drag &amp; drop files to get started.</p>
-                <button class="btn-primary" id="btn-vault-add-empty">➕ Add Your First Item</button>
+                <span class="vault-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                <h3 class="vault-empty-title">The vault is empty</h3>
+                <p>Add a password, a note or a link, or drop a file here. It all stays on this laptop.</p>
+                <button class="btn-primary" id="btn-vault-add-empty">Add the first item</button>
               </div>
               <!-- Items Grid -->
               <div id="vault-items-grid" class="vault-grid"></div>
