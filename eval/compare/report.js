@@ -88,6 +88,12 @@ function render(store) {
     L.push('');
     L.push(`**The local column is not measured yet: ${FILL_LOCAL}.** \`npm run compare -- --only local\` measures only that half and keeps the Claude numbers.`);
   }
+  if ((store.notes || []).length) {   // decisions taken from these numbers (kept in comparison.json, carried by merge)
+    L.push('');
+    L.push('**How the app uses these numbers**');
+    L.push('');
+    for (const n of store.notes) L.push(`- ${n}`);
+  }
   L.push('');
   L.push(`| Task | ${SIDES.map(sd => SIDE_TITLE[sd]).join(' | ')} |`);
   L.push(`|---|${SIDES.map(() => '---').join('|')}|`);
