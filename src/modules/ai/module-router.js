@@ -582,11 +582,33 @@ function emailCountReply(emails, raw) {
   return `${atLeast}**${n}** email${n === 1 ? '' : 's'} ${today ? 'came in today' : 'in your recent inbox'}${parts.length ? ': ' + parts.join(', ') : ''}. Want me to open your inbox?`;
 }
 
+// EMAIL-SEARCH-DATES: an answer from the cached inbox says how old it is when Gmail has not been read lately
+// (notifications.getSyncStatus: the last good sync, and why there was none since). The poll runs every 2 minutes.
+const EMAIL_STALE_MS = 10 * 60 * 1000;
+const EMAIL_WHY_OLD = {
+  offline: 'Gmail cannot be reached right now',
+  rate: 'Gmail is limiting requests right now',
+  expired: 'the Gmail sign-in has ended. Open the Email screen and click Reconnect',
+  scope: 'FacultyMind is no longer allowed to read this Gmail. Open the Email screen and click Reconnect',
+  'signed-out': 'Gmail is not connected. Connect it in the Email screen',
+  error: 'the last check of Gmail failed',
+};
+function emailStaleNote(notif, now = Date.now()) {
+  let s;
+  try { s = notif.getSyncStatus(); } catch (_) { return ''; }
+  if (!s || !s.lastSync) return '';
+  const why = EMAIL_WHY_OLD[s.state] || '';
+  if (!why && now - s.lastSync <= EMAIL_STALE_MS) return '';
+  const t = new Date(s.lastSync);
+  const at = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return `\n\n_This is from the last check of your inbox at ${at} (${_timeAgo(t.toISOString())})${why ? `: ${why}` : ''}._`;
+}
+
 async function handleEmailFetch(intent, { db }) {
   let summary = '';
   try {
-    const { getRecentEmails } = require('../email/notifications');
-    const emails = getRecentEmails();
+    const notif = require('../email/notifications');
+    const emails = notif.getRecentEmails();
 
     if (!emails || emails.length === 0) {
       summary = "I haven't fetched your inbox yet this session. Pulling it now…";
@@ -609,6 +631,7 @@ async function handleEmailFetch(intent, { db }) {
         summary = `Latest: **${topName}** — "${topSubj}" (${topTime})${more}. Want me to open your inbox or draft a reply?`;
       }
     }
+    if (emails && emails.length) summary += emailStaleNote(notif);
   } catch (_) {
     summary = 'Syncing your inbox now…';
   }
@@ -638,8 +661,8 @@ async function handleEmailSearch(intent, deps = {}) {
   require('../email/email-focus').setList(list, { source: 'search' });   // EMAIL-FOCUS: one hit = "it"; several = "the second one"
   const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   const lines = list.map((m, i) => {
-    const d = m.received_at ? new Date(m.received_at) : null;
-    const when = d && !isNaN(d) ? d.toISOString().slice(0, 10) : 'unknown date';
+    // EMAIL-SEARCH-DATES: the day on this PC's clock (toISOString gave the UTC day: wrong before 06:00 in Dhaka)
+    const when = require('../email/email-text').localDate(m.received_at) || 'unknown date';
     return `${i + 1}. **${clip(m.from_name || m.from_email || 'Unknown', 30)}**: ${clip(m.subject || '(no subject)', 70)} (${when})`;
   });
   // one Summarise / Show whole email pair per result, labelled by its number
