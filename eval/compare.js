@@ -10,7 +10,8 @@
  *   npm run compare                     both halves (a half that cannot be reached is marked, not failed)
  *   npm run compare -- --only cloud     Claude only (keeps the stored local numbers)
  *   npm run compare -- --only local     the local model only (run it on a PC with Ollama running)
- *   npm run compare -- --max-calls 160  hard cap on model calls per half (default 160: the owner's own Claude quota)
+ *   npm run compare -- --max-calls 160  hard cap on model calls per half (default: 160 for Claude, the owner's own
+ *                                       quota; none for the local model, which needs 163 for the full set)
  *   npm run compare -- --fresh          ask again instead of reusing answers kept in eval/.cache from an earlier run
  *   npm run compare -- --tasks bloom,plain
  *   npm run compare -- --render-only    rewrite eval/COMPARISON.md from eval/comparison.json (no model asked)
@@ -29,7 +30,7 @@ const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 
-if (process.env.FM_COMPARE_CHILD !== '1') {
+if (require.main === module && process.env.FM_COMPARE_CHILD !== '1') {   // required by a test: no child, no run
   // Under Electron's Node (native modules), like eval/run.js. The variables a Claude Code session sets in its
   // shell (CLAUDECODE, CLAUDE_EFFORT, CLAUDE_CODE_*) are left out: the app never has them, and they change how
   // the command-line tool answers (CLAUDE_EFFORT=max makes every answer think at length).
@@ -129,12 +130,15 @@ function localBackend(router) {
   };
 }
 
-(async () => {
+module.exports = { cloudBackend, localBackend, withLimit };
+
+if (require.main === module) (async () => {
   const args = process.argv.slice(2);
   const only = argValue(args, '--only');
   if (only && !['cloud', 'local'].includes(only)) { console.error('--only takes cloud or local'); process.exit(2); }
   const sides = only ? [only] : ['cloud', 'local'];
-  const maxCalls = Number(argValue(args, '--max-calls')) || 160;
+  const cap = Number(argValue(args, '--max-calls')) || null;
+  const maxCalls = { cloud: cap || 160, local: cap || Infinity };   // the local half costs no quota: no cap unless asked
   const tasks = argValue(args, '--tasks') ? argValue(args, '--tasks').split(',').map(s => s.trim()) : null;
   const fresh = args.includes('--fresh');
   if (args.includes('--render-only')) {   // rewrite COMPARISON.md from the stored numbers; no model is asked

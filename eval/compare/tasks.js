@@ -306,9 +306,12 @@ const TASKS = [bloomTask, syllabusTask, intentTask, plainTask, explainTask];
 
 /**
  * Run the tasks. sides: which model sides to measure now ('cloud', 'local'); the rules-alone column is always
- * computed (no model, no calls). Returns { at, tasks, cells, calls }.
+ * computed (no model, no calls). maxCalls: a number for every side, or { cloud, local }; by default the cloud
+ * half stops at 160 calls (the owner's own Claude quota) and the local half, which costs nothing, is not capped
+ * (it needs 163 calls for the full set). Returns { at, tasks, cells, calls }.
  */
-async function runCompare({ sides = ['cloud', 'local'], backends = {}, tasks = null, maxCalls = 160, machine, commit, at = new Date().toISOString(), labels = {}, onProgress = () => {} } = {}) {
+async function runCompare({ sides = ['cloud', 'local'], backends = {}, tasks = null, maxCalls = { cloud: 160, local: Infinity }, machine, commit, at = new Date().toISOString(), labels = {}, onProgress = () => {} } = {}) {
+  const capOf = (side) => (maxCalls && typeof maxCalls === 'object' ? (maxCalls[side] ?? Infinity) : maxCalls);
   const ctx = { machine, commit, at, labels: { rules: 'Rules alone', cloud: 'Claude (signed-in login)', local: 'Local model (Ollama)', ...labels } };
   const chosen = TASKS.filter(t => !tasks || tasks.includes(t.id));
   const cells = [];
@@ -326,7 +329,7 @@ async function runCompare({ sides = ['cloud', 'local'], backends = {}, tasks = n
       continue;
     }
     if (b.warm) { try { await b.warm(); } catch (_) { /* the first real call reports */ } }
-    const meter = createMeter(b, { maxCalls });
+    const meter = createMeter(b, { maxCalls: capOf(side) });
     for (const t of chosen) {
       onProgress(`${side} ${t.id}`);
       const c0 = meter.calls, k0 = meter.cached;
