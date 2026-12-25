@@ -5174,7 +5174,12 @@ function routeAnswerCore(kind, text, source, heardAt) {
   // in my Downloads folder", "how much battery is left") is the agent's too. It finds out, then answers.
   // Until now such a question went to a model with no tools, which guessed or said it had no access.
   const findOut = handsOn() && !isTask(kind.text) && HandsRoute.toolAsk(kind.text);
-  if (handsOn() && (isTask(kind.text) || findOut)) { startAgentAsk(kind.text, source, heardAt, findOut ? 'find out' : ''); return; }
+  // DASH-TEACH: an ask the person has taught DASH how to do is the agent's too, whatever its wording: their
+  // steps ride along in its prompt. (Otherwise "call my mother" would reach the plain answer again and be
+  // told a second time that it cannot be done.)
+  let taughtAsk = false;
+  if (handsOn() && learnOn() && !isTask(kind.text) && !findOut) { try { taughtAsk = Boolean(getLearn().howtos.find(kind.text)); } catch (_) { taughtAsk = false; } }
+  if (handsOn() && (isTask(kind.text) || findOut || taughtAsk)) { startAgentAsk(kind.text, source, heardAt, taughtAsk ? 'taught' : findOut ? 'find out' : ''); return; }
   flash('"' + text.slice(0, 60) + '"', 2500);
   // A general question ("what's a pivot table") needs no screenshot: it is
   // answered in words, spoken as it streams, with no screen read at all.

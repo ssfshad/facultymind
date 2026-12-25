@@ -55,7 +55,10 @@ describe('a question that needs an action reaches the agent', () => {
   test('by rule, before the plain answer; and by the plain answer handing it over', () => {
     const core = between(INDEX, 'function routeAnswerCore(', '\n}\n');
     assert.ok(core.indexOf('HandsRoute.toolAsk(kind.text)') < core.indexOf("'-> plain answer"), 'the rule is asked before the plain answer');
-    assert.match(core, /startAgentAsk\(kind\.text, source, heardAt, findOut \? 'find out' : ''\)/);
+    assert.match(core, /startAgentAsk\(kind\.text, source, heardAt, taughtAsk \? 'taught' : findOut \? 'find out' : ''\)/);
+    // An ask the person taught DASH is the agent's as well, so their steps are used instead of a second "I cannot".
+    assert.match(core, /taughtAsk = Boolean\(getLearn\(\)\.howtos\.find\(kind\.text\)\)/);
+    assert.ok(core.indexOf('taughtAsk = Boolean(') < core.indexOf("'-> plain answer"));
     const plain = between(INDEX, 'async function answerPlain(', '\n}\n');
     assert.match(plain, /HandsRoute\.needGate\(feed\)/);
     assert.match(plain, /if \(gate && \(gate\.end\(\) \|\| HandsRoute\.isNeed\(answer\)\)\) \{ outcome = 'handed'; handOver = true; return; \}/);
