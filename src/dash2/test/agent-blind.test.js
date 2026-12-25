@@ -210,6 +210,14 @@ test('a refusal on purpose (a file of student records) is not a gap: no Teach me
   await h2.agent.run('what does marks.csv on my desktop say', 'typed');
   assert.equal(h2.finals[h2.finals.length - 1].kicker, 'kept on this PC');
   assert.deepEqual(h2.finals[h2.finals.length - 1].actions.map((a) => a.id), ['dismiss']);
+  // …and so is one the model closes with [DONE], which is what it did in the live run.
+  const h3 = harness(['Reading it. [DO:read_file {"path": "Desktop/marks.csv"}]', 'That file holds student records, so it stays in FacultyMind. [DONE]'], Object.assign({ extras: [records] }, blind));
+  await h3.agent.run('what does marks.csv on my desktop say', 'typed');
+  assert.equal(h3.finals[h3.finals.length - 1].kicker, 'kept on this PC');
+  // A task with nothing kept back still ends on "done".
+  const h4 = harness(['Looking. [DO:list_files {"path": "Downloads"}]', 'Nothing there. [DONE]'], blind);
+  await h4.agent.run('what is in my downloads folder', 'typed');
+  assert.equal(h4.finals[h4.finals.length - 1].kicker, 'done');
 });
 
 test('an ordinary question back to the person is not a "cannot": no Teach me on it', async () => {

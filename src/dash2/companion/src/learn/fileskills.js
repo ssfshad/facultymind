@@ -35,13 +35,18 @@ function parse(text) {
   return null;
 }
 
-// deps: { names, home, isApp(name) -> bool, exists(path) -> bool }
+// deps: { names, home, folder(key) -> path, isApp(name) -> bool, exists(path) -> bool }
+// folder(key): where Windows keeps 'documents', 'desktop', 'downloads'… on THIS PC. It is asked first, because
+// <home>\Documents is not that folder once Documents is in OneDrive or on another drive (FOLDER-REDIRECT, seen
+// live 2026-12-25: "create a folder called X" was made in C:\Users\<name>\Documents on a PC whose Documents is
+// on D:, and DASH said "in Documents. Done.").
 // -> { steps: [{ name, args }], say } | null
 function plan(text, deps) {
   const p = parse(text);
   if (!p || !p.name) return null;
   const { names, home } = deps;
-  const dirNamed = (n) => { const k = String(n).toLowerCase().replace(/\s+folder$/, ''); if (NAMED[k]) return nodePath.join(home, NAMED[k]); const f = names.find(n, { kind: 'dir' }); return f ? f.path : null; };
+  const known = (k) => { let at = ''; try { at = typeof deps.folder === 'function' ? deps.folder(k) : ''; } catch (_) { at = ''; } return at ? String(at) : nodePath.join(home, NAMED[k]); };
+  const dirNamed = (n) => { const k = String(n).toLowerCase().replace(/\s+folder$/, ''); if (NAMED[k]) return known(k); const f = names.find(n, { kind: 'dir' }); return f ? f.path : null; };
   const fileNamed = (n) => { const f = names.find(n); return f && f.base >= 0.8 ? f : null; };
   const aka = (n) => (deps.alias && deps.alias(n)) || n;
   const base = (s) => nodePath.basename(s);
@@ -61,14 +66,14 @@ function plan(text, deps) {
       return { steps: [{ name: 'reveal_file', args: { path: f.path } }], say: 'Showing ' + f.name + '.' };
     }
     case 'mkdir': {
-      const where = p.where ? dirNamed(aka(p.where)) : nodePath.join(home, 'Documents');
+      const where = p.where ? dirNamed(aka(p.where)) : known('documents');
       if (!where || /[\\/:*?"<>|]/.test(p.name) || p.name.length > 80) return null;
       return { steps: [{ name: 'file_mkdir', args: { path: nodePath.join(where, p.name) } }], say: 'Making a folder called ' + p.name + ' in ' + base(where) + '.', folder: nodePath.join(where, p.name) };
     }
     case 'mkfile': {
       if (!WRITE_EXTS.has(nodePath.extname(p.name).toLowerCase()) || p.name.length > 120) return null;
       let where;
-      if (!p.where) where = deps.lastFolder || nodePath.join(home, 'Documents');
+      if (!p.where) where = deps.lastFolder || known('documents');
       else if (/^(?:that|this|the same|it|there)(?:\s+one)?$/i.test(p.where)) where = deps.lastFolder;
       else {
         const parts = aka(p.where).split(/[\\/]+/).filter(Boolean);

@@ -3927,10 +3927,25 @@ async function pttStop(reason) {
 // with DASH_LEARN=0. Every lookup is in memory; the folder scan and the tidy run in the background.
 let learning = null, learnTimer = null;
 const learnOn = () => process.env.DASH_LEARN !== '0' && store.getSettings().learning !== false;
+// FOLDER-REDIRECT: the folders Windows really uses for Documents, Desktop and the rest, when they are not
+// <home>\Documents and so on (OneDrive's folder backup, a profile on another drive). The name index reads
+// those too; before this, "open the budget file" could not find anything kept in a moved Documents.
+function movedUserFolders() {
+  const home = require('os').homedir();
+  const out = [];
+  for (const k of ['desktop', 'documents', 'downloads', 'pictures', 'videos', 'music']) {
+    let at = '';
+    try { at = path.resolve(app.getPath(k)); } catch (_) { at = ''; }
+    if (!at) continue;
+    const usual = path.resolve(home, k[0].toUpperCase() + k.slice(1));
+    if (at.toLowerCase() !== usual.toLowerCase() && !out.some((x) => x.toLowerCase() === at.toLowerCase())) out.push(at);
+  }
+  return out;
+}
 function getLearn() {
   if (!learning) {
     const sensitive = (t) => { try { return require('./src/memory').looksSensitive('note', t); } catch (_) { return false; } };
-    learning = Learning.createLearning({ dir: path.join(app.getPath('userData'), 'companion', 'learn'), homedir: require('os').homedir(), similarity: soundSim, sensitive, log: (m) => console.log('[learn]', m) });
+    learning = Learning.createLearning({ dir: path.join(app.getPath('userData'), 'companion', 'learn'), homedir: require('os').homedir(), extraRoots: movedUserFolders(), similarity: soundSim, sensitive, log: (m) => console.log('[learn]', m) });
   }
   return learning;
 }
@@ -4001,7 +4016,7 @@ async function learnedRoute(text, source, heardAt) {
   const typed = source === 'typed' ? 'typed' : 'voice';
   if (L.names.size() > 0 || (FileSkills.parse(text) || {}).kind === 'mkfile') {
     let p = null;
-    try { p = FileSkills.plan(text, { names: L.names, home: require('os').homedir(), isApp: (n) => { try { return handsAppNames().some((a) => soundSim(n, a) >= 0.85); } catch (_) { return false; } }, alias: (n) => L.heard.aliasFor(n), lastFolder: lastFileFolder }); } catch (e) { routeLog('file skill: ' + e.message); }
+    try { p = FileSkills.plan(text, { names: L.names, home: require('os').homedir(), folder: (k) => app.getPath(k), isApp: (n) => { try { return handsAppNames().some((a) => soundSim(n, a) >= 0.85); } catch (_) { return false; } }, alias: (n) => L.heard.aliasFor(n), lastFolder: lastFileFolder }); } catch (e) { routeLog('file skill: ' + e.message); }
     if (p) {
       routeLog('-> file skill: "' + text.slice(0, 80) + '" (' + p.steps.map((s) => s.name).join(', ') + ')');
       noteAsk(askModeFor(source), 'hands'); sayAck('hands', source, heardAt);

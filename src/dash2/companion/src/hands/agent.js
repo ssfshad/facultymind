@@ -494,7 +494,8 @@ class HandsAgent {
     // besides OK: the person can teach it the steps, or keep the ask on a list for later.
     // Not when the task ended on something DASH keeps from the AI on purpose (a file of student records): that
     // is a rule, not a gap, and "Teach me" would promise a way round it (seen live 2026-12-25).
-    const kept = Boolean(T.kept) && (outcome === 'cant' || outcome === 'stuck' || outcome === 'asked');
+    // (Live, the model closed such a task with [DONE] as often as with [CANT]: the label says "kept" either way.)
+    const kept = Boolean(T.kept) && (outcome === 'cant' || outcome === 'stuck' || outcome === 'asked' || outcome === 'ok');
     const teachable = (outcome === 'cant' || outcome === 'stuck') && !kept;
     const buttons = teachable ? [{ id: 'teach-me', label: 'Teach me', primary: true }, { id: 'wish-keep', label: 'Add to my list' }, { id: 'dismiss', label: 'OK' }] : [{ id: 'dismiss', label: 'OK' }];
     if (text) this.d.send('guide:bubble', { text, anchor: 'knot', task: 'hands', kicker: outcome === 'ok' ? 'done' : outcome === 'declined' || outcome === 'away' || outcome === 'guarded' ? 'stopped' : kept ? 'kept on this PC' : outcome === 'cant' ? 'not yet' : '', kind: outcome === 'error' ? 'error' : '', actions: buttons, sessionId: this.bubbleId(), speak: T.source === 'voice' && !opts.quiet ? text : undefined });

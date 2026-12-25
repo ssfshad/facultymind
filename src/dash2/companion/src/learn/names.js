@@ -52,7 +52,10 @@ function createNames({ store, fs = nodeFs, homedir, now = () => Date.now(), simi
     if (scanning) return scanning;
     scanning = (async () => {
       const out = [];
+      // extraRoots: where Windows really keeps Documents, Desktop… when that is not <home>\<name> (OneDrive,
+      // another drive). One of them can lie inside another (a Desktop inside Documents): nothing is listed twice.
       const roots = ROOTS.map((r) => nodePath.join(homedir, r)).concat(extraRoots);
+      const listed = new Set();
       let tick = 0, cap = MAX_FILES;                                  // each folder gets its own share, so a huge Documents cannot starve Downloads
       async function walk(dir, depth) {
         let ents;
@@ -63,6 +66,9 @@ function createNames({ store, fs = nodeFs, homedir, now = () => Date.now(), simi
           const p = nodePath.join(dir, e.name);
           const isDir = e.isDirectory();
           if (isDir && SKIP_DIR.test(e.name)) continue;
+          const seenAs = p.toLowerCase();
+          if (listed.has(seenAs)) continue;
+          listed.add(seenAs);
           let mtime = 0;
           if (++tick % 40 === 0) await new Promise((r) => setImmediate(r));        // never hog the event loop
           try { mtime = (await fs.promises.stat(p)).mtimeMs; } catch (_) { /* unreadable: still listed */ }
