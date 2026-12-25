@@ -135,6 +135,33 @@ describe('pii-guard: turns that stay on this computer (PRIV-EMAIL-HISTORY)', () 
   });
 });
 
+describe('pii-guard: student files in a chat turn (PRIV-ATTACH)', () => {
+  const att = (name, content, ask) => `I've attached a file: "${name}"\n\nContent:\n${content}\n\n${ask || 'Please summarise and analyse this file.'}`;
+  const { db } = h.freshDb();
+  test('a spreadsheet or CSV, a student table, a DIU ID, a known student or a roll number in the file: local only', () => {
+    guard.setDbSource(() => db);
+    try {
+      assert.equal(guard.isStudentFileTurn(att('marks.csv', 'a,b\n1,2')), true, 'CSV by name');
+      assert.equal(guard.isStudentFileTurn(att('book1', '', 'who failed?'), { name: 'book1', mime: 'application/vnd.ms-excel' }), true, 'Excel by type');
+      assert.equal(guard.isStudentFileTurn(att('notes.txt', 'Name\tRoll\nSadia\t101\nArif\t102')), true, 'student table');
+      assert.equal(guard.isStudentFileTurn(att('letter.pdf', 'ID 221-15-4821 asks for a retake.')), true, 'DIU ID');
+      assert.equal(guard.isStudentFileTurn(att('letter.pdf', 'Rahman asked for a retake.')), true, 'a student in the DB');
+      assert.equal(guard.isStudentFileTurn(att('notice.pdf', 'Roll: 0242310005101234, see the exam office.')), true, 'roll number');
+      assert.equal(guard.isStudentFileTurn(att('a "quoted" name.pdf', 'Reg. No 2019-1-60-001')), true, 'a quote in the file name');
+      assert.equal(guard.isStudentFileTurn('Here they are:\nName,ID\nSadia,221-15-9010\nArif,221-15-9011'), true, 'a pasted roster');
+    } finally { guard.setDbSource(null); }
+  });
+  test('ordinary files and typed messages are not', () => {
+    guard.setDbSource(() => db);
+    try {
+      assert.equal(guard.isStudentFileTurn(att('week1.txt', 'Week 1: Sampling theorem. The Nyquist rate is twice the bandwidth.')), false);
+      assert.equal(guard.isStudentFileTurn(att('syllabus.pdf', 'ICE301, 3 credits, 2026. CLO1: explain sampling. Room 701, 10:30-11:45.')), false);
+      assert.equal(guard.isStudentFileTurn('Plan my week. Call the office at 10:30.'), false);
+      assert.equal(guard.isStudentFileTurn("What are Karim's marks?"), false, 'typed names are redacted, not routed (design kept)');
+    } finally { guard.setDbSource(null); }
+  });
+});
+
 describe('pii-guard: local-only detectors', () => {
   test('rosters and marks sheets are recognised, with names that are NOT in the DB', () => {
     assert.equal(guard.looksLikeStudentTable('Student ID,Name,CT1\n221-15-9010,Sadia Afrin Lima,12\n221-15-9011,Arif Mahmud,14'), true);

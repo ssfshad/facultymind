@@ -835,12 +835,17 @@ function setupIpcHandlers() {
   // answer, a DASH voice turn about mail) never reaches a cloud model as chat history. Main remembers those
   // replies (hashes only) and marks every history entry that matches, whatever the renderer kept or flagged;
   // sendCloud sends a placeholder for a marked entry. The local model still sees the text.
-  const keepLocalTurns = require('../modules/security/pii-guard').createTurnRegistry();
+  // PRIV-ATTACH: the same for a student file turn and its local answer ('student').
+  const piiPolicy = require('../modules/security/pii-guard');
+  const keepLocalTurns = piiPolicy.createTurnRegistry();
   const KEEP_KINDS = new Set(['email', 'student']);
+  const STUDENT_FILE_REFUSAL = 'This file holds student records, so only the local AI (Ollama) may read it, and Ollama is not running: start it and send the file again.';
   function markHistory(history) {
     return history.filter(e => e && typeof e === 'object').map((e) => {
       const { keepLocal, ...entry } = e;
-      const kind = keepLocalTurns.kindOf(entry.content) || (KEEP_KINDS.has(keepLocal) ? keepLocal : null);
+      const kind = keepLocalTurns.kindOf(entry.content)
+        || (entry.role === 'user' && piiPolicy.isStudentFileTurn(entry.content) ? 'student' : null)
+        || (KEEP_KINDS.has(keepLocal) ? keepLocal : null);
       return kind ? { ...entry, keepLocal: kind } : entry;
     });
   }
@@ -882,6 +887,20 @@ function setupIpcHandlers() {
       if (options?.imageBase64) {
         const resp = await aiRouter.send(message, context || {}, fullOpts);
         return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null };
+      }
+
+      // PRIV-ATTACH: a turn that carries a spreadsheet or CSV, a file whose text looks like a student table or holds
+      // a student identifier, or a pasted roster, is answered by the local model only (no classifier, no handler),
+      // and refused in one sentence without it. The turn and its answer stay out of later cloud history.
+      if (piiPolicy.isStudentFileTurn(message, options?.attachment)) {
+        keepLocalTurns.add(message, 'student');
+        let resp;
+        try { resp = await aiRouter.send(message, context || {}, { ...fullOpts, localOnly: true }); } catch (e) {
+          if (e.code === 'LOCAL_ONLY_UNAVAILABLE') return { ok: false, code: e.code, error: STUDENT_FILE_REFUSAL };
+          throw e;
+        }
+        keepLocalTurns.add(resp.text, 'student');
+        return { ok: true, text: resp.text, intent: 'GENERAL_CHAT', data: null, keepLocal: 'student' };
       }
 
       // EMAIL-REPLY: "reply to it" (mid-chat too), and while a reply draft waits for approval

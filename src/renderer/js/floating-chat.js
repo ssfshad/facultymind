@@ -216,6 +216,8 @@ const FloatingChat = (() => {
         } else {
           const preview = pendingFile.content.slice(0, 6000);
           message = `I've attached a file: "${pendingFile.name}"\n\nContent:\n${preview}\n\n${text || 'Please summarise and analyse this file.'}`;
+          // PRIV-ATTACH: main reads the file's name and type too (a spreadsheet/CSV stays on the local model)
+          sendOpts.attachment = { name: pendingFile.name, mime: (pendingFile.file && pendingFile.file.type) || '' };
         }
         clearFile();
       }
@@ -242,7 +244,8 @@ const FloatingChat = (() => {
       }
 
       // ── Push AI response into history ──────────────────────────────────────
-      // PRIV-EMAIL-HISTORY: an email reply is flagged; main also recognises it without the flag
+      // PRIV-EMAIL-HISTORY / PRIV-ATTACH: an email reply or a student file turn is flagged; main also recognises it without the flag
+      if (result.keepLocal === 'student') userHistoryEntry.keepLocal = 'student';
       window.sharedHistory.push(result.keepLocal ? { role: 'assistant', content: result.text, keepLocal: result.keepLocal } : { role: 'assistant', content: result.text });
       branch = result.branch;
 

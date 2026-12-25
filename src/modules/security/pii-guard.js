@@ -252,8 +252,57 @@ function looksLikeStudentTable(text) {
   return idRows >= 3;
 }
 
+// ─── Roll / registration numbers ──────────────────────────────────────────────
+// Clearly a roll or registration number: a number after "roll", "reg(istration)", "enrolment", "student no/ID"
+// (3+ digits, dashes or slashes allowed: "Roll: 101", "Reg. No 2019-1-60-001"), or a run of 10-20 digits
+// standing alone ("0242310005101234"). Not: a phone number, an amount ("Tk 1500000000"), an ISBN, a decimal.
+const DIG = '[0-9০-৯]';   // ASCII and Bangla digits
+const ROLL_KEY = new RegExp(String.raw`(\b(?:roll|reg(?:istration)?|enrol(?:l)?ment|student[ \t]*(?:id|no|number)|matric(?:ulation)?)\b|রোল|রেজিস্ট্রেশন|রেজি)`
+  + String.raw`(\.?[ \t]*(?:no\.?|number|num|#)?[ \t]*[:#.-]?[ \t]*)`
+  + String.raw`([A-Za-z]{0,4}[-/]?${DIG}[0-9০-৯/-]{1,24}${DIG}(?![\p{L}\p{N}])|${DIG}{3,}(?![\p{L}\p{N}]))`, 'giu');
+const ROLL_LONG = new RegExp(String.raw`(?<![\p{L}\p{N}.,/+-])${DIG}{10,20}(?![\p{L}\p{N}]|[.,/-]${DIG})`, 'gu');
+const MONEY_BEFORE = /(?:tk|bdt|taka|usd|inr|rs|eur|gbp|[$৳€£₹]|isbn(?:-1[03])?)\.?[ \t:]*$/i;
+const toAscii = (s) => s.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09E6));
+const digitCount = (s) => (String(s).match(/[0-9০-৯]/g) || []).length;
+const BD_MOBILE_DIGITS = /^(?:0088|88)?0?1[3-9]\d{8}$/;
+
+/** A context-free long number that is not an amount, an ISBN or a Bangladeshi mobile number. */
+function isLongRoll(match, offset, text) {
+  if (BD_MOBILE_DIGITS.test(toAscii(match))) return false;
+  return !MONEY_BEFORE.test(text.slice(Math.max(0, offset - 12), offset));
+}
+
+/** Does the text hold a roll or registration number? */
+function hasRollNumber(text) {
+  const t = String(text || '');
+  for (const m of t.matchAll(ROLL_KEY)) if (digitCount(m[3]) >= 3) return true;
+  for (const m of t.matchAll(ROLL_LONG)) if (isLongRoll(m[0], m.index, t)) return true;
+  return false;
+}
+
+// ─── Student files in a chat turn (PRIV-ATTACH) ───────────────────────────────
+
+// The floating chat sends a text/CSV/PDF attachment as this message (floating-chat.js)
+const ATTACHED = /^I've attached a file: "([^\r\n]{0,260}?)"\r?\n\r?\nContent:\r?\n/;
+
+/**
+ * Must this chat turn stay on the local model? True when it carries a file (the floating chat's attachment
+ * message, or meta = { name, mime } from the renderer) that is a spreadsheet or CSV, or whose text looks like a
+ * student table or holds a student identifier (DIU ID, a name/ID in the student table, a roll number); and for
+ * any turn whose text is a pasted roster or marks table.
+ */
+function isStudentFileTurn(message, meta) {
+  const text = String(message || '');
+  if (looksLikeStudentTable(text)) return true;
+  const m = ATTACHED.exec(text);
+  const name = String((meta && meta.name) || (m && m[1]) || '');
+  const mime = String((meta && meta.mime) || '');
+  if (!m && !name && !mime) return false;
+  return isSpreadsheet(mime, name) || hasStudentIdentifier(text) || hasRollNumber(text);
+}
+
 module.exports = {
   setDbSource, knownIdentifiers, createRedactor, PiiGuardError,
   isStudentDataText, hasStudentIdentifier, looksLikeStudentTable, isSpreadsheet,
-  createTurnRegistry,
+  createTurnRegistry, hasRollNumber, isStudentFileTurn,
 };

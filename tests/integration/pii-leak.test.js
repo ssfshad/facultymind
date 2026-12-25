@@ -9,6 +9,7 @@
 //      runs, otherwise refused with a message to the user.
 //   3. Fail closed: no DB, no key, or a redactor error blocks the cloud call.
 //   4. Bangla-script, ALL-CAPS and first-name-only mentions are caught.
+//   5. PRIV-ATTACH: a student file in the floating chat is read by the local model only.
 
 const h = require('../helpers/harness');
 const { test, describe, before, after, beforeEach } = require('node:test');
@@ -287,5 +288,75 @@ describe('S2: fail closed — no redaction, no cloud call', () => {
       assert.equal(r.ok, false); assert.equal(r.code, 'PII_GUARD_BLOCKED');
     } finally { guard.setDbSource(() => db); }
     assert.equal(cloudSent().length, 0);
+  });
+});
+
+// ── 5. PRIV-ATTACH: a student file dropped in the floating chat ──────────────
+// The message exactly as floating-chat.js builds it for a text/CSV attachment (shell audit, probe-attach.js):
+// students not yet in the DB, DIU IDs and a 16-digit roll number.
+const ATTACH_CSV = 'Roll,Name,CT1,Mid\n221-15-4567,Rahim Uddin,12,20\n221-15-4568,Karima Akter,9,15\n0242310005101234,Tanvir Hasan,7,11';
+const attachMessage = (name, content, text) => `I've attached a file: "${name}"\n\nContent:\n${content.slice(0, 6000)}\n\n${text || 'Please summarise and analyse this file.'}`;
+const FILE_VALUES = ['Rahim Uddin', 'Karima', 'Tanvir Hasan', '0242310005101234', '221-15-4567', '221-15-4568'];
+
+describe('PRIV-ATTACH: a student file is answered by the local model only', () => {
+  const csvTurn = attachMessage('ICE415_marks.csv', ATTACH_CSV);
+  const csvOpts = (history) => ({ history, attachment: { name: 'ICE415_marks.csv', mime: 'text/csv' } });
+  const sentences = (s) => String(s).split(/(?<=[.!?])\s+/).filter(Boolean).length;
+
+  test('Ollama down: refused in one plain sentence, nothing sent anywhere (every cloud provider)', async () => {
+    for (const provider of CLOUD) {
+      aiRouter.setActiveModel(provider);
+      const r = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([]) });
+      assert.equal(r.ok, false, provider);
+      assert.equal(r.code, 'LOCAL_ONLY_UNAVAILABLE');
+      assert.equal(sentences(r.error), 1, `one sentence: ${r.error}`);
+      assert.match(r.error, /Ollama/);
+    }
+    assert.deepEqual(sent.map(x => x.provider), [], 'nothing sent anywhere');
+  });
+
+  test('Ollama up: only the local stub reads it (first message or mid-chat); the next cloud message carries none of it', async () => {
+    aiRouter.setActiveModel('claude');
+    ollamaUp = true;
+    replyFor = (provider) => (provider === 'ollama' ? 'Tanvir Hasan has the lowest CT1 (7).' : 'OK');
+    const first = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([]) });
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.keepLocal, 'student');
+    const mid = await h.invoke('ai:send', { message: csvTurn, context: {}, options: csvOpts([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }]) });
+    assert.equal(mid.ok, true, mid.error);
+    assert.ok(sent.some(x => x.provider === 'ollama' && x.body.includes('Rahim Uddin')), 'the local model read the file');
+    assert.deepEqual(cloudSent().map(x => x.provider), [], 'no cloud request');
+
+    // the renderer keeps the file and the local answer in its history (no flag); Ollama stops; the next message goes to the cloud
+    ollamaUp = false; aiRouter.resetOllamaCheck();
+    const history = [{ role: 'user', content: csvTurn }, { role: 'assistant', content: first.text }];
+    const next = await h.invoke('ai:send', { message: 'Thanks. Now plan my week.', context: {}, options: { history } });
+    assert.equal(next.ok, true, next.error);
+    assert.equal(cloudSent().length, 1);
+    assert.deepEqual(leaks(FILE_VALUES), []);
+    assert.match(cloudSent()[0].body, /A file with student records was shared here/);
+  });
+
+  test('mid-chat: a spreadsheet named only, a PDF holding a DIU ID or a roll number, a pasted roster: local only', async () => {
+    aiRouter.setActiveModel('claude');
+    const history = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }];   // mid-chat: no classifier step
+    const turns = [
+      [attachMessage('marks.xlsx', '', 'which ones are below 40?'), { attachment: { name: 'marks.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } }],
+      [attachMessage('letter.pdf', 'To the Head: 221-15-4567 asks for a retake.', 'summarise'), {}],
+      [attachMessage('notice.pdf', 'Roll: 0242310005101234 must see the exam office.', 'summarise'), {}],
+      [`Here they are:\nName,ID,Mid\n${SHEET_NAMES[0]},221-15-9010,20\n${SHEET_NAMES[1]},221-15-9011,22`, {}],
+    ];
+    for (const [message, options] of turns) {
+      const r = await h.invoke('ai:send', { message, context: {}, options: { ...options, history } });
+      assert.equal(r.code, 'LOCAL_ONLY_UNAVAILABLE', message.slice(0, 60));
+    }
+    assert.deepEqual(sent.map(x => x.provider), []);
+  });
+
+  test('an ordinary file (lecture notes) still goes to the cloud model, redacted as before', async () => {
+    aiRouter.setActiveModel('claude');
+    const r = await h.invoke('ai:send', { message: attachMessage('week1-notes.txt', 'Week 1: Sampling theorem. The Nyquist rate is twice the bandwidth.'), context: {}, options: { history: [] } });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(cloudSent().length >= 1, 'answered by the cloud model');
   });
 });
