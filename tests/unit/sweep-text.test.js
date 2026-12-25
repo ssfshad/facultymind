@@ -32,6 +32,16 @@ test('the Gmail hint matches how sign-in works now', () => {
   assert.match(BACKEND, /listenOn\(s, 0, '127\.0\.0\.1'\)/, 'and that is how the sign-in listens when the classic port is taken');
 });
 
+// Seen in the real app (25 Dec): the floating DASH panel said "Always online" (the product's flow runs with
+// no internet), and its one-line box stood four lines tall before a word was typed.
+test('FLOAT-INPUT: the floating panel makes no claim about being online, and its box is one line', () => {
+  assert.ok(!/Always online/i.test(HTML), 'no "Always online" in the app');
+  assert.match(HTML, /<div class="fc-header-status">Built into FacultyMind<\/div>/);
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'styles', 'design.css'), 'utf8');
+  assert.match(css, /#fc-input \{ min-height: 38px !important; resize: none !important; \}/);
+  assert.match(HTML, /<textarea id="fc-input" placeholder="[^"]*" rows="1"><\/textarea>/);
+});
+
 test('the BAETE export toast names the place and never shows a raw error', () => {
   assert.match(SS, /'BAETE report saved to your ' \+ \(res\.place \|\| 'computer'\)/);
   assert.doesNotMatch(SS, /'Error exporting PDF: ' \+ res\.error/);

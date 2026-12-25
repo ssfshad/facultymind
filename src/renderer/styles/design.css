@@ -1439,6 +1439,9 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
 .fc-action-btn:hover { background: var(--ui-raised) !important; border-color: var(--ui-text-3) !important; }
 #fc-input-row { border-top: 1px solid var(--ui-line) !important; align-items: center !important; }
 #fc-input { background: var(--ui-input) !important; border: 1px solid var(--ui-control-line) !important; color: var(--ui-text) !important; border-radius: var(--ui-r) !important; }
+/* FLOAT-INPUT (25 Dec): the general "textarea { min-height: 80px }" made this one-line box four lines tall
+   before a word was typed. One line; floating-chat.js grows it with the text, up to 100px. */
+#fc-input { min-height: 38px !important; resize: none !important; }
 #fc-attach-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--ui-text-2) !important; border-radius: var(--ui-r) !important; }
 #fc-attach-btn:hover { background: var(--ui-raised) !important; color: var(--ui-text) !important; }
 #fc-attach-btn .fm-icon, #fc-send .fm-icon { width: 17px; height: 17px; }
