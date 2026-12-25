@@ -131,9 +131,19 @@ describe('S1: DIU course profile DOCX without the converter', () => {
 describe('S2: short outcomes survive every extraction path', () => {
   const SHORT = [['CO1', 'Use recursion.'], ['CO2', 'Implement linked lists, stacks and queues.'], ['CO3', 'Analyze graphs.']];
 
-  test('model path', async () => {
+  // AI-ROUTE (2026-12-25): the rules read the outcomes first; the model is asked only when they find none
+  test('rules path: coded outcomes are read by the rules, no model is asked', async () => {
     router.reply = () => JSON.stringify({ course_outcomes: SHORT.map(([code, text]) => ({ code, text })) });
-    const r = await upload('CSE 221 Data Structures\nCourse Outcomes:\nCO1 Use recursion\nCO2 Implement linked lists, stacks and queues.\nCO3 Analyze graphs\nPART B Course Content\nWeek 1: Recursion\nWeek 2: Linked lists, stacks and queues\nWeek 3: Graphs and graph traversal');
+    const before = router.calls.length;
+    const r = await upload('CSE 221 Data Structures\nCourse Outcomes:\nCO1 Use recursion.\nCO2 Implement linked lists, stacks and queues.\nCO3 Analyze graphs.\nPART B Course Content\nWeek 1: Recursion\nWeek 2: Linked lists, stacks and queues\nWeek 3: Graphs and graph traversal');
+    assert.deepEqual(r.courseOutcomes.map(o => o.text), SHORT.map(([, t]) => t));
+    assert.equal(r.diagnostics.sources.outcomes, 'text-regex');
+    assert.equal(router.calls.length, before);
+  });
+
+  test('model path (the rules find no outcome): short outcomes from the model survive', async () => {
+    router.reply = () => JSON.stringify({ course_outcomes: SHORT.map(([code, text]) => ({ code, text })) });
+    const r = await upload('CSE 221 Data Structures\nCourse Outcomes:\nOn completing the course, students can use recursion, implement linked lists, stacks and queues, and analyze graphs with the standard traversal methods.\nPART B Course Content\nWeek 1: Recursion\nWeek 2: Linked lists, stacks and queues\nWeek 3: Graphs and graph traversal');
     assert.deepEqual(r.courseOutcomes.map(o => o.text), SHORT.map(([, t]) => t));
     assert.equal(r.diagnostics.sources.outcomes, 'llm');
   });

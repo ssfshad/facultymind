@@ -65,7 +65,7 @@ describe('AI-COMPARE: the local half through the real router (Ollama faked in-pr
 
   test('every local cell is measured (no call cap on the local half); nothing went to the cloud route', () => {
     for (const c of run.cells.filter(x => x.side === 'local')) { assert.equal(c.status, 'measured', c.task); assert.equal(c.notRun || 0, 0, c.task); }
-    assert.equal(run.calls.local, 163);
+    assert.equal(run.calls.local, 135);   // 81 Bloom's + 36 intent + 10 plain + 8 explanations; syllabus: the rules read every profile
     assert.equal(cloudRuns, 0);
     assert.equal(bodies[0].messages[bodies[0].messages.length - 1].content, 'hello', 'the model is loaded by a warm-up call first');
   });
