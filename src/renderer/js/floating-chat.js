@@ -154,7 +154,7 @@ const FloatingChat = (() => {
       }
       // anything else (Word, Excel, zip …) stays 'binary': it can be kept in the vault, not read here
     } catch (err) {
-      window.chatSync.appendAiMsg('Couldn\'t read that file: ' + err.message);
+      window.chatSync.appendAiMsg('That file could not be read. Check that it is not open in another program, then attach it again.');
     }
   }
 
@@ -203,7 +203,7 @@ const FloatingChat = (() => {
         clearFile();
         const r =await window.api.vault.saveFile({ name: pf.name, mime: pf.file.type, data: new Uint8Array(await pf.file.arrayBuffer()) });
         window.chatSync.removeThinking(thinkId);
-        if (!r.ok) { window.chatSync.appendAiMsg('⚠️ Could not save it: ' + r.error); return; }
+        if (!r.ok) { window.chatSync.appendAiMsg(/locked/i.test(String(r.error || '')) ? 'FacultyMind is locked. Enter your PIN, then attach the file again.' : 'The file was not saved to your Vault. Try again; if it keeps failing, add it from the Vault screen.'); return; }
         window.DashActions.showResult({ text: `🔐 Saved **${pf.name}** to your Vault (encrypted). Ask me "open ${pf.name} from the vault" any time.`,
           data: { action: 'vault:changed', buttons: [{ label: '📎 Open file', action: `vault:file:${r.id}` }, { label: 'Show in Vault', action: `vault:open:${r.id}` }] } });
         return;
@@ -236,10 +236,13 @@ const FloatingChat = (() => {
       const result = await window.api.ai.send(message, {}, sendOpts);
       window.chatSync.removeThinking(thinkId);
 
-      if (!result.ok) {
+      // SWEEP-CHAT-ERRORS: one plain sentence (chat.js), and a failure never enters the history
+      const failed = !result.ok || (window.isFailedReply && window.isFailedReply(result.text));
+      if (failed) {
         // Remove the failed user entry from history so it doesn't corrupt context
         window.sharedHistory.pop();
-        window.chatSync.appendAiMsg('⚠️ ' + (result.error || 'AI unavailable — check your API key in Settings.'));
+        const raw = result.ok ? result.text : result.error;
+        window.chatSync.appendAiMsg(window.plainAiError ? window.plainAiError(raw) : 'DASH could not answer that just now. Ask again in a moment.');
         return;
       }
 
@@ -256,7 +259,7 @@ const FloatingChat = (() => {
     } catch (err) {
       window.chatSync.removeThinking(thinkId);
       window.sharedHistory.pop(); // Remove failed user entry
-      window.chatSync.appendAiMsg('⚠️ ' + err.message);
+      window.chatSync.appendAiMsg(window.plainAiError ? window.plainAiError(err && err.message) : 'DASH could not answer that just now. Ask again in a moment.');
     } finally {
       busy?.done(branch);
     }

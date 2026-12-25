@@ -40,7 +40,7 @@ const ShadSyncModule = (() => {
         modal.classList.remove('hidden');
         renderDataForm();
       } catch (err) {
-        toast("Bug detected when clicking Manage Data: " + err.message, 'error', 6000);
+        toast('The Manage Data form could not open. Restart FacultyMind, then try again.', 'error', 6000);
       }
     });
     document.getElementById('btn-ss-cancel')?.addEventListener('click', () => {
@@ -354,13 +354,13 @@ const ShadSyncModule = (() => {
         });
       }
 
-      if(!res.ok) toast('Could not save: ' + res.error, 'error', 6000);
+      if(!res.ok) toast(window.plainErrorText(res.error, 'The record was not saved. Check the fields, then press Save Record again.'), 'error', 6000);
       else {
          document.getElementById('modal-shadsync-data').classList.add('hidden');
          if(courseSel.value) loadAttainment(courseSel.value);
       }
     } catch(e) {
-      toast('Error: ' + e.message, 'error', 6000);
+      toast(window.plainErrorText(e && e.message, 'The record was not saved. Check the fields, then press Save Record again.'), 'error', 6000);
     }
     
     btn.textContent = 'Save Record';
@@ -464,7 +464,7 @@ const ShadSyncModule = (() => {
       renderImportPreview(res.preview);
     } catch (err) {
       pendingImport = null;
-      showImportMessage('Could not read that file: ' + err.message, true);
+      showImportMessage('That file could not be read. Check that it is the marks sheet and that it is not open in another program, then choose it again.', true);
     }
   }
 
