@@ -140,8 +140,9 @@ The owner can reverse any of these; each is the cautious reading of `.claude/CLA
 - **Which build to show.** `v1.0.0-rc1` is rehearsed. `fable/dec25` is far ahead of it and passes every
   automatic check, but nobody has rehearsed it and its email work has not met a real Gmail account.
 - A teacher-labelled Bloom's benchmark (BLOOM-P1).
-- The Gmail OAuth client: the new sign-in suits a **Desktop** client; a verified client or a DIU Workspace
-  internal app ends the 7-day expiry.
+- The Gmail OAuth client: sign-in returns to `http://localhost:3000/oauth2callback`, as in the rehearsed
+  build, so a client of either type that worked there works here (EMAIL-REDIRECT); a "Desktop app" client is
+  the one to create for a new install. A verified client or a DIU Workspace internal app ends the 7-day expiry.
 - `gmail.modify` for mark-as-read and archive.
 - A code-signing certificate, an update channel, and a supported Electron major (32 is end-of-life).
 - The default teacher name is "Shihan Fardin" in every install; a product install should ask.

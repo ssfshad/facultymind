@@ -63,4 +63,4 @@ Details: `docs/PRODUCTION-PLAN.md`; every item: `.claude/BUGLOG.md` ("2026-12-25
 - Cc and reply-all, quiet hours for mail alerts and threads are not built.
 - Typed "export the BAETE report" in the main chat is not wired (it works through DASH's own box and by voice).
 - Some emoji remain in the Knowledge Base screen and in chat action text.
-- Everything under "Platform and setup" above still holds, except the Gmail note: sign-in now returns to a page on 127.0.0.1 and suits a Desktop OAuth client.
+- Everything under "Platform and setup" above still holds. Gmail sign-in returns to `http://localhost:3000/oauth2callback` as before (now listened on from this PC only), so a Google client that worked with 1.0.0-rc1 keeps working; when port 3000 is taken it uses a free port, which only a "Desktop app" client accepts.

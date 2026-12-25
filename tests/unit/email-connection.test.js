@@ -4,7 +4,7 @@
 // fakes, so nothing here reaches Google. Every address and message is invented.
 
 const h = require('../helpers/harness');
-const { test, describe, before } = require('node:test');
+const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const path = require('path');
@@ -157,6 +157,100 @@ describe('EMAIL-P2: sign-in', () => {
     assert.equal(r.result.ok, false);
     assert.equal(r.result.code, 'SCOPE_MISSING');
     assert.match(r.result.error, /permission to read/);
+  });
+});
+
+// EMAIL-REDIRECT (2026-12-25): the address the earlier builds used (localhost, port 3000) is tried first, so
+// a Google client of the "Web application" type that has it registered keeps working; a free port is the
+// fallback. The harness turns the classic address off for every other test (FM_GMAIL_CLASSIC_PORT=0); here a
+// free port stands in for 3000.
+describe('EMAIL-REDIRECT: the classic address first, a free port when it is taken', () => {
+  const freePort = () => new Promise((resolve, reject) => {
+    const s = http.createServer(); s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+  after(() => backend.setClassicPort(0));
+
+  test('the classic port is 3000; the tests run with it turned off', () => {
+    assert.equal(backend.CLASSIC_PORT, 3000);
+    assert.equal(process.env.FM_GMAIL_CLASSIC_PORT, '0');
+  });
+
+  test('port free: Google is sent back to http://localhost:<port>/oauth2callback, listened on from this PC only', async () => {
+    const port = await freePort();
+    backend.setClassicPort(port);
+    const n = servers.length;
+    const r = await signIn({ answer: async ({ redirect, state }) => {
+      assert.equal(redirect, `http://localhost:${port}/oauth2callback`);
+      const mine = servers.slice(n).filter(s => s.listening);
+      assert.ok(mine.length === 1 || mine.length === 2, 'one listener, or two (127.0.0.1 and ::1)');
+      for (const s of mine) {
+        assert.ok(['127.0.0.1', '::1'].includes(s.address().address), 'this PC only, not every interface: ' + s.address().address);
+        assert.equal(s.address().port, port);
+      }
+      // whichever way the browser reads "localhost", the listener answers; a wrong state is still refused
+      if (mine.some(s => s.address().address === '::1')) {
+        const wrong = await get(`http://[::1]:${port}/oauth2callback?code=stolen-code&state=${'0'.repeat(state.length)}`);
+        assert.equal(wrong.status, 400);
+      }
+      const byName = await get(`http://localhost:${port}/oauth2callback?code=stolen-code&state=${'0'.repeat(state.length)}`);
+      assert.equal(byName.status, 400, 'the name "localhost", as this PC reads it, reaches the listener');
+      assert.match(byName.body, /not from FacultyMind/);
+      return get(`http://127.0.0.1:${port}/oauth2callback?code=good-code&state=${state}`);
+    } });
+    assert.equal(r.result.ok, true, r.result.error);
+    assert.match(r.page.body, /Gmail connected/);
+    assert.equal(auth.exchanges.at(-1).redirectUri, `http://localhost:${port}/oauth2callback`, 'the same address in the token exchange');
+    assert.equal(r.url.searchParams.get('code_challenge_method'), 'S256', 'state and PKCE as on a free port');
+    await waitFor(() => servers.slice(n).every(s => !s.listening));   // the port is given back
+  });
+
+  test('a second Connect Gmail while the first still waits gets the classic address again', async () => {
+    const port = await freePort();
+    backend.setClassicPort(port);
+    h.openedExternal.length = 0;
+    const first = h.invoke('email:authenticate');
+    await waitFor(() => h.openedExternal.at(-1));
+    h.openedExternal.length = 0;
+    const second = h.invoke('email:authenticate');
+    const u2 = new URL(await waitFor(() => h.openedExternal.at(-1)));
+    assert.equal(u2.searchParams.get('redirect_uri'), `http://localhost:${port}/oauth2callback`, 'the first sign-in gave the port back');
+    const r1 = await first;
+    assert.equal(r1.ok, false);
+    assert.match(r1.error, /restarted/);
+    assert.doesNotMatch(r1.error, /in use by another program/);
+    await get(`http://127.0.0.1:${port}/oauth2callback?code=good-code&state=${u2.searchParams.get('state')}`);
+    const r2 = await second;
+    assert.equal(r2.ok, true, r2.error);
+  });
+
+  test('port taken by another program: a free port on 127.0.0.1 is used, and a sign-in that never returns says what to do', async () => {
+    const port = await freePort();
+    const other = http.createServer((req, res) => { res.writeHead(200); res.end('another program'); });
+    await new Promise((resolve, reject) => { other.once('error', reject); other.listen(port, '127.0.0.1', resolve); });
+    try {
+      backend.setClassicPort(port);
+      h.openedExternal.length = 0;
+      const first = h.invoke('email:authenticate');
+      const u1 = new URL(await waitFor(() => h.openedExternal.at(-1)));
+      const cb = new URL(u1.searchParams.get('redirect_uri'));
+      assert.equal(cb.hostname, '127.0.0.1');
+      assert.notEqual(Number(cb.port), port);
+      assert.equal(other.listening, true, 'the other program was left alone');
+      // Google showed its own error page and nothing came back: the person clicks Connect Gmail again
+      h.openedExternal.length = 0;
+      const second = h.invoke('email:authenticate');
+      const r1 = await first;
+      assert.equal(r1.ok, false);
+      assert.match(r1.error, /restarted/);
+      assert.match(r1.error, new RegExp('Port ' + port + ' on this PC is in use by another program'));
+      assert.match(r1.error, /redirect_uri_mismatch/);
+      // the second sign-in completes on its free port (what a "Desktop app" client accepts)
+      const u2 = new URL(await waitFor(() => h.openedExternal.at(-1)));
+      await get(`${u2.searchParams.get('redirect_uri')}?code=good-code&state=${u2.searchParams.get('state')}`);
+      const r2 = await second;
+      assert.equal(r2.ok, true, r2.error);
+    } finally { await new Promise((r) => other.close(r)); }
   });
 });
 

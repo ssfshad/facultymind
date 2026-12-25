@@ -228,7 +228,8 @@ with the synthetic demo course **ICE301** (35 fictional students).
 <details>
 <summary><b>Email (Gmail)</b></summary>
 
-1. In Google Cloud Console, create an OAuth client (Desktop app) with the Gmail API enabled.
+1. In Google Cloud Console, create an OAuth client (Desktop app) with the Gmail API enabled. A client of the
+   "Web application" type works too when `http://localhost:3000/oauth2callback` is among its authorised redirect URIs.
 2. In FacultyMind, **Settings → Google OAuth credentials**: paste the Client ID and Client Secret.
 3. Open **Email** and sign in with Google. Tokens are kept in Windows Credential Manager.
 

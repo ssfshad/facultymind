@@ -221,12 +221,74 @@ function sameText(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+// ── EMAIL-REDIRECT (2026-12-25): the address Google sends the person back to ──
+// The builds up to 1.0.0-rc1 used http://localhost:3000/oauth2callback, and their Settings page told teachers
+// to register exactly that address. A Google client of the "Web application" type accepts only a registered
+// address: sent back to a free port, Google shows "redirect_uri_mismatch" and the app only sees a sign-in that
+// never returns. A "Desktop app" client accepts any address on this PC. So the address every client that
+// worked before accepts is tried first, listened on from this PC only; when another program holds that port,
+// a free port is used (right for a Desktop client, and the message of a sign-in that then never returns says
+// what to do). FM_GMAIL_CLASSIC_PORT=0 (and the tests) turn the classic address off: free port only.
+const CLASSIC_PORT = 3000;
+function envClassicPort() {
+  const v = process.env.FM_GMAIL_CLASSIC_PORT;
+  if (v === undefined || v === '') return CLASSIC_PORT;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n < 65536 ? n : CLASSIC_PORT;
+}
+let _classicPort = envClassicPort();
+/** Tests: the classic port to try first (0 = never, a free port only; nothing = the default again). */
+function setClassicPort(n) {
+  _classicPort = (n === undefined || n === null) ? envClassicPort() : (Number.isInteger(n) && n >= 0 && n < 65536 ? n : CLASSIC_PORT);
+}
+const portInUseNote = (port) => `Port ${port} on this PC is in use by another program, so the sign-in used a different address. `
+  + `If Google's page said "redirect_uri_mismatch", close the program that uses port ${port} and click Connect Gmail again.`;
+
+function listenOn(server, port, host) {
+  return new Promise((resolve, reject) => {
+    const off = () => { server.removeListener('error', bad); server.removeListener('listening', good); server.removeListener('close', gone); };
+    const bad = (e) => { off(); reject(e); };
+    const good = () => { off(); resolve(); };
+    const gone = () => { off(); reject(Object.assign(new Error('The sign-in listener was closed.'), { code: 'ECLOSED' })); };
+    server.once('error', bad); server.once('listening', good); server.once('close', gone);
+    try { server.listen(port, host); } catch (e) { bad(e); }
+  });
+}
+function closeQuietly(server) {
+  try { if (server.closeAllConnections) server.closeAllConnections(); } catch (_) { /* ignore */ }
+  try { server.close(); } catch (_) { /* ignore */ }
+}
+/**
+ * Listen at the classic address: "localhost" on the classic port, this PC only. A browser may read
+ * "localhost" as 127.0.0.1 or as ::1, so both are listened on (a PC with no IPv6 loopback has only the first).
+ * Every server made is added to `servers` at once, so a sign-in cancelled meanwhile closes it, and has
+ * `onError` from the start (a failed listen is reported to both; the caller's ignores it until it is ready).
+ * -> true, or false when the port is not free on this PC (nothing is left listening then)
+ */
+async function listenClassic(onRequest, port, servers, stopped, onError) {
+  const mine = [];
+  const drop = (s) => { closeQuietly(s); const i = servers.indexOf(s); if (i >= 0) servers.splice(i, 1); };
+  const giveUp = () => { for (const s of mine) drop(s); return false; };
+  const make = () => { const s = http.createServer(onRequest); s.on('error', onError); mine.push(s); servers.push(s); return s; };
+  const v4 = make();
+  try { await listenOn(v4, port, '127.0.0.1'); } catch (_) { return giveUp(); }
+  if (stopped()) return false;                                  // cancelled meanwhile: finish() closed it
+  const v6 = make();
+  try { await listenOn(v6, port, '::1'); } catch (e) {
+    if (stopped()) return false;
+    if (e && e.code === 'EADDRINUSE') return giveUp();          // another program answers "localhost" there
+    drop(v6);                                                   // no IPv6 loopback here: 127.0.0.1 is enough
+  }
+  return !stopped();
+}
+
 /**
  * Sign in to Gmail. The browser opens Google's consent page; Google sends the person back to a one-time
- * listener on 127.0.0.1 (a free port, reachable from this PC only) with a code. The callback must carry the
- * random `state` of this sign-in (anything else is refused and the real one is still awaited), and the code
- * is exchanged with this sign-in's PKCE verifier. The "you can close this tab" page shows only after the
- * exchange worked. Reading mail must be granted; a sign-in without the send permission succeeds and says so.
+ * listener on this PC only, with a code: at the classic address (localhost, port 3000) when that port is free,
+ * else on 127.0.0.1 at a free port (EMAIL-REDIRECT above). The callback must carry the random `state` of this
+ * sign-in (anything else is refused and the real one is still awaited), and the code is exchanged with this
+ * sign-in's PKCE verifier. The "you can close this tab" page shows only after the exchange worked. Reading
+ * mail must be granted; a sign-in without the send permission succeeds and says so.
  * -> { ok: true, canSend, scopes, warning }
  */
 async function authenticate(keychain) {
@@ -241,20 +303,30 @@ async function authenticate(keychain) {
   return new Promise((resolve, reject) => {
     let settled = false, exchanging = false, timer = null;
     let client = null, codeVerifier = null;
+    let fellBackFrom = 0;                 // the classic port, when it was taken and a free port is used instead
+    const servers = [];                   // this sign-in's listeners (one, or two at the classic address)
+    let portsFree;
+    const pending = { cancel: null, closed: new Promise((r) => { portsFree = r; }) };
+    // A sign-in that never came back after the classic port was taken: the message says what may be why.
+    const because = (err) => { if (fellBackFrom && err) err.message += ' ' + portInUseNote(fellBackFrom); return err; };
     // BUG-B12: a new sign-in cancels a previous one still waiting, and a sign-in nobody completes times out.
     const finish = () => {
+      const first = !settled;
       settled = true;
       if (timer) clearTimeout(timer);
-      if (_pendingAuth && _pendingAuth.server === server) _pendingAuth = null;
-      try { if (server.closeAllConnections) server.closeAllConnections(); } catch (_) { /* ignore */ }
-      try { server.close(); } catch (_) { /* ignore */ }
+      if (_pendingAuth === pending) _pendingAuth = null;
+      const all = servers.map((s) => new Promise((r) => {
+        try { if (s.closeAllConnections) s.closeAllConnections(); } catch (_) { /* ignore */ }
+        try { s.close(() => r()); } catch (_) { r(); }
+      }));
+      if (first) Promise.all(all).then(portsFree);   // the next sign-in waits for this before it listens
     };
     const page = (res, status, title, text, ok) => {
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(signInPage(title, text, ok));
     };
 
-    const server = http.createServer(async (req, res) => {
+    const onRequest = async (req, res) => {
       if (settled || exchanging) { page(res, 409, 'This sign-in is already finished', 'You can close this tab.', false); return; }
       let u;
       try { u = new URL(req.url, 'http://127.0.0.1'); } catch (_) { res.writeHead(400); res.end(); return; }
@@ -297,24 +369,45 @@ async function authenticate(keychain) {
         finish();
         reject(e);
       }
-    });
-
-    server.on('error', (err) => { finish(); reject(err); });
+    };
 
     const prev = _pendingAuth;
-    _pendingAuth = { server, cancel: (err) => { if (settled) return; finish(); reject(err); } };
-    if (prev && prev.server !== server) prev.cancel(new Error('Gmail sign-in restarted.'));
+    pending.cancel = (err) => { if (settled) return; finish(); reject(because(err)); };
+    _pendingAuth = pending;
+    if (prev && prev !== pending) prev.cancel(new Error('Gmail sign-in restarted.'));
     timer = setTimeout(() => {
       if (settled) return;
       finish();
-      reject(new Error('Gmail sign-in timed out. Click "Connect Gmail" to try again.'));
+      reject(because(new Error('Gmail sign-in timed out. Click "Connect Gmail" to try again.')));
     }, AUTH_TIMEOUT_MS);
     if (timer.unref) timer.unref();
 
-    // 127.0.0.1 and port 0: this PC only, a free port (no Windows Firewall prompt, no clash with port 3000)
-    server.listen(0, '127.0.0.1', async () => {
+    // A listener that fails after it is up ends the sign-in; a failed listen is handled where it is tried.
+    let listening = false;
+    const onListenerError = (err) => { if (listening && !settled) { finish(); reject(err); } };
+    (async () => {
       try {
-        const redirectUri = `http://127.0.0.1:${server.address().port}/oauth2callback`;
+        // A sign-in that was still waiting gives its port back first, or this one would find the port taken.
+        if (prev && prev.closed) await Promise.race([prev.closed, new Promise((r) => { const t = setTimeout(r, 500); if (t.unref) t.unref(); })]);
+        if (settled) return;
+        let redirectUri = null;
+        const classic = _classicPort;
+        if (classic > 0) {
+          // the address every client that worked before accepts; this PC only (no Windows Firewall prompt)
+          if (await listenClassic(onRequest, classic, servers, () => settled, onListenerError)) redirectUri = `http://localhost:${classic}/oauth2callback`;
+          else if (!settled) fellBackFrom = classic;
+        }
+        if (settled) return;
+        if (!redirectUri) {
+          // 127.0.0.1 and port 0: this PC only, a free port
+          const s = http.createServer(onRequest);
+          s.on('error', onListenerError);
+          servers.push(s);
+          await listenOn(s, 0, '127.0.0.1');
+          if (settled) return;
+          redirectUri = `http://127.0.0.1:${s.address().port}/oauth2callback`;
+        }
+        listening = true;
         client = newOAuthClient(clientId, clientSecret, redirectUri);
         const pkce = await client.generateCodeVerifierAsync();
         codeVerifier = pkce.codeVerifier;
@@ -328,7 +421,7 @@ async function authenticate(keychain) {
         });
         if (!settled) await shell.openExternal(authUrl);
       } catch (err) { if (!settled) { finish(); reject(err); } }
-    });
+    })();
   });
 }
 
@@ -987,6 +1080,7 @@ module.exports = {
   signOut,
   // EMAIL-P2: one sign-in client, errors by kind, the connected account
   classifyGmailError, gmailError, resetAuthClient, getAccount, canSend, REQUEST_TIMEOUT_MS, SCOPES,
+  setClassicPort, CLASSIC_PORT,   // EMAIL-REDIRECT
   parsePayload,     // EMAIL-P6: the MIME walk (pure), used by getEmail and toMemoryRecord
   sendReply,        // EMAIL-REPLY
   buildReplyRaw,
