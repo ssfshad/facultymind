@@ -8,9 +8,9 @@ Every task uses the synthetic evaluation data only (no student appears in any of
 
 **How the app uses these numbers**
 
-- Since AI-ROUTE (25 Dec 2026): when the chosen provider is a cloud model and the PC is online, the Bloom's questions the rules rate medium or low go to that provider in one request (12 s for the whole pass), through the model router's privacy guard. Otherwise, or when that fails, the app behaves as before: medium answers stay with the rules, low ones go to the local model when it runs, else the rules stand.
+- Since AI-ROUTE (25 Dec 2026): when the chosen provider is a cloud model and the PC is online, the Bloom's questions the rules rate medium or low go to that provider in one request (one time limit for the whole pass: 12 s up to a dozen questions, at most 25 s for a long paper), through the model router's privacy guard. Otherwise, or when that fails, the app behaves as before: medium answers stay with the rules, low ones go to the local model when it runs, else the rules stand.
 - Why: the dev split could not decide (the rules were tuned on it: 58/58); the held-out test split could (rules alone 17/23, with Claude 23/23).
-- The Claude figures below were measured one question per call; the app now sends a paper's unsure questions in one request with the same prompt. That batched form has not been re-measured here.
+- The Claude figures below were measured one question per call; the app now sends a paper's unsure questions in one request with the same prompt. That batched form was measured separately (`node eval/tools/bloom-batched.js`, 25 Dec 2026, three calls): dev 56/58 (rules alone 58/58), held-out test 23/23 (rules alone 17/23); 30 questions in 13.2 s, 28 in 11.0 s, 23 in 13.0 s. The same accuracy as one question per call.
 - Syllabus Doctor now reads the outcomes by rules first and asks a model only when the rules find none (rules and Claude were equal on the 28 dev profiles, 141/142), so a new run of the syllabus task makes no model call. The Claude syllabus figures below were measured when the model was asked first.
 
 | Task | Rules alone (no model) | Claude (signed-in login) | Local model (Ollama) |

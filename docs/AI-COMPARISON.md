@@ -115,7 +115,8 @@ Bloom's levels:
 
 - **The chosen provider is a cloud model and the PC is online** (asked first, so an offline PC does not wait at all):
   the questions the rules rate medium or low go to that provider in **one request**, through the model router, so the
-  privacy guard removes student identifiers first. The whole pass has a 12-second limit.
+  privacy guard removes student identifiers first. The whole pass has one time limit: 12 seconds for up to a dozen
+  questions, growing with a longer paper to at most 25.
 - **Otherwise, or when that request fails or runs out of time**, the app behaves exactly as before: medium answers stay
   with the rules (the local model made them worse on 257 real DIU questions), the low-confidence questions go to the local
   model when it is running, and with no local model the rules' answers stand.
@@ -132,6 +133,16 @@ which is the only place a difference could show.
 **Syllabus Doctor** now reads the outcomes by rules first and asks a model only when the rules find none: on the 28 dev
 profiles the rules and Claude read the same outcomes (141 of 142), and the rules answer at once and offline.
 
-**Not re-measured.** The Claude figures above were measured one question per call. The app now sends a paper's unsure
-questions in one request, with the same prompt. That batched form is tested for routing, privacy and the time limit,
-but its accuracy has not been measured again on the evaluation questions.
+**The request as shipped, measured (25 December 2026, evening).** The figures in the table were measured one question
+per call. The app sends a paper's unsure questions in one request with the same prompt, so that form was measured too
+(`node eval/tools/bloom-batched.js`, three calls to Claude through the app's own route):
+
+| Questions the rules are unsure of | Rules alone | Rules + Claude, one request per paper | Time |
+|---|---|---|---|
+| dev part (58) | 58 of 58 | 56 of 58 (Claude agreed on 56, moved 2 away from the label) | 30 questions in 13.2 s; 28 in 11.0 s |
+| held-out test part (23) | 17 of 23 | **23 of 23** (agreed on 17, corrected 6, broke none) | 23 questions in 13.0 s |
+
+The same result as one question per call. The times showed a fault in the first version of the change: a flat 12-second
+limit would have cut off every long paper (23 questions already took 13 s) and kept the rules' answers after the wait.
+The limit now grows with the paper: 12 s up to a dozen questions, half a second more for each one after that, at most
+25 s. The demo paper's three unsure questions took 2.1 s.

@@ -308,11 +308,17 @@ const CLOUD_PROVIDERS = new Set(['claude-login', 'claude', 'gpt4o', 'gemini', 'o
 const PROVIDER_NAMES = { 'claude-login': 'Claude', claude: 'Claude', gpt4o: 'GPT-4o', gemini: 'Gemini', openrouter: 'OpenRouter' };
 const PASS_ROUTED = new Set(['medium', 'low', 'flag']);
 const CLOUD_BATCH_MAX = 30;            // one request; a paper rarely has more unsure questions (the rest keep the rules')
-let passLimitMs = 12000;
+// The time limit of the cloud pass. 12 s covers a dozen questions; a long paper needs longer, since the answer
+// grows with the number of questions (measured 2026-12-25, eval/tools/bloom-batched.js: 23 questions in 13.0 s,
+// 30 in 13.2 s, 3 in 2.1 s: with a flat 12 s every long paper timed out and the rules' answers stood).
+const PASS_MIN_MS = 12000, PASS_BASE_MS = 6000, PASS_PER_QUESTION_MS = 500, PASS_MAX_MS = 25000;
+let passLimitMs = null;                // a fixed limit, set by tests
 let onlineCheck = null;
 
 /** Tests: a shorter time limit for the cloud pass (default 12 s). */
-function setPassLimitMs(ms) { passLimitMs = Number(ms) > 0 ? Number(ms) : 12000; }
+function setPassLimitMs(ms) { passLimitMs = Number(ms) > 0 ? Number(ms) : null; }
+/** 12 s up to a dozen questions, half a second more for each one after that, never more than 25 s. */
+function passLimitFor(n) { return passLimitMs || Math.min(PASS_MAX_MS, Math.max(PASS_MIN_MS, PASS_BASE_MS + PASS_PER_QUESTION_MS * (Number(n) || 0))); }
 /** Tests (and a host that has one): the online check to use. */
 function setOnlineCheck(fn) { onlineCheck = typeof fn === 'function' ? fn : null; }
 
@@ -341,7 +347,7 @@ function cloudBatchRequest(texts, courseCode, provider, apiKey) {
 async function askCloud(rows, courseCode, provider, apiKey) {
   const req = cloudBatchRequest(rows.map(m => m.clo_text), courseCode, provider, apiKey);
   let timer;
-  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), passLimitMs); });
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), passLimitFor(rows.length)); });
   try {
     const r = await Promise.race([modelRouter.send(req.user, {}, req.opts).then((resp) => ({ resp }), (error) => ({ error })), limit]);
     if (r.timedOut) return { timedOut: true };
@@ -450,7 +456,7 @@ async function modelPass(result, courseCode, step, { activeModel, apiKey, openro
       const r = await askCloud(batch, courseCode, chosen, key);
       if (r.answers) return finishPass(result, batch, r.answers, r.model, name, step, 'deterministic+cloud-hybrid');
       outcome = r.timedOut ? 'timed_out' : 'failed';
-      why = r.timedOut ? `${name} did not answer within ${Math.round(passLimitMs / 1000)} s` : `${name} could not answer (${r.error})`;
+      why = r.timedOut ? `${name} did not answer within ${Math.round(passLimitFor(batch.length) / 1000)} s` : `${name} could not answer (${r.error})`;
     } else {
       why = 'This PC is offline';
     }
@@ -810,5 +816,6 @@ module.exports = {
   modelPass,
   cloudBatchRequest,
   setOnlineCheck,
+  passLimitFor,
   setPassLimitMs,
 };
