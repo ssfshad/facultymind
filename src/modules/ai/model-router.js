@@ -136,6 +136,24 @@ function keepsAutoRouting(model) {
  *   model is, and is refused (LOCAL_ONLY_UNAVAILABLE) when Ollama is down.
  * @returns {{ text, tokens, model }}
  */
+// OFFLINE-1 (issue #6; SHELL-P5, 2026-12-25): is the internet reachable? main.js installs the real check
+// (modules/ai/online.js: the system's flag, then a 2.5 s connect, cached). With none installed (tests, tools)
+// the router behaves as it always did.
+// The host the reachability probe connects to (nothing is sent). Named here because this is the one file
+// allowed to name a cloud AI endpoint (tests/unit/security.test.js, BUG-S2).
+const CLOUD_PROBE_HOST = 'api.anthropic.com';
+let _onlineCheck = null;
+function setOnlineCheck(fn) { _onlineCheck = typeof fn === 'function' ? fn : null; }
+async function isOffline() {
+  if (!_onlineCheck) return false;
+  try { return (await _onlineCheck()) === false; } catch (_) { return false; }
+}
+function offlineError() {
+  const e = new Error('The internet is not reachable, and the local AI is not running. Connect to the internet, or start the local AI (Ollama), and ask again.');
+  e.code = 'OFFLINE';
+  return e;
+}
+
 async function send(userMessage, context = {}, options = {}) {
   const model = options.model || _activeModel;
   const apiKey = options.apiKey;
@@ -146,6 +164,19 @@ async function send(userMessage, context = {}, options = {}) {
       return sendOllama(userMessage, context, { ...options, model: 'ollama' });
     }
     throw localOnlyError();
+  }
+
+  // ── OFFLINE-1: a cloud model was chosen and the PC is offline ─────────────
+  // The teacher used to wait 45 to 90 seconds for the cloud call to give up, then read an error. Now the
+  // local model answers at once when it is running (the reply says so: fallback 'offline'); when it is not,
+  // one plain sentence comes back at once. A picture is not handed to the local model here (it may not see).
+  if (model !== 'ollama' && await isOffline()) {
+    if (!options.imageBase64 && await isOllamaAvailable()) {
+      console.log('[ai-router] offline: the local model answers instead of ' + model);
+      const r = await sendOllama(userMessage, context, { ...options, model: 'ollama' });
+      return { ...r, fallback: 'offline' };
+    }
+    throw offlineError();
   }
 
   // ── OpenRouter auto-routing (preferred for structured JSON tasks) ─────────
@@ -526,6 +557,14 @@ async function sendOllama(userMessage, context, options) {
       res.on('end', () => {
         try {
           const parsed = JSON.parse(raw);
+
+          // AI-ROUTE (2026-12-25): a refusal from Ollama ("model not found", out of memory) used to come back
+          // as an empty answer, so every caller fell back without saying why. It is an error now, in plain words.
+          if ((res.statusCode != null && res.statusCode !== 200) || (parsed && parsed.error)) {
+            const why = String((parsed && parsed.error) || `HTTP ${res.statusCode}`).slice(0, 200);
+            reject(new Error(`The local model (${model}) did not answer: ${why}.` + (/not found/i.test(why) ? ` Install it with: ollama pull ${model}` : '')));
+            return;
+          }
 
           // Ollama /api/chat response shape:
           //   think: false → { message: { role, content }, ... }
@@ -983,4 +1022,4 @@ ${snippet}
 
 module.exports = {
   keepsAutoRouting, send, classifyIntent, isPolicyError, setActiveModel, getActiveModel, setOpenRouterModel, getOpenRouterModel, setOllamaModel, getOllamaModel, isOllamaAvailable, setLocalEnabled, isLocalEnabled, resetOllamaCheck, smartClassifyDocument,
-  setCloudModel, getCloudModel, CLOUD_MODEL_DEFAULTS };
+  setCloudModel, getCloudModel, CLOUD_MODEL_DEFAULTS, setOnlineCheck, CLOUD_PROBE_HOST };

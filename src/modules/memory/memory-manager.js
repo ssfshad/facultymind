@@ -57,9 +57,12 @@ function buildContext() {
   // ── 4. Accumulated Knowledge Base (what I have learned over time) ────────
   try {
     const rows = liveDb.prepare(
+      // CORTEX-REFLECT (2026-12-25): facts the old daily trainer had a model write (source "daily_training…")
+      // are left out. Nothing a model wrote about the teacher goes back into a prompt without the teacher
+      // having seen it; the rows stay in the table. Facts written by code ("post_response") still count.
       `SELECT topic, fact, confidence, reinforced
        FROM ai_knowledge
-       WHERE confidence >= 0.5
+       WHERE confidence >= 0.5 AND (source IS NULL OR source NOT LIKE 'daily_train%')
        ORDER BY reinforced DESC, confidence DESC
        LIMIT 20`
     ).all();
@@ -89,7 +92,7 @@ function buildContext() {
   try {
     const rows = liveDb.prepare(
       `SELECT category, thought FROM ai_thoughts
-       WHERE confidence >= 0.6
+       WHERE confidence >= 0.6 AND (triggered_by IS NULL OR triggered_by NOT LIKE 'daily_train%')
        ORDER BY created_at DESC LIMIT 5`
     ).all();
     if (rows.length) {

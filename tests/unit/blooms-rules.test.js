@@ -89,7 +89,8 @@ describe('BLOOM-P5: wording the rules used to misread', () => {
 });
 
 describe('BLOOM-P5: needs_confirm on every result (QUALITY rule 5)', () => {
-  test('true below high confidence, false at high', () => {
+  // BLOOM-CONFIRM-LOW: QUALITY rule 5 is about LOW confidence; a medium row nothing disagrees with is not marked
+  test('true for low, flagged and rejected rows; false for high and medium', () => {
     const r = fast.mapDeterministic([
       'Q1. Define a deadlock.',                                   // high
       'Q2. Explain how paging works.',                            // medium
@@ -98,7 +99,7 @@ describe('BLOOM-P5: needs_confirm on every result (QUALITY rule 5)', () => {
       'Q5. Fourier series of a square wave.',                     // low
     ].join('\n'), 'X', null);
     assert.deepEqual(r.clo_mappings.map(m => [m.confidence, m.needs_confirm]),
-      [['high', false], ['medium', true], ['flag', true], ['rejected', true], ['low', true]]);
+      [['high', false], ['medium', false], ['flag', true], ['rejected', true], ['low', true]]);
     for (const m of r.clo_mappings) assert.equal(typeof m.needs_confirm, 'boolean');
   });
 });

@@ -21,29 +21,29 @@ Daffodil International University) · team **X Dimension**
 
 > A work log, kept while the production work is going on. It comes out of the README before a release.
 > Timeline with one entry per milestone: [issue #8](https://github.com/ssfshad/facultymind/issues/8).
+> The plan, the decisions taken and the live checks for the second PC: [docs/PRODUCTION-PLAN.md](docs/PRODUCTION-PLAN.md).
 > The congress build `v1.0.0-rc1` is not changed by anything here.
 
-**Last updated: 25 Dec 2026, 17:43 (Dhaka).**
+**Last updated: 25 Dec 2026, 19:06 (Dhaka).**
 
 | Stage | State |
 |---|---|
-| 1. DASH as an agent: files, documents, the web, PC controls, FacultyMind itself; "I cannot" leads to **Teach me** | Done. Driven in the real app four times; seven faults found that way are fixed. |
+| 1. DASH as an agent: files, documents, the web, PC controls, other programs, FacultyMind itself; "I cannot" leads to **Teach me** | Done. Measured in the real app by `node bench/dash-live.js`. |
 | 2. DASH privacy: student guard on every cloud call, records never read out, fast answer when offline | Done. |
-| 3. Bloom's question-paper engine and Syllabus Doctor engine | Done and merged. Question extraction 126 of 126 on held-out papers; Syllabus gaps 88% precision, 94% recall (target 90%, not met yet). |
-| 4. Email (sync, connection, decoding, drafting, sending, rules) | Done and merged. Tested with a fake Gmail only: **not yet run against a real account.** |
-| 5. Chat privacy; safe start-up, shutdown and database recovery | Done and merged. |
-| 6. Bloom's and Syllabus screens for the new engine results | In progress (agent). |
-| 7. Every other menu and every button, by crawling the real app | In progress (agent). |
-| 8. Cloud and local AI measured side by side (`npm run compare`); Claude first, local as backup | In progress (agent). |
-| 9. Loose ends across email, chat and the title bar | In progress (agent). |
-| 10. Dark-first redesign | In progress (agent); merged last. |
-| 11. DASH speed and accuracy benchmark | Next. |
+| 3. Bloom's question-paper engine and Syllabus Doctor engine, with their screens and exports | Done. Question extraction 126 of 126 on held-out papers; Syllabus gaps 88% precision, 94% recall (target 90%, not met yet). |
+| 4. The hero flow with the demo files gives the rehearsed numbers, pinned by a test | Done (compared with `v1.0.0-rc1`: no difference). |
+| 5. Email (sync, connection, decoding, drafting, sending, rules, headers) | Done. Tested with a fake Gmail only: **not yet run against a real account.** |
+| 6. Chat privacy; safe start-up, shutdown and database recovery | Done. |
+| 7. Every other menu and every button, crawled in the real app | Done: 137 controls, 0 faults at the end. |
+| 8. Cloud and local AI measured side by side (`npm run compare`, [docs/AI-COMPARISON.md](docs/AI-COMPARISON.md)) | Claude half measured. **The local half needs a PC with Ollama.** |
+| 9. Dark-first redesign | First pass merged. Second pass in progress (agent). |
+| 10. Claude first, local as backup, for the Bloom's questions the rules are unsure of | In progress (agent). |
 
 **Checked state of the branch:** every pushed commit passed the full suites in a clean checkout
-(`npm test`: 1440 tests, 0 failed, 1 skipped; DASH suite: 378 tests, 0 failed; head `be65658`).
+(`npm test`: 1564 tests, 0 failed, 1 skipped; DASH suite: 381 tests, 0 failed; head `0eadfa5`).
 
-**For the second PC, once this table says "ready":** `git fetch && git checkout fable/dec25 && npm ci && npm test`, then start
-the app with `npm start`. The numbered live checks will be in a `fable-task` issue.
+**For the second PC:** `git fetch && git checkout fable/dec25 && npm ci && npm test`, then the numbered list at the end of
+[docs/PRODUCTION-PLAN.md](docs/PRODUCTION-PLAN.md). The first four steps need no hands.
 <!-- progress:end -->
 
 ---

@@ -1,117 +1,125 @@
 # FacultyMind — production plan
 
-Started 25 December 2026 on the office PC, branch `fable/dec25`. The congress build stays `v1.0.0-rc1`:
-nothing here changes it, and nothing here is merged into `audit/tests-and-benchmarks` until the home PC has
-pulled it, run both suites and done the live checks at the end of this file.
+Started 25 December 2026 on the office PC, branch `fable/dec25`. The rehearsed congress build stays the tag
+`v1.0.0-rc1`: nothing here changes it, and nothing here goes into `audit/tests-and-benchmarks` until the second
+PC has pulled the branch, run both suites and done the live checks at the end of this file.
 
-## What was asked (25 Dec)
+## What was asked (25 Dec, in the owner's words, in order)
 
-Take the features the app already has from competition level to production level. In the owner's words:
-DASH should be "as efficient as JARVIS": do what it is told on the PC in plain language (files, the browser,
-the internet), and when it cannot do something, say so or ask to be shown how. Email and Bloom's need
-"extreme improvement".
+1. Take the app from competition level to production level. DASH should be "as efficient as JARVIS": do what it
+   is told on the PC in plain language (files, the browser, the internet), and when it cannot do something,
+   say so or ask to be shown how. Email and Bloom's need "extreme improvement".
+2. "Not only DASH, Email or Bloom's: the whole project overall", a product for every university. **Claude is the
+   default model, a local model (qwen) is the backup**, and the supervisor wants the two compared with numbers:
+   time, accuracy, efficiency. Show how fast and accurate the agent is, and that it reaches the whole app and
+   the whole PC.
+3. The look is dull: modernise it, dark mode first, as the last task.
 
 ## What "production level" means here
 
-A feature is at production level when all of these hold, and each is checked by a test or a live check:
+A feature is at production level when all of these hold, each checked by a test or a live check:
 
 1. **It does what its screen says.** No button, sentence or reply claims something that did not happen.
 2. **It fails in words a teacher can act on**, and never loses or corrupts what the teacher entered.
-3. **Student names, IDs and marks never reach a cloud AI**, on any path, including chat history,
-   attachments, pictures, DASH and screenshots.
-4. **It is measured.** Accuracy claims come from `npm run eval` on a held-out split (QUALITY.md), or they are
-   not made.
+3. **Student names, IDs and marks never reach a cloud AI**, on any path: chat history, attachments, pictures,
+   DASH, screenshots.
+4. **It is measured.** Accuracy claims come from `npm run eval` on a held-out split (QUALITY.md), from
+   `npm run compare`, or from `node bench/dash-live.js`; otherwise they are not made.
 5. **It survives the unhappy day:** no network, a damaged database, a moved Desktop, a crashed window.
 
-Four read-only audits on 25 Dec measured the distance to that bar. They are kept beside this plan's working
-files, not in the repo; their findings are the IDs below (D = defect, P = work item, B = shell finding).
+## Where it stands
 
-## Workstreams
-
-Status: **done** = merged on `fable/dec25` with tests and both suites green; **doing** = someone is on it now;
-**next** = specified, not started; **owner** = needs a decision or something only the owner has.
+Every row marked done is merged on `fable/dec25` with its tests, and the head was verified in a clean checkout
+before each push. "Live" says whether a person or a script has seen it in the running app.
+The detail of every item is in `.claude/BUGLOG.md`, section "2026-12-25 onward".
 
 ### DASH
 
-| ID | What | Status |
+| What | State | Live |
 |---|---|---|
-| DASH-GUARD-CANON | The file guard holds when the home folder has another spelling (junction, moved profile, 8.3 name). Also the cause of the 5 tests that failed only on the office PC | done, `5f3c715` |
-| DASH-BLIND | A task that never touches the screen takes no screenshot: faster, and nothing on screen is sent anywhere | doing |
-| DASH-READS | What a file, a page, a folder listing or a command brought back reaches the next step whole. It was cut to 160 characters, so DASH answered from the first line | doing |
-| DASH-CANT | "I cannot do that yet" said once and plainly, with **Teach me** and **Add to my list**; never a pretended success | doing |
-| DASH-TEACH | The person explains the steps once; DASH follows them the next time that kind of request comes. A wish list for the rest | doing |
-| DASH-TAINT | Once a task has read a file, the clipboard or a command's output, anything that sends words to the web shows exactly what would be sent and waits for a yes | doing |
-| DASH-ASK | A question that needs a tool (the weather, what is in a folder, how much battery) goes to the agent, which finds out and answers. Before, a model with no tools guessed | doing |
-| DASH-TOOLS: documents | Read what a file says (PDF, Word, Excel, slides, pictures). Create a Word document, an Excel workbook, a PDF. A file that holds student records is never read out | doing |
-| DASH-TOOLS: web | Answer from the web with sources, read one page, download a file. No private addresses, no programs | doing |
-| DASH-TOOLS: this PC | Volume, media keys, brightness, dark mode, Settings pages, battery and disk facts, screenshot, lock, sleep, restart with a card | doing |
-| DASH-TOOLS: FacultyMind | One action that hands a request to FacultyMind itself (reminders, vault, email, schedule) from inside a longer task | next |
-| DASH-SHIELD | Every DASH call to a cloud model passes the student-data guard; a screenshot of a window that shows student records is not sent | doing |
-| DASH-OFFLINE-FAST | With no internet DASH goes to the local model at once instead of waiting 45 s for Claude to give up | doing |
-| DASH-CLARIFY | Offer choices when unsure between two meanings | next |
-| DASH-MEMORY | One screen that shows everything DASH remembers, with on/off and clear | next |
+| Acts without the screen: files and folders, Word / Excel / PDF files, web answers and downloads, volume, brightness, theme, settings pages, screenshots, PC facts. No screenshot is taken for a task that never touches the screen | done | benchmark |
+| Acts on the screen of another program (clicks, typing), starting blind and looking only when it must | done | benchmark (Calculator) |
+| "I cannot do that" is one plain sentence with **Teach me** and **Add to my list**; taught steps are used next time; an order with a verb no rule knows reaches the agent instead of being answered with steps to follow | done | live runs, benchmark |
+| Privacy: every cloud call passes the student guard; a file of student records is never read out; a question naming a student is not sent to the web; a screenshot showing a student record is held back; after reading a file, anything sent to the web is shown on a card first | done | benchmark (records file) |
+| Offline: answers at once from the local model, or says the internet is not reachable | done | not seen live (no local model on the office PC) |
+| Reaches FacultyMind itself: opens any screen, runs its commands; a file on the PC is DASH's even when the ask also names a FacultyMind word; FacultyMind comes to the front when asked from another program | done | benchmark |
+| Folders Windows keeps elsewhere (OneDrive, another drive) are used and indexed | done | live run |
+| Offer choices when unsure between two meanings (DASH-CLARIFY); one screen for everything DASH remembers (DASH-MEMORY) | next | |
 
-### Bloom's and Syllabus Doctor
+### Bloom's Engine, ShadSync, Syllabus Doctor
 
-| ID | What | Status |
+| What | State | Live |
 |---|---|---|
-| BLOOM-P2 | The upload path delivers the paper's real questions and marks (bare question numbers, "N.B." lines, sub-part marks, sections, `A[10]` read as 10 marks, OR-alternatives summed, roman sub-parts, Bangla-only questions). Measured: 59.8% of dev questions split correctly through upload against 99.3% for the splitter alone | doing |
-| BLOOM-P3 | Use the level and CLO a paper prints next to a question instead of deleting them | doing |
-| BLOOM-P5 | Fewer confident errors and false rejections; "please confirm" on anything not high confidence | doing |
-| BLOOM-P8 | Question to CLO suggestion by topic first, level second | doing |
-| BLOOM-P4 | Teacher corrections that are saved, and reused on the next paper; "Verify All" no longer promotes guesses | next |
-| BLOOM-P10 | Lesson plan no longer overwrites ICE301's CLOs; HTML escaped; loose JSON accepted | next |
-| BUG-SY2 + S1–S13 | Syllabus Doctor checks whether any week covers each outcome (it never did), reads DIU-layout profiles without the converter, never presents invented outcomes as the course's own | doing |
-| BLOOM-P1 | A teacher-labelled benchmark, split by paper. Nothing about accuracy on real papers can be claimed without it | owner |
-| BLOOM-P6/P7 | A trained classifier on the shipped embedding model, and reuse of teacher-verified near-duplicates | after P1 |
+| An uploaded question paper is read like a pasted one; printed levels and CLO tags are read; "Or" alternatives are one question; the CLO is suggested by topic first | done | hero-flow test |
+| The demo paper and marks sheet give the rehearsed result, pinned by a test (`tests/integration/hero-demo.test.js`) | done | compared with `v1.0.0-rc1` |
+| Syllabus Doctor checks every outcome against every week and says how sure it is ("no week covers this" only when nothing of the outcome is in the plan; otherwise "please check") | done | not seen live |
+| The screens and both exports show the new results: source of each level, "Please confirm" with a dropdown, "Not taught in any week" / "Please check", saved-to place | done | not seen live |
+| A teacher's correction is reused on the next similar question; the knowledge-base import reads a model's JSON tolerantly | done | not seen live |
+| Claude first for the questions the rules are unsure of, the local model as backup (AI-ROUTE) | doing | |
+| A teacher-labelled Bloom's benchmark (BLOOM-P1). Without it nothing can be claimed about real papers | owner | |
 
 ### Email
 
-| ID | What | Status |
+| What | State | Live |
 |---|---|---|
-| EMAIL-P1 | Email text never reaches a cloud model through chat history | doing |
-| EMAIL-P3 | "New email" means new: archiving mail on the phone no longer announces old mail | doing |
-| EMAIL-P2 | A connection that fails clearly: expired, offline, permission missing; sign-in with `state` and PKCE on 127.0.0.1 | doing |
-| EMAIL-P6 | Messages decoded correctly (charsets, nested parts, invites, local dates) | doing |
-| EMAIL-P4 | One drafting path: "draft an email to…" produces a draft that can be sent, not a stub | doing |
-| EMAIL-P5 | Sending that cannot go wrong quietly: late-send race, address lists, placeholders, editable draft | doing |
-| EMAIL-P9 | Sender and VIP rules that work, read by code, never by a cloud model | doing |
-| EMAIL-P8 | Categories validated; one definition of "student mail" | doing |
-| EMAIL-P7 | An inbox beyond 20 messages, threads, actions on the Email screen | next |
-| EMAIL-P10 | Thread summaries, "what needs my reply today", follow-ups | next |
+| New mail is mail that arrived; a connection that fails says so; messages decode correctly; Load more, unread and attachment marks | done | **fake Gmail only** |
+| "Draft an email to ..." gives a real draft with Send; sending cannot go wrong quietly; a new email keeps its own subject; rules are read by code; mid-conversation drafting and rules reach their handlers | done | **fake Gmail only** |
+| Long headers folded; several recipients; search dates in local time; a stale-inbox warning | done | **fake Gmail only** |
+| Cc and reply-all, quiet hours, threads, "what needs my reply today" | next | |
 
-### App shell
+### The rest of the app
 
-| ID | What | Status |
+| What | State | Live |
 |---|---|---|
-| EXPORT-DESKTOP | PDF exports go to the real Desktop wherever Windows keeps it. **Also wrong in RC1**, see below | done, `07aa29e` |
-| SHELL-P2 | Attachments with student data stay local; a picture goes to a cloud model only after a yes; no grade statistics in cloud prompts | doing |
-| SHELL-P3 | A damaged database shows a recovery screen, not "Create your PIN"; daily rolling backups | doing |
-| SHELL-P4 | A crashed or frozen window can be reloaded or closed | doing |
-| SHELL-P9 | Quit makes no AI call and is quick; a log that cannot throw, rotates and has a header | doing |
-| SHELL-P5 | Typed chat falls back to the local model when Claude is offline, missing or signed out (issue #6 OFFLINE-1) | next |
-| SHELL-P6 | Typed "export the BAETE report for ICE301" works as it does by voice (CHAT-EXPORT) | next |
-| SHELL-P7 | A short, honest local-chat prompt; one teacher name; one context size (LOCAL-CHAT-PROMISES, LOCAL-RELOAD) | next |
-| SHELL-P8 | The weak-CLO explanation no longer shows its first action twice (EXPLAIN-DUP) | next |
-| SHELL-P10 | Demo data only in demo mode; onboarding that ends on a working AI; Portable Mode hidden until it works | next |
+| Every other menu and button (Schedule, Vault, both portals, ShadSync screens, Settings, chat, onboarding): crawled in the real app, 137 controls, 0 faults at the end (`tests/ui/crawl.js`) | done | crawl |
+| Switching screens no longer depends on an animation ending (it stuck when the window was covered) | done | re-check with the benchmark |
+| Chat privacy: no email text as cloud history; student files stay local; a picture only after a yes; no grade statistics, email addresses, phone numbers or roll numbers in cloud prompts | done | not seen live |
+| Start-up and shutdown: a damaged database gets a recovery screen and backups; quitting is quick and makes no model call; a frozen window can be got out of; a crash log that holds no personal text | done | not seen live |
+| PDF exports go to the real Desktop wherever Windows keeps it. **Also wrong in RC1**, see below | done | not seen live |
+| A stored OpenRouter key is used only when OpenRouter is the chosen provider (Bloom's, lesson plans, Syllabus Doctor) | done | |
+| Typed chat with no internet: the local model answers at once, or one plain sentence says the internet is not reachable (it waited 45 to 90 seconds) | done | not seen live |
+| Typed "export the BAETE report" works as it does through DASH (SHELL-P6) | next | |
+
+### Numbers
+
+| What | State |
+|---|---|
+| `npm run compare`: Claude and the local model on the same tasks; `docs/AI-COMPARISON.md` is the page for the supervisor. The Claude half is measured (151 calls, no failures). **The local half needs a PC with Ollama: `npm run compare -- --only local`** | done / owner |
+| `node bench/dash-live.js`: DASH in the real app through 22 asks, checked automatically; `docs/DASH-BENCH.md`. **A local-model run needs a PC with Ollama: `--source local`** | done / owner |
+| `npm run eval`: question extraction 126 of 126 on held-out papers; Bloom's level by rules 35 of 41 (85.4%, target 90%); Syllabus gaps 88.2% precision, 93.8% recall (target 90%) | measured, two targets not met |
+
+### Look
+
+| What | State |
+|---|---|
+| A dark-first design layer (`src/renderer/styles/design.css`): tokens, the shell, ShadSync, Bloom's, Syllabus Doctor, Email, Vault, Schedule, onboarding, PIN, recovery; light theme kept correct; contrast checked | done |
+| Second pass: emoji and inline styles in text the code writes, Settings rows, both portals, the chat screens | doing |
 
 ## Decisions taken by default
 
-The owner can reverse any of these; each is the cautious reading of the rules in `.claude/CLAUDE.md`.
+The owner can reverse any of these; each is the cautious reading of `.claude/CLAUDE.md` and of the three asks above.
 
-1. A printed Bloom's level on a paper is the answer by default; the classifier's disagreement is shown beside it.
-2. OR-alternatives are one question for marks (the maximum of one alternative, not the sum).
-3. A teacher's own correction is trusted at once; an imported record is not.
+1. A level printed on a paper is the answer by default; the classifier's disagreement is shown beside it.
+2. "Or" alternatives are one question for marks (one alternative's maximum, not the sum).
+3. A teacher's own correction is trusted at once; what a model or an import wrote is not.
 4. No email text is ever used as chat context for a cloud model.
 5. A picture goes to a cloud model only after a yes for that picture.
 6. Cloud prompts carry no grade statistics.
-7. DASH's student-data shield is on; it has a setting (`studentShield`) and no switch on screen.
-8. A damaged database is renamed, never deleted. Seven daily backups are kept in the data folder.
-9. The quit-time "reflect on today" call is removed, and old reflections are no longer put into prompts.
-10. Sender and VIP email rules are read by code only: a teacher's sentence can name a student.
-11. Syllabus Doctor does not fall back to a provider the teacher did not choose.
+7. DASH's student shield is on. **A screenshot is held for a student record (an ID, a full name, a roster, a
+   name beside words about marks or attendance), not for one common first name on an ordinary screen;
+   `studentShield: 'strict'` puts the stricter rule back. Which is the default is the owner's call.**
+8. A damaged database is kept, never deleted; seven backups are kept in the data folder.
+9. The quit-time "reflect on today" model call is removed; nothing a model wrote about the teacher goes back
+   into a prompt unseen.
+10. Email rules are read by code only: a teacher's sentence can name a student.
+11. No provider the teacher did not choose is used as a fallback (OpenRouter), in any module.
+12. **Claude first, local as backup, for the Bloom's questions the rules are unsure of**: the held-out numbers
+    favour it (23 of 23 against 17 of 23 for rules alone) though the dev set could not show a gain.
+13. Portable Mode is hidden (it never worked); first-launch API keys are optional (the Claude login is the default).
+14. Copy changed by the redesign: "Students below the threshold" (was "At-Risk Students"), sentence-case card
+    titles, "Schedule" (was "Smart Schedule Manager"). These headings also print in the BAETE PDF.
 
-## Before the congress, on the RC1 build (no code change)
+## Before the congress, if the RC1 build is the one shown (no code change)
 
 1. **BAETE PDF export.** RC1 writes to `C:\Users\<name>\Desktop` by a fixed path. On the competition laptop open
    `%USERPROFILE%\Desktop` in File Explorer. If it is not found (OneDrive has moved the Desktop), create a folder
@@ -122,21 +130,51 @@ The owner can reverse any of these; each is the cautious reading of the rules in
 
 ## Needs the owner
 
-- A teacher-labelled Bloom's benchmark (BLOOM-P1): papers with the level printed per question, a second rater
-  for about 300 questions.
-- The Gmail OAuth client: a verified FacultyMind client, or a DIU Workspace internal app. Until then the
-  sign-in expires every 7 days.
+- **Which build to show.** `v1.0.0-rc1` is rehearsed. `fable/dec25` is far ahead of it and passes every
+  automatic check, but nobody has rehearsed it and its email work has not met a real Gmail account.
+- A teacher-labelled Bloom's benchmark (BLOOM-P1).
+- The Gmail OAuth client: the new sign-in suits a **Desktop** client; a verified client or a DIU Workspace
+  internal app ends the 7-day expiry.
 - `gmail.modify` for mark-as-read and archive.
 - A code-signing certificate, an update channel, and a supported Electron major (32 is end-of-life).
 - The default teacher name is "Shihan Fardin" in every install; a product install should ask.
+- A stray tracked file at the repository root, named like a Windows path (`C:Users...proposal_text.txt`).
 
-## How the work is organised
+## How the work was organised
 
-- One owner per file at a time. Work that needs `main.js` or other shared files happens in its own git
-  worktree on a `wt/<name>` branch and is merged after review.
-- Every commit is verified in a clean worktree (`npm test` and `src/dash2/test`) before it is pushed.
-- Agents never run on the Fable model (working rule 7). Their work is reviewed before it is merged.
+- One owner per file at a time. Parallel work ran in git worktrees on `wt/<name>` branches (agents in three
+  waves, none on the Fable model, per working rule 7) and was merged after review.
+- Every pushed head was verified in a clean checkout: `npm test` and `src/dash2/test`.
+- DASH was driven in the real app after each change (`bench/dash-live.js`); that is where most of its faults
+  were found.
 
 ## Live checks for the second PC
 
-Added as each workstream lands.
+Run these in order on the second PC. Steps 1 to 4 need no hands; the rest take about twenty minutes.
+
+1. `git fetch && git checkout fable/dec25 && npm ci && npm test` — expect 0 failed.
+2. `node --test src/dash2/test/*.test.js` (from Git Bash) — expect 0 failed.
+3. `node bench/dash-live.js` — DASH in the real app, 22 asks; it prints one line per ask and writes
+   `docs/DASH-BENCH.md`. With Ollama running: `node bench/dash-live.js --source local` as well.
+4. With Ollama running and `qwen2.5:3b-instruct` pulled: `npm run compare -- --only local`, then
+   `npm run laptop-check:full` (the hero flow with the local model, timed).
+5. Start the app (`npm start`). First launch: the keys page says keys are optional; PIN; the main window is dark.
+6. Hero flow by hand with the demo files (`node scripts/make-demo-files.js`): Bloom's Engine → CLO Mapper →
+   upload the paper → five rows C1 to C5, each saying where its level came from → ShadSync → import the marks
+   sheet → the join preview names the paper's questions → attainment 67.5 / 63.4 / 42.4 / 43.9 → the
+   explanation for CLO3 and CLO4 → Export BAETE: the message names the folder, and the PDF is there.
+7. Syllabus Doctor with a real course profile: firm gaps read "Not taught in any week", doubtful ones "Please
+   check"; the Markdown and PDF exports say the same.
+8. DASH, typed: "create a folder called Exams", "what is in my downloads folder", "what is the weather in Dhaka",
+   "open the calculator and work out 12 times 12", "water the plants in my office" → **Teach me** → type the
+   steps → ask again.
+9. DASH, by voice with the talk key: "open the schedule", "open syllabus doctor", "open my vault" while another
+   window is in front: FacultyMind comes forward and shows each screen.
+10. Wi-Fi off: ask DASH a question (an answer from the local model at once, or one sentence saying the internet
+    is not reachable); close and reopen the app (it opens); the hero flow of step 6 still works.
+11. Email, **with a real Gmail account** (never done yet): connect (a page on 127.0.0.1 says "Gmail connected");
+    archive three emails on the phone (no alert); send yourself one (one alert; clicking it opens that email);
+    "write an email to <colleague> about ..." → the draft card → Send → it arrives **without "Re:"**; reply in a
+    long thread (it stays in the thread).
+12. Light theme: every screen is readable, the level dropdown in Bloom's too, and the window buttons follow.
+13. Settings three times, then Export once: one dialog.

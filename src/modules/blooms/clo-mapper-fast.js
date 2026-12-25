@@ -1510,8 +1510,10 @@ function mapDeterministic(rawText, courseCode, db) {
  *   level_source      where bloom_level came from: 'printed' | 'kb' | 'rules' ('model' once the local hybrid
  *                     replaces it); null when there is no level
  *   suggested_level   the wording-based (rule) level when it differs from the level shown, else null
- *   needs_confirm     true when the teacher should confirm the level (QUALITY rule 5): below high confidence,
- *                     a printed or KB level the wording disagrees with, rejected, Bangla-only
+ *   needs_confirm     true when the teacher should confirm the level: low confidence (QUALITY rule 5: "low-
+ *                     confidence predictions show please confirm"), a printed or KB level the wording disagrees
+ *                     with, rejected, flagged, Bangla-only, and (blooms-engine, AI-ROUTE) a model's level that
+ *                     differs from the rules'. Never for a medium row that nothing disagrees with (BLOOM-CONFIRM-LOW)
  *   part_marks        a part's own printed marks (question_marks stays the question's total)
  *   alternative_group, alternative_option
  *                     OR-alternatives: rows of one group are alternatives of one question; rows with the same
@@ -1724,7 +1726,8 @@ function mapQuestions(questions, courseCode, db) {
       alignment_note:  null,
       confidence:      lvlSource,
       // A KB level that differs from the wording is shown, but asks for confirmation like a printed one.
-      ...added({ level_source: levelSource, suggested_level: suggested, needs_confirm: levelSource === 'kb' || lvlSource !== 'high' }),
+      // BLOOM-CONFIRM-LOW: high and medium rows that nothing disagrees with are not marked (low ones are, above).
+      ...added({ level_source: levelSource, suggested_level: suggested, needs_confirm: levelSource === 'kb' }),
     });
   }
 

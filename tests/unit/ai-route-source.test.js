@@ -39,21 +39,27 @@ describe('AI-ROUTE: the Bloom\'s result says what answered', () => {
     assert.equal(m.level_model, 'ollama/qwen2.5:3b-instruct');
   });
 
-  test('Claude (my login) answering for the hybrid: level_model names it', async () => {
+  test('Claude (my login) chosen and online: level_model names it', async () => {
     stub({ ollama: false, model: (o) => o.model });
-    const r = await engine.mapCLOsToBlooms('Q1. ' + LOW, 'EVAL', null, null, 'claude-login');
-    const m = r.clo_mappings[0];
-    assert.equal(m.level_source, 'model');
-    assert.equal(m.level_model, 'claude-login');
+    engine.setOnlineCheck(async () => true);
+    try {
+      const r = await engine.mapCLOsToBlooms('Q1. ' + LOW, 'EVAL', null, null, 'claude-login');
+      const m = r.clo_mappings[0];
+      assert.equal(m.level_source, 'model');
+      assert.equal(m.level_model, 'claude-login');
+    } finally { engine.setOnlineCheck(null); }
   });
 
-  test('low-confidence batch fallback (another cloud provider chosen): level_source "model" and that provider', async () => {
+  test('another cloud provider chosen and online: level_source "model" and that provider', async () => {
     stub({ ollama: false, model: () => 'claude' });
-    const r = await engine.mapCLOsToBlooms('Q1. ' + LOW, 'EVAL', null, 'test-key', 'claude');
-    const m = r.clo_mappings[0];
-    assert.equal(m._engine, 'ai-fallback');
-    assert.equal(m.level_source, 'model');
-    assert.equal(m.level_model, 'claude');
+    engine.setOnlineCheck(async () => true);
+    try {
+      const r = await engine.mapCLOsToBlooms('Q1. ' + LOW, 'EVAL', null, 'test-key', 'claude');
+      const m = r.clo_mappings[0];
+      assert.equal(m._engine, 'ai-hybrid');
+      assert.equal(m.level_source, 'model');
+      assert.equal(m.level_model, 'claude');
+    } finally { engine.setOnlineCheck(null); }
   });
 
   test('upload path (applyLocalHybrid) marks the model answer too; a failed call leaves the rules\' answer and source', async () => {

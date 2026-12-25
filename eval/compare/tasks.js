@@ -51,8 +51,8 @@ function createMeter(backend, { maxCalls = 160, maxFailsInRow = 3 } = {}) {
       m.failsInRow++;
       const msg = String((e && e.message) || e);
       const timeout = /timed out|time limit/i.test(msg);
-      if (/CLI not available|Claude login:|not reachable|ENOENT/i.test(msg)) m.stopped = `the model could not be reached (${msg.slice(0, 120)})`;
-      else if (m.failsInRow >= maxFailsInRow) m.stopped = `${maxFailsInRow} calls in a row failed (last: ${msg.slice(0, 120)})`;
+      if (/CLI not available|Claude login:|not reachable|ENOENT/i.test(msg)) m.stopped = `the model could not be reached (${msg.slice(0, 200)})`;
+      else if (m.failsInRow >= maxFailsInRow) m.stopped = `${maxFailsInRow} calls in a row failed (last: ${msg.slice(0, 200)})`;
       return { error: timeout ? 'timeout' : msg.slice(0, 200), timeout, ms: e && e.ms };
     }
   };
@@ -175,8 +175,9 @@ const codeNum = (c) => { const m = String(c ?? '').match(/(\d+)\s*$/); return m 
 const syllabusTask = {
   id: 'syllabus',
   title: 'Syllabus Doctor: reading outcomes and weeks from a course profile (dev split, 28 invented profiles)',
-  about: 'The whole profile text goes through the app\'s upload path (syllabus-mapper analyzeSyllabusText). On that path the model is asked for the ' +
-    'course outcomes (one call per profile); the weeks are read by rules, and the model is asked for them only when the rules find none (0 of these profiles). ' +
+  about: 'The whole profile text goes through the app\'s upload path (syllabus-mapper analyzeSyllabusText). Since AI-ROUTE (25 Dec 2026) the rules read the ' +
+    'outcomes first and the model is asked only when they find none (before, the model was asked first, one call per profile); the weeks are read by rules, ' +
+    'and the model is asked for them only when the rules find none. ' +
     'An outcome counts as right when its number and its wording match the profile\'s own (case and punctuation ignored). The Syllabus Doctor gap ' +
     'precision and recall that follow from each reading are given too. Test-split profiles are not sent, to stay within the call budget.',
   async run(side, ctx, meter) {
@@ -307,8 +308,8 @@ const TASKS = [bloomTask, syllabusTask, intentTask, plainTask, explainTask];
 /**
  * Run the tasks. sides: which model sides to measure now ('cloud', 'local'); the rules-alone column is always
  * computed (no model, no calls). maxCalls: a number for every side, or { cloud, local }; by default the cloud
- * half stops at 160 calls (the owner's own Claude quota) and the local half, which costs nothing, is not capped
- * (it needs 163 calls for the full set). Returns { at, tasks, cells, calls }.
+ * half stops at 160 calls (the owner's own Claude quota) and the local half, which costs nothing, is not capped.
+ * Returns { at, tasks, cells, calls }.
  */
 async function runCompare({ sides = ['cloud', 'local'], backends = {}, tasks = null, maxCalls = { cloud: 160, local: Infinity }, machine, commit, at = new Date().toISOString(), labels = {}, onProgress = () => {} } = {}) {
   const capOf = (side) => (maxCalls && typeof maxCalls === 'object' ? (maxCalls[side] ?? Infinity) : maxCalls);

@@ -59,3 +59,20 @@ test('the proactive prompt carries no reflection and none of the trainer\'s thou
   assert.match(prompt, /\[reminder\] The ICE301 quiz papers are due on Sunday/);
   assert.match(prompt, /AI THOUGHT JOURNAL \(your own observations\):/);
 });
+
+// Rows the daily trainer saved BEFORE this change are still in existing profiles. The chat's memory block
+// (memory-manager.buildContext) leaves them out too; facts written by code still count.
+test('the chat memory block leaves out what the old trainer had a model write', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(h.ROOT, 'src', 'modules', 'memory', 'memory-manager.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /FROM ai_knowledge\s+WHERE confidence >= 0\.5 AND \(source IS NULL OR source NOT LIKE 'daily_train%'\)/);
+  assert.match(src, /FROM ai_thoughts\s+WHERE confidence >= 0\.6 AND \(triggered_by IS NULL OR triggered_by NOT LIKE 'daily_train%'\)/);
+  // The same filter, run for real on the seeded demo database.
+  const { db } = h.freshDb();
+  db.prepare(`INSERT INTO ai_knowledge (topic, fact, source, confidence, reinforced) VALUES ('habit', 'Marks quizzes late at night', 'daily_training', 0.9, 3)`).run();
+  db.prepare(`INSERT INTO ai_knowledge (topic, fact, source, confidence, reinforced) VALUES ('usage', 'Opens ShadSync in the morning', 'post_response', 0.6, 1)`).run();
+  const facts = db.prepare(`SELECT fact FROM ai_knowledge WHERE confidence >= 0.5 AND (source IS NULL OR source NOT LIKE 'daily_train%')`).all().map((r) => r.fact);
+  assert.ok(facts.includes('Opens ShadSync in the morning'));
+  assert.equal(facts.includes('Marks quizzes late at night'), false);
+});

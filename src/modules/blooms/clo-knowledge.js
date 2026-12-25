@@ -120,11 +120,16 @@ function checkLevelConflict(rootVerb, bloomLevel) {
  */
 function addRecord(db, record) {
   const rootVerb = extractRootVerb(record.question_text);
+  // KB-TEACHER (audit D9, 2026-12-25): a level the teacher set by hand is checked by definition. Every
+  // record used to be stored unchecked, and only checked records are ever used, so a teacher's correction
+  // ("this question is C4, not C2") was saved and then never applied to the next similar question.
+  // Anything a model or an import wrote stays unchecked until the teacher ticks it.
+  const verified = record.verified === true || record.verified === 1 || /^teacher/i.test(String(record.source || '')) ? 1 : 0;
   const stmt = db.prepare(`
     INSERT INTO clo_knowledge_base
       (course_code, question_text, clo_code, bloom_level, bloom_name,
        action_verbs, source, verified, root_verb)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ${verified}, ?)
   `);
   const info = stmt.run(
     record.course_code || 'UNKNOWN',

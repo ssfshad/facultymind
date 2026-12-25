@@ -59,3 +59,23 @@ describe('BUG-BL8: knowledge-base matches need the same question, not just the s
     assert.ok(ck.questionSimilarity('Explain the working of a JK flip-flop.', 'Explain why a JK flip-flop works.') >= 0.5);
   });
 });
+
+// KB-TEACHER (audit D9, 2026-12-25): a correction the teacher made by hand was stored unchecked, and only
+// checked records are ever used, so it was never applied to the next similar question.
+describe('KB-TEACHER: a level the teacher set is checked from the start', () => {
+  test('teacher_override is stored verified and is found for a similar question; a model\'s record is not', () => {
+    const { db } = h.freshDb();
+    const kb = h.src('modules/blooms/clo-knowledge');
+    const byTeacher = kb.addRecord(db, { course_code: 'ICE301', question_text: 'Compare the bubble sort and merge sort algorithms on a nearly sorted array.', bloom_level: 'C4', bloom_name: 'Analyze', action_verbs: ['compare'], source: 'teacher_override' });
+    const byModel = kb.addRecord(db, { course_code: 'ICE301', question_text: 'Illustrate the layers of the OSI model with a diagram.', bloom_level: 'C3', bloom_name: 'Apply', action_verbs: ['illustrate'], source: 'ai_import' });
+    const row = (id) => db.prepare('SELECT verified, source FROM clo_knowledge_base WHERE id = ?').get(id);
+    assert.equal(row(byTeacher).verified, 1);
+    assert.equal(row(byModel).verified, 0, 'what a model or an import wrote waits for the teacher');
+    const hits = kb.searchSimilar(db, 'Compare the bubble sort and merge sort algorithms on a reversed array.');
+    assert.ok(hits.some((r) => r.id === byTeacher), 'the correction is used for the next similar question');
+    assert.equal(kb.searchSimilar(db, 'Illustrate the layers of the OSI model with a neat diagram.').some((r) => r.id === byModel), false);
+    // An explicit flag works too, and nothing else changes for a plain manual record.
+    assert.equal(row(kb.addRecord(db, { question_text: 'Define a deadlock.', bloom_level: 'C1', verified: true })).verified, 1);
+    assert.equal(row(kb.addRecord(db, { question_text: 'Define a semaphore.', bloom_level: 'C1', source: 'manual' })).verified, 0);
+  });
+});
