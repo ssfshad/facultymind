@@ -17,6 +17,7 @@ const SettingsModule = (() => {
     el.addEventListener(type, fn);
   }
   let ollamaTimer = null;
+  let orModelsLoad = null;   // SETTINGS-NO-FETCH: the OpenRouter model list, asked for at most once per session
 
   async function init() {
     await loadKeyStatus();
@@ -186,10 +187,22 @@ const SettingsModule = (() => {
     const btnSaveKey  = document.getElementById('btn-save-or-key');
     const orKeyStatus = document.getElementById('or-key-status');
 
-    // Fetch live model list from OpenRouter API and populate dropdown
-    async function loadOpenRouterModels() {
+    // SETTINGS-NO-FETCH: the live model list comes from openrouter.ai. The app is offline-first and Claude is the
+    // default, so the list is fetched only when OpenRouter is the chosen provider or when the teacher opens this
+    // picker; once per session. Offline (or a failed fetch) the picker says so quietly, and the next opening
+    // tries again.
+    function loadOpenRouterModels() {
+      if (orModelsLoad) return orModelsLoad;
+      orModelsLoad = fetchOpenRouterModels().then((ok) => { if (!ok) orModelsLoad = null; return ok; });
+      return orModelsLoad;
+    }
+
+    async function fetchOpenRouterModels() {
+      let ok = true;
       try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
         const res  = await fetch('https://openrouter.ai/api/v1/models');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const models = (data.data || []).sort((a, b) => a.id.localeCompare(b.id));
 
@@ -224,9 +237,9 @@ const SettingsModule = (() => {
           });
           orSelect.appendChild(grp);
         }
-      } catch (err) {
-        orSelect.innerHTML = '<option value="">— failed to load models —</option>';
-        console.error('[Settings] OpenRouter model fetch failed:', err);
+      } catch (_) {
+        ok = false;   // offline or openrouter.ai unreachable: say so in the picker, no error in the log
+        orSelect.innerHTML = '<option value="">Model list not available offline. Type a model name below.</option>';
       }
 
       // After populating, pre-select saved model
@@ -234,15 +247,18 @@ const SettingsModule = (() => {
       if (saved) {
         const orCustom = document.getElementById('or-model-custom');
         if (orCustom) orCustom.value = saved;
-        if (orSelect) orSelect.value = saved;
+        if (orSelect && ok) orSelect.value = saved;
       }
+      return ok;
     }
-    loadOpenRouterModels();
+    wire(orSelect, 'focus', 'OrList', () => { loadOpenRouterModels(); });
+    wire(orSelect, 'mousedown', 'OrListMouse', () => { loadOpenRouterModels(); });
 
-    // Show/hide config panel when OpenRouter button is active
+    // Show/hide config panel when OpenRouter button is active; the list is needed only then
     function syncOrPanel() {
       window.api.ai.getActiveModel().then(model => {
         orConfig?.classList.toggle('hidden', model !== 'openrouter');
+        if (model === 'openrouter') loadOpenRouterModels();
       });
     }
     syncOrPanel();
