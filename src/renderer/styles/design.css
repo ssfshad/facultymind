@@ -1251,3 +1251,77 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
 .pin-lock-wrap h2 { font-size: var(--ui-fs-xl) !important; font-weight: 600 !important; color: var(--ui-text) !important; }
 .key-field label { color: var(--ui-text-2) !important; font-size: var(--ui-fs-sm) !important; font-weight: 500 !important; }
 .settings-hint { color: var(--ui-text-2) !important; }
+
+/* ══ HERO-TABLE: the CLO Mapper result, Bloom's level per question (renderer/js/blooms.js) ══════════ */
+/* ShadSync's CLO list (schedule-shadsync.css) styles .clo-row as a flex box. The question rows carry the same
+   class, so each row collapsed into the first column while the header spread over the whole width. */
+.clo-map-table tr.clo-row { display: table-row !important; padding: 0 !important; border: 0 !important; }
+.clo-map-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 6px; }
+.clo-map-head h3 { margin: 0; font-size: var(--ui-fs-lg); font-weight: 600; color: var(--ui-text); }
+/* the line counted from the rows (HERO-HEADER) */
+.clo-map-summary {
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: var(--ui-r-sm);
+  background: var(--ui-raised); color: var(--ui-text-2);
+  font-size: var(--ui-fs-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.clo-map-summary.open { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.clo-map-summary.done { background: var(--ui-ok-soft); color: var(--ui-ok); }
+.clo-map-hint { margin: 0; font-size: var(--ui-fs-sm); color: var(--ui-text-2); }
+.clo-map-hint:empty { display: none; }
+.clo-map-scroll { overflow-x: auto; margin-top: 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); }
+.clo-map-table { width: 100%; table-layout: auto; font-size: var(--ui-fs-sm); }
+.clo-map-table th, .clo-map-table td { text-align: left; vertical-align: top; }
+.clo-map-table th { white-space: nowrap; position: static; }
+.clo-map-table .col-q { width: 1%; white-space: nowrap; font-weight: 600; color: var(--ui-text); }
+.clo-map-table td.col-text { min-width: 260px; color: var(--ui-text-2); line-height: 1.45; }
+.clo-map-table .col-marks { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.clo-map-table .col-level { width: 1%; }
+.clo-map-table td.col-verbs { width: 12%; min-width: 100px; color: var(--ui-text-2); }
+.clo-map-table td.col-suggest { width: 15%; min-width: 130px; color: var(--ui-accent); }
+/* the level cell: the dropdown and Confirm on one line, then the badge, notes and source in small type */
+.clo-level-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.clo-level-controls { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* HERO-SELECT: wide enough for "C4 Analyze (the wording)"; the theme's field and text colours (SELECT-LIGHT),
+   the level's colour as a thin mark on the left edge */
+.clo-bloom-select {
+  min-width: 150px; height: 30px; padding: 0 30px 0 10px !important;
+  font-size: var(--ui-fs-sm) !important; font-weight: 600; font-variant-numeric: tabular-nums;
+  box-shadow: inset 3px 0 0 var(--lvl, transparent) !important;
+  background-position: right 9px center !important;
+}
+.clo-bloom-select:focus { box-shadow: inset 3px 0 0 var(--lvl, transparent), 0 0 0 3px var(--ui-accent-soft) !important; }
+.clo-confirm-badge {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: var(--ui-fs-xs); font-weight: 600; white-space: nowrap;
+}
+.clo-confirm-badge.amber { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.clo-confirm-badge.red { background: var(--ui-bad-soft); color: var(--ui-bad); }
+.clo-confirm-btn {
+  height: 30px; padding: 0 12px; border-radius: var(--ui-r); border: 1px solid var(--ui-control-line);
+  background: transparent; color: var(--ui-text); font: inherit; font-size: var(--ui-fs-sm); font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color var(--ui-fast) var(--ui-ease), border-color var(--ui-fast) var(--ui-ease);
+}
+.clo-confirm-btn:hover { background: var(--ui-accent); color: var(--ui-on-accent); border-color: transparent; }
+.clo-confirm-btn:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.clo-level-note { max-width: 240px; font-size: var(--ui-fs-xs); line-height: 1.4; color: var(--ui-warn); white-space: normal; }
+.clo-level-source { font-size: var(--ui-fs-xs); color: var(--ui-text-3); white-space: nowrap; font-weight: 400; }
+.clo-alt-tag {
+  display: inline-flex; margin-left: 4px; padding: 1px 6px; border-radius: var(--ui-r-sm);
+  background: var(--ui-raised); color: var(--ui-text-2); font-size: var(--ui-fs-xs); font-weight: 600;
+}
+.clo-map-table .clo-alt-row td, .clo-map-table .clo-section-row td {
+  padding: 6px 12px; background: var(--ui-raised); color: var(--ui-text-2);
+  font-size: var(--ui-fs-xs); font-weight: 600;
+}
+.clo-map-table .clo-align-row td { padding: 6px 12px; background: var(--ui-warn-soft); color: var(--ui-warn); font-size: var(--ui-fs-xs); }
+.clo-align-row .fm-icon { width: 14px; height: 14px; margin-right: 6px; vertical-align: -0.2em; }
+.clo-align-row strong { margin-right: 4px; font-weight: 600; }
+.clo-suggested-edit { display: inline-block; min-width: 120px; padding: 2px 6px; border: 1px dashed transparent; border-radius: var(--ui-r-sm); }
+.clo-suggested-edit:hover { border-color: var(--ui-line-strong); }
+.clo-ai-changes { margin-top: 10px; padding: 10px 12px; background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-r); }
+.clo-ai-changes summary { cursor: pointer; font-size: var(--ui-fs-sm); font-weight: 600; color: var(--ui-text); }
+.clo-ai-changes ul { margin: 8px 0 0; padding-left: 18px; font-size: var(--ui-fs-xs); color: var(--ui-text-2); }
+.clo-dist-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.clo-dist-label { margin-right: 4px; font-size: var(--ui-fs-sm); font-weight: 500; color: var(--ui-text-2); }
+.clo-dist-empty { font-size: var(--ui-fs-sm); color: var(--ui-text-3); }

@@ -489,16 +489,62 @@ Week 3: Thevenin's theorem, Norton's theorem
   // Neither reads "REJECTED", and both get the dropdown.
   const noLevelText = (m) => (!m.bangla_only && (m.confidence === 'rejected' || m.confidence === 'flag') ? 'Not measurable' : 'Needs a level');
 
-  // What a row's level cell says. confirm: the teacher should settle the level (needs_confirm from the
-  // engine, several levels, or a level below high confidence: D16).
+  // What a row's level cell says. confirm: the teacher should settle the level. HERO-TABLE: a row that carries
+  // the engine's needs_confirm follows it exactly (a medium-confidence level is shown quietly when the engine
+  // says so). Only rows from a path that sets no needs_confirm (CLO statements, older saved analyses) fall
+  // back to the old rule: several levels, or a level below high confidence (D16).
   function rowLevelState(m, edit) {
     const e = edit || {};
     const level = e.bloom_level || m.bloom_level || null;
     const levels = Array.isArray(m.bloom_levels) ? m.bloom_levels.filter(Boolean) : [];
     if (e.confirmed) return { level, levels: level ? [level] : [], confirm: false, badge: null, source: 'teacher' };
     if (!level) return { level: null, levels, confirm: true, badge: noLevelText(m), tone: 'red', source: m.level_source };
-    const confirm = !!m.needs_confirm || levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium';
+    const confirm = typeof m.needs_confirm === 'boolean'
+      ? m.needs_confirm
+      : (levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium');
     return { level, levels, confirm, badge: confirm ? 'Please confirm' : null, tone: 'amber', source: m.level_source };
+  }
+
+  // HERO-HEADER: the line above the table is counted from the rows (as the teacher sees them, edits included):
+  // how many levels are settled and how many wait for the teacher. It never says "verified" or "no
+  // corrections needed": the rows below are the only verdict.
+  function cloSummary(mappings, editState, keys) {
+    const paper = isPaperMapping(mappings);
+    let waiting = 0, noLevel = 0;
+    mappings.forEach((m, i) => {
+      const st = rowLevelState(m, editState && keys ? editState[keys[i]] : null);
+      if (!st.level) noLevel++;
+      else if (st.confirm) waiting++;
+    });
+    const n = mappings.length;   // one level per row
+    // "Or" options are one question with a level each: "5 questions, 6 levels"
+    const questions = paper ? new Set(mappings.map(m => `${m.section || ''}|${m.alternative_group || m.question_id}`)).size : n;
+    const what = paper
+      ? `${questions} ${questions === 1 ? 'question' : 'questions'}` + (questions !== n ? `, ${n} levels` : '')
+      : `${n} ${n === 1 ? 'CLO' : 'CLOs'}`;
+    const settled = n - waiting - noLevel;
+    const open = waiting + noLevel;
+    let text;
+    if (!n) text = 'No questions or CLOs were found in the text.';
+    else if (!open) text = `${what}: ${n === 1 ? 'settled' : `all ${n} settled`}`;
+    else {
+      const parts = [`${settled} settled`];
+      if (waiting) parts.push(`${waiting} to confirm`);
+      if (noLevel) parts.push(`${noLevel} ${noLevel === 1 ? 'needs' : 'need'} a level`);
+      text = `${what}: ${parts.join(', ')}`;
+    }
+    return { text, open, settled, waiting, noLevel, n,
+      hint: open ? 'Choose a level, or press Confirm, in each row that asks for it.' : '' };
+  }
+
+  function paintCloSummary(sum) {
+    const el = document.getElementById('clo-map-summary');
+    if (!el) return;
+    el.textContent = sum.text;
+    el.classList.toggle('open', sum.open > 0);
+    el.classList.toggle('done', sum.open === 0 && sum.n > 0);
+    const hint = document.getElementById('clo-map-summary-hint');
+    if (hint) hint.textContent = sum.hint;
   }
 
   // "Or" alternatives in the exports: "Q3(a) (Option 1 of Q3)"
@@ -569,16 +615,15 @@ Week 3: Thevenin's theorem, Norton's theorem
       ].filter(Boolean).map(t => `<div class="clo-level-note">${escapeHtml(t)}</div>`).join('');
       const source = LEVEL_SOURCE_TEXT[st.source]
         ? `<div class="clo-level-source" data-row-key="${k}">${escapeHtml(LEVEL_SOURCE_TEXT[st.source])}</div>` : '';
+      // HERO-SELECT: the select is themed by the sheet (text and field colours of the theme, so the level
+      // always reads); its level colour is only a thin mark on its left edge (--lvl)
+      const lvlMark = st.level ? ` style="--lvl:${getBloomColor(st.level)}"` : '';
       return `<div class="clo-level-cell">
-              ${badge}
               <div class="clo-level-controls">
-                <select class="clo-bloom-select" data-row-key="${k}"
-                  style="padding:3px 6px; border-radius:8px; border:1px solid var(--border);
-                         background:${st.level ? getBloomColor(st.level) : 'var(--bg-input)'}; color:${st.level ? '#fff' : 'var(--text)'}; font-size:11px;
-                         font-weight:700; cursor:pointer;">${placeholder}${options}</select>
+                <select class="clo-bloom-select" data-row-key="${k}"${lvlMark} aria-label="Bloom's level for ${k}">${placeholder}${options}</select>
                 ${confirmBtn}
               </div>
-              ${notes}${source}
+              ${badge}${notes}${source}
             </div>`;
     };
 
@@ -589,9 +634,9 @@ Week 3: Thevenin's theorem, Norton's theorem
       const verbs      = (m.detected_verbs || []).join(', ') || '—';
       const suggested  = (m.suggested_verbs || []).join(', ') || '—';
       const alignRow   = m.alignment_issue
-        ? `<tr style="background:#FFF3CD;">
-             <td colspan="${cols}" style="padding:6px 10px; font-size:12px; color:#856404;">
-               ⚠️ <strong>Alignment issue:</strong> ${escapeHtml(m.alignment_note || 'Verb may not match cognitive demand.')}
+        ? `<tr class="clo-align-row">
+             <td colspan="${cols}">
+               ${typeof window.fmIcon === 'function' ? window.fmIcon('alert') : ''}<strong>Alignment issue:</strong> ${escapeHtml(m.alignment_note || 'Verb may not match cognitive demand.')}
              </td>
            </tr>`
         : '';
@@ -613,22 +658,19 @@ Week 3: Thevenin's theorem, Norton's theorem
       const printedClo = m.printed_clo ? `<div class="clo-level-source">${escapeHtml(m.printed_clo)} printed on the paper</div>` : '';
       const ownMarks = m.part_marks ?? m.max_marks;
       const marksCell = paper
-        ? `<td style="padding:8px 10px; font-size:12px; text-align:center; white-space:nowrap;">${ownMarks == null ? '—' : escapeHtml(ownMarks)}</td>` : '';
+        ? `<td class="col-marks">${ownMarks == null ? '—' : escapeHtml(ownMarks)}</td>` : '';
 
+      // HERO-TABLE: one real table; every row has exactly the header's cells, in the same column classes
       return `${head}
-        <tr class="clo-row" data-row-key="${safeKey}" style="border-bottom:1px solid var(--border);">
-          <td style="padding:8px 10px; font-weight:600; font-size:13px; white-space:nowrap;">${escapeHtml(rowLabel(m))}${altTag}${printedClo}</td>
-          <td style="padding:8px 10px; font-size:12px; color:var(--text-dim); max-width:220px;">${escapeHtml(m.clo_text || '')}</td>
+        <tr class="clo-row" data-row-key="${safeKey}">
+          <td class="col-q">${escapeHtml(rowLabel(m))}${altTag}${printedClo}</td>
+          <td class="col-text">${escapeHtml(m.clo_text || '')}</td>
           ${marksCell}
-          <td style="padding:8px 10px; text-align:center;">
-            ${levelCell(m, key)}
-          </td>
-          <td style="padding:8px 10px; font-size:12px; color:var(--text-dim);">${escapeHtml(verbs)}</td>
-          <td style="padding:8px 10px; font-size:12px; color:#0D9488;">
+          <td class="col-level">${levelCell(m, key)}</td>
+          <td class="col-verbs">${escapeHtml(verbs)}</td>
+          <td class="col-suggest">
             <span class="clo-suggested-edit" data-row-key="${safeKey}"
               contenteditable="true" spellcheck="false"
-              style="display:inline-block; min-width:120px; padding:2px 6px;
-                     border:1px dashed transparent; border-radius:4px;"
               title="Click to edit (comma-separated)">${escapeHtml(suggested)}</span>
           </td>
         </tr>
@@ -652,27 +694,17 @@ Week 3: Thevenin's theorem, Norton's theorem
          </div>`
       : '';
 
-    // Verified badge — three states per plan:
-    //   verified + corrections   → green "AI Self-Review applied N corrections"
-    //   verified + no corrections → green "Verified — no corrections needed"
-    //   unverified               → amber "Unverified output"
-    let verifiedBadge = '';
-    if (verified && improvements.length > 0) {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#10B981; color:#fff; font-size:12px; font-weight:700;">✓ AI Self-Review applied ${improvements.length} correction${improvements.length === 1 ? '' : 's'}</span>
-         <span style="padding:3px 10px; border-radius:12px; background:var(--bg-input); color:var(--text-dim); font-size:11px; margin-left:6px; text-transform:uppercase;">Quality: ${reviewQuality}</span>`;
-    } else if (verified) {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#10B981; color:#fff; font-size:12px; font-weight:700;">✓ Verified — no corrections needed</span>
-         <span style="padding:3px 10px; border-radius:12px; background:var(--bg-input); color:var(--text-dim); font-size:11px; margin-left:6px; text-transform:uppercase;">Quality: ${reviewQuality}</span>`;
-    } else {
-      verifiedBadge = `<span style="padding:3px 10px; border-radius:12px; background:#F59E0B; color:#fff; font-size:12px; font-weight:700;">⚠ Unverified output</span>`;
-    }
+    // HERO-HEADER: the old badge said "Verified — no corrections needed" and "Quality: high" from the model's
+    // self-review while rows below said "Please confirm". The header is now counted from the rows; the
+    // self-review's own corrections stay listed below it ("What the AI changed").
+    const sum = cloSummary(mappings, cloEditState, cloRowKeys);
+    void verified; void reviewQuality;
+    const verifiedBadge = `<span id="clo-map-summary" class="clo-map-summary ${sum.open ? 'open' : (sum.n ? 'done' : '')}" role="status">${escapeHtml(sum.text)}</span>`;
 
     const improvementsHtml = improvements.length
-      ? `<details style="margin-top:10px; padding:10px 12px; background:#EEF2FF; border:1px solid #C7D2FE; border-radius:8px;">
-           <summary style="cursor:pointer; font-size:13px; color:#3730A3; font-weight:600;">
-             🔍 What the AI improved (${improvements.length})
-           </summary>
-           <ul style="margin:8px 0 0 0; padding-left:18px; font-size:12px; color:#312E81;">
+      ? `<details class="clo-ai-changes">
+           <summary>What the AI self-review changed (${improvements.length})</summary>
+           <ul>
              ${improvements.map(c => {
                const code = c.clo_code || '';
                const field = c.field || '';
@@ -690,29 +722,30 @@ Week 3: Thevenin's theorem, Norton's theorem
       : '';
 
     container.innerHTML = `
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:15px;">${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
+      <div class="clo-map-head">
+        <h3>${paper ? 'Question' : 'CLO'} → Bloom's Mapping for ${escapeHtml(cloLastCourseCode)}</h3>
         ${verifiedBadge}
       </div>
+      <p id="clo-map-summary-hint" class="clo-map-hint">${escapeHtml(sum.hint)}</p>
       ${improvementsHtml}
-      <div style="overflow-x:auto; margin-top:14px;">
-        <table style="width:100%; border-collapse:collapse; font-size:13px;">
+      <div class="clo-map-scroll">
+        <table class="clo-map-table">
           <thead>
-            <tr style="background:var(--bg-input); text-align:left;">
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question' : 'CLO'}</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">${paper ? 'Question text' : 'Statement'}</th>
-              ${paper ? '<th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim); text-align:center;">Marks</th>' : ''}
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim); text-align:center;">Bloom's Level</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Detected Verbs</th>
-              <th style="padding:8px 10px; font-size:11px; text-transform:uppercase; color:var(--text-dim);">Suggested Verbs</th>
+            <tr>
+              <th class="col-q">${paper ? 'Question' : 'CLO'}</th>
+              <th class="col-text">${paper ? 'Question text' : 'Statement'}</th>
+              ${paper ? '<th class="col-marks">Marks</th>' : ''}
+              <th class="col-level">Bloom's level</th>
+              <th class="col-verbs">Detected verbs</th>
+              <th class="col-suggest">Suggested verbs</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
-      <div style="margin-top:14px;">
-        <strong style="font-size:12px; text-transform:uppercase; color:var(--text-dim);">Level Distribution: </strong>
-        ${distItems || '<span style="font-size:12px; color:var(--text-dim);">No data</span>'}
+      <div class="clo-dist-line">
+        <span class="clo-dist-label">Level distribution</span>
+        ${distItems || '<span class="clo-dist-empty">No data</span>'}
       </div>
       ${recHtml}
       <div style="display:flex; gap:10px; margin-top:20px;">
@@ -740,6 +773,8 @@ Week 3: Thevenin's theorem, Norton's theorem
     container.querySelectorAll('.clo-confirm-badge, .clo-confirm-btn').forEach(el => { if (el.dataset.rowKey === key) el.remove(); });
     container.querySelectorAll('.clo-level-source').forEach(el => { if (el.dataset.rowKey === key) el.textContent = LEVEL_SOURCE_TEXT.teacher; });
     recomputeDistributionChips(container);
+    // HERO-HEADER: the count above the table follows the teacher's decisions
+    if (cloLastResult) paintCloSummary(cloSummary(cloLastResult.clo_mappings || [], cloEditState, cloRowKeys));
     scheduleAnalysisSave();
   }
 
@@ -748,8 +783,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     container.querySelectorAll('.clo-bloom-select').forEach(sel => {
       sel.addEventListener('change', (e) => {
         const newLvl = e.target.value;
-        e.target.style.background = getBloomColor(newLvl);
-        e.target.style.color = '#fff';
+        if (e.target.style && typeof e.target.style.setProperty === 'function') e.target.style.setProperty('--lvl', getBloomColor(newLvl));
         settleRow(container, e.target.dataset.rowKey, newLvl);
       });
     });
@@ -983,7 +1017,8 @@ Week 3: Thevenin's theorem, Norton's theorem
         alignment_issue:    !!m.alignment_issue,
         alignment_note:     m.alignment_note || '',
         confidence:         settled ? 'high' : m.confidence,
-        needs_confirm:      settled ? false : !!m.needs_confirm,
+        // a row from a path that sets no needs_confirm keeps none, so the exports use the same rule as the screen
+        needs_confirm:      settled ? false : (m.needs_confirm == null ? undefined : !!m.needs_confirm),
         level_source:       settled ? 'teacher' : (m.level_source || null),
         bangla_only:        !!m.bangla_only,
         alternative_group:  m.alternative_group || null,
@@ -1008,11 +1043,13 @@ Week 3: Thevenin's theorem, Norton's theorem
       return `| ${exportRowLabel(m)} | ${exportLevelText(m)} | ${verbs} | ${text} |`;
     }).join('\n');
 
+    // HERO-HEADER: the exports carry the same count as the screen, never "No corrections needed"
+    const status = `\n\n**Status:** ${cloSummary(cloLastResult ? cloLastResult.clo_mappings || [] : [], cloEditState, cloRowKeys).text}`;
     const review = improvementsCount > 0
-      ? `\n\n**AI Self-Review:** ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied`
-      : `\n\n**AI Self-Review:** No corrections needed`;
+      ? `\n\n**AI self-review:** ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied`
+      : '';
 
-    return `${header}\n${tableHeader}\n${rows}${review}\n`;
+    return `${header}\n${tableHeader}\n${rows}${status}${review}\n`;
   }
 
   function buildCloHtml() {
@@ -1054,7 +1091,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <div class="footer">AI Self-Review: ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied</div>
+      <div class="footer">Status: ${escapeHtml(cloSummary(cloLastResult ? cloLastResult.clo_mappings || [] : [], cloEditState, cloRowKeys).text)}${improvementsCount ? ` · AI self-review: ${improvementsCount} correction${improvementsCount === 1 ? '' : 's'} applied` : ''}</div>
     </body></html>`;
   }
 
