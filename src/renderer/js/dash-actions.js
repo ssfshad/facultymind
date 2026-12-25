@@ -257,8 +257,9 @@
         const r = await withThinking('Fetching the email…', () => window.api.email.get(id));
         if (!r.ok) return say(`⚠️ Could not fetch it: ${r.error}`);
         const d = r.data || {};
-        let body = String(d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
-        if (!body && d.html) body = '(This email is formatted; press "Open in Email" to see it as sent.)';
+        // EMAIL-FULL-HTML: the text main decoded (an HTML-only email too); the raw HTML is never shown here
+        let body = String(r.plain || d.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+        if (!body && d.html) body = '(This email has no text to show here; press "Open in Email" to see it as sent.)';
         const cut = body.length > 6000;
         const atts = (d.attachments || []).map((a, i) => ({ a, i }));
         const buttons = [{ label: '✉️ Open in Email', action: `email:open:${id}` }];

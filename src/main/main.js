@@ -1548,7 +1548,11 @@ function setupIpcHandlers() {
       if (!activeKeystore) throw new Error('No keystore available.');
       const data = await getEmailCached(activeKeystore, id);
       try { require('../modules/email/notifications').setLastEmail(data && data.id ? data : id); } catch (_) { /* tracking only */ }
-      return { ok: true, data };
+      // EMAIL-FULL-HTML: the readable text as the backend decodes it (email-text.messageText: an HTML-only email
+      // becomes text too), for DASH's "Show whole email"; the Email screen keeps using data.text / data.html
+      let plain = '';
+      try { plain = require('../modules/email/email-text').messageText(data || {}); } catch (_) { plain = ''; }
+      return { ok: true, data, plain };
     } catch (e) { return { ok: false, error: e.message, code: e.code }; }
   });
 
