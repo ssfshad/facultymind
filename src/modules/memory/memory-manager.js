@@ -7,7 +7,10 @@
  *   1. ai_identity    — permanent core identity (who I am, what I own, my responsibilities)
  *   2. ai_knowledge   — accumulated learnings written by the AI over time
  *   3. faculty_profile, faculty_rules_memory, behavioral_memory — user-specific context
- *   4. ai_reflections — most recent daily self-reflection
+ *
+ * SHELL-P9: rows in ai_reflections are no longer put into prompts (they stay in the database). The
+ * quit-time reflection sent the model no data, and whatever it invented, refused or failed with
+ * became "memory" in every later system prompt.
  *
  * The identity and knowledge base travel with the DB — fully portable.
  * Only the faculty profile rows change when a new user adopts the system.
@@ -92,16 +95,6 @@ function buildContext() {
     if (rows.length) {
       const thoughts = rows.map(r => `  [${r.category}] ${r.thought}`).join('\n');
       parts.push(`### MY RECENT OBSERVATIONS\n${thoughts}`);
-    }
-  } catch (_) {}
-
-  // ── 7. Last Daily Reflection ──────────────────────────────────────────────
-  try {
-    const row = liveDb.prepare(
-      `SELECT reflection_date, synthesis_text FROM ai_reflections ORDER BY created_at DESC LIMIT 1`
-    ).get();
-    if (row) {
-      parts.push(`### MY LAST DAILY REFLECTION (${row.reflection_date})\n  "${row.synthesis_text}"`);
     }
   } catch (_) {}
 

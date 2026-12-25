@@ -15,6 +15,7 @@
 
 const screens = {
   onboarding: document.getElementById('screen-onboarding'),
+  recovery:   document.getElementById('screen-recovery'),   // SHELL-P3
   pinLock:    document.getElementById('screen-pin-lock'),
   main:       document.getElementById('screen-main'),
 };
@@ -205,6 +206,7 @@ document.addEventListener('keydown',   () => window.api.auth.resetSessionTimer()
 // Poll session state every 30s — if timed out, show PIN lock
 setInterval(async () => {
   try {
+    if (window.__dbRecovery) return;   // SHELL-P3: the recovery screen stays until the database is back
     const { active } = await window.api.auth.session();
     if (!active) {
       const first = await window.api.auth.isFirstLaunch();
@@ -234,6 +236,16 @@ window.addEventListener('unhandledrejection', (e) => {
 // ─── Initialisation ───────────────────────────────────────────────────────────
 
 async function init() {
+  // SHELL-P3: a database that could not be opened or failed its check gets the recovery screen, never onboarding
+  let db = null;
+  try { db = await window.api.db.status(); } catch (_) { /* carry on as before */ }
+  if (db && db.status && db.status !== 'ok') {
+    window.__dbRecovery = true;
+    showScreen('recovery');
+    initRecovery(db);
+    return;
+  }
+
   const isFirst = await window.api.auth.isFirstLaunch();
 
   if (isFirst) {
@@ -312,6 +324,84 @@ function initOnboarding() {
   document.getElementById('btn-skip-keys').addEventListener('click', () => {
     showScreen('main');
     initMainApp();
+  });
+}
+
+// ─── Database recovery (SHELL-P3) ─────────────────────────────────────────────
+// In place of onboarding when the database could not be opened or failed its check. Nothing here
+// deletes data: a restore or "start fresh" moves the old file aside (facultymind.db.damaged-<date>).
+
+const RECOVERY_TEXT = {
+  corrupt:          ['Your database is damaged', 'FacultyMind found errors in its database file. This can happen after a power cut or a crash. Restore a backup, or start fresh: the damaged file stays in the data folder.'],
+  empty:            ['Your database file is empty', 'The database file is there but holds nothing, which can happen after a power cut. Restore a backup, or start fresh.'],
+  migration:        ['Your database could not be updated', 'This version of FacultyMind could not update your database. Restore a backup, or start fresh: the old file stays in the data folder.'],
+  'file-missing':   ['Your database is missing', 'The database file is not in the data folder (an antivirus program may have moved it). Restore a backup, or start fresh.'],
+  'folder-missing': ['Your data folder is not available', 'FacultyMind keeps your data in the folder below, which is not there right now. If it is on a USB drive or a network folder, connect it and restart FacultyMind. You can also restore a backup, or use the standard folder instead.'],
+  locked:           ['Your database is in use', 'Another program is using the database file, such as a backup or an antivirus scan. Close it and restart FacultyMind.'],
+  permission:       ['FacultyMind may not open its database', 'Windows did not let FacultyMind open the database file. Restart the computer and try again, or restore a backup.'],
+  disk:             ['Your database could not be read', 'Windows reported a problem reading the disk. Restore a backup, or have the disk checked.'],
+  engine:           ['FacultyMind could not start its database', 'Part of FacultyMind did not load. Reinstall FacultyMind; your data folder is not touched.'],
+};
+
+function initRecovery(st) {
+  const $ = (id) => document.getElementById(id);
+  const [title, text] = RECOVERY_TEXT[st.reason] || ['Your database could not be opened', 'Restore a backup, or start fresh. Nothing is deleted.'];
+  $('recovery-title').textContent = title;
+  $('recovery-text').textContent = text;
+  $('recovery-folder').textContent = st.folder ? `Data folder: ${st.folder}` : '';
+  const err = $('recovery-error');
+  const fail = (msg) => showError(err, msg);
+  const backups = Array.isArray(st.backups) ? st.backups : [];
+
+  const list = $('recovery-backup-list');
+  list.textContent = '';
+  for (const b of backups) {
+    const o = document.createElement('option');
+    o.value = b.name;
+    const day = new Date(`${b.date}T12:00:00`);
+    const size = b.size >= 1048576 ? `${(b.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b.size / 1024))} KB`;
+    o.textContent = `${isNaN(day) ? b.date : day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} (${size})`;
+    list.appendChild(o);
+  }
+  $('recovery-backup-row').classList.toggle('hidden', !backups.length);
+  $('recovery-no-backups').classList.toggle('hidden', !!backups.length);
+  if (st.reason === 'folder-missing') $('btn-recovery-fresh').textContent = 'Use the standard folder instead';
+
+  const restore = async (opts) => {
+    err.classList.add('hidden');
+    let r = null;
+    try { r = await window.api.db.import(opts); } catch (_) { r = { ok: false, error: 'The restore did not finish.' }; }
+    if (r && r.ok) { location.reload(); return; }
+    if (r && r.needsPassphrase) {
+      $('recovery-pass').classList.remove('hidden');
+      $('recovery-passphrase').focus();
+      if (r.error) fail(r.error);
+      return;
+    }
+    if (r && r.error && r.error !== 'Cancelled') fail(r.error);
+  };
+
+  $('btn-recovery-backup').addEventListener('click', () => { if (list.value) restore({ backup: list.value }); });
+  $('btn-recovery-file').addEventListener('click', () => restore({}));
+  $('btn-recovery-unlock').addEventListener('click', () => {
+    const pp = $('recovery-passphrase').value;
+    if (pp.length < 8) { fail('The passphrase has at least 8 characters.'); return; }
+    restore({ passphrase: pp });
+  });
+  $('btn-recovery-folder').addEventListener('click', async () => {
+    let r = null;
+    try { r = await window.api.db.openFolder(); } catch (_) { /* below */ }
+    if (!r || !r.ok) fail((r && r.error) || 'The folder could not be opened.');
+  });
+  $('btn-recovery-fresh').addEventListener('click', async () => {
+    const question = st.reason === 'folder-missing'
+      ? 'Use FacultyMind\'s standard data folder from now on?\n\nThe missing folder is not touched: if it comes back, its database is still there.'
+      : 'Start fresh with a new, empty FacultyMind?\n\nThe old database file stays in the data folder, renamed facultymind.db.damaged-<date>. Nothing is deleted.';
+    if (!window.confirm(question)) return;
+    let r = null;
+    try { r = await window.api.db.startFresh(); } catch (_) { /* below */ }
+    if (r && r.ok) { location.reload(); return; }
+    fail((r && r.error) || 'FacultyMind could not start fresh. Nothing was deleted.');
   });
 }
 

@@ -31,12 +31,12 @@ describe('DASH2-2: main.js wiring', () => {
     assert.match(block, /\.catch\(/);
   });
 
-  test('one run-once quit: vault temp copies first, DASH + Claude pool closed, 30 s cap; closing the window quits', () => {
+  test('one run-once quit: vault temp copies first, DASH + Claude pool closed, 5 s cap; closing the window quits', () => {
     const body = MAIN.slice(MAIN.indexOf('async function quitCleanup'), MAIN.indexOf("app.on('before-quit'"));
     assert.match(body.split('\n')[1], /wipeOpenedCopies\(\)/);
     assert.match(body, /dash2-host'\)\.shutdown\(\)/);
     assert.match(body, /closePool\(\)/);
-    assert.match(MAIN, /QUIT_CAP_MS = 30000/);
+    assert.match(MAIN, /QUIT_CAP_MS = 5000/);   // SHELL-P9: was 30 s, sized for the quit-time AI call that is gone
     assert.match(MAIN, /mainWindow\.on\('closed'[\s\S]{0,300}app\.quit\(\)/);
   });
 });

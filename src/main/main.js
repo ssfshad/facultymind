@@ -22,30 +22,174 @@ const dash2View = require('./dash2-view');
 
 const studentCrypto = require('../modules/security/student-crypto');
 
-const logFile = path.join(app.getPath('userData'), 'crash.log');
-function appLog(msg) {
-  const line = `[${new Date().toISOString()}] ${msg}\n`;
-  fs.appendFileSync(logFile, line);
-  console.log(line.trim());
-}
-process.on('uncaughtException', (err) => { appLog(`[UNCAUGHT] ${err.stack || err}`); });
-process.on('unhandledRejection', (reason) => { appLog(`[UNHANDLED_REJECTION] ${reason}`); });
-
 // Module imports — these work once VS Build Tools + npm install completes
 let dbModule, dbHandle, auth, keychain, aiRouter, moduleRouter, scheduleManager, whisperflow, portableConfig;
+// SHELL-P3: what happened when the database was opened: 'ok', or 'damaged' | 'missing' | 'unreadable' with a reason
+let dbState = { status: 'unknown', reason: null };
+
+// ─── Log (SHELL-P9) ───────────────────────────────────────────────────────────
+// crash.log in userData. It never throws (full disk, locked or read-only file, inside the crash
+// handlers), rotates at about 1 MB keeping 3 files (crash.log, .1, .2) and starts each run with one
+// header line. No student data and no secrets: lines carry fixed text, IPC channels, error classes,
+// codes and code locations, never an error's message or a payload; scrubLog() also takes student ID,
+// long number, email, key/token, URL query and quoted-text shapes out of every line.
+const os = require('os');
+const LOG_MAX_BYTES = 1024 * 1024;
+const LOG_FILES = 3;
+const logFile = (() => { try { return path.join(app.getPath('userData'), 'crash.log'); } catch (_) { return null; } })();
+let logSize = -1;
+let logBusy = false;
+let logPending = [];   // this run's lines from before its header, written right after it
+const logRunStart = new Date();
+
+const LOG_SCRUB = [
+  [/\b(?:sk-ant-|sk-|AIza|ya29\.|GOCSPX-|ghp_|xox[abp]-)[\w.-]{8,}/g, '[key]'],
+  [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [key]'],
+  [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/g, '[token]'],
+  [/\b[0-9a-f]{32,}\b/gi, '[hex]'],
+  [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]'],
+  [/(\b[a-z][\w+.-]*:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi, '$1?[…]'],
+  [/\b\d{3}-\d{2}-\d{3,5}\b/g, '[id]'],
+  [/\+?\b\d{7,}\b/g, '[number]'],
+  // quoted text (how a file's or a reply's words show up in an error), but not JSON keys
+  [/"(?:[^"\\\r\n]|\\.)*"(\s*:)?/g, (m, key) => (key || m === '""' ? m : '"[text]"')],
+];
+function scrubLog(text) {
+  let out = String(text).slice(0, 4000);
+  for (const [re, to] of LOG_SCRUB) out = out.replace(re, to);
+  return out;
+}
+
+function rotateLog() {
+  for (let i = LOG_FILES - 1; i >= 1; i--) {
+    const from = i === 1 ? logFile : `${logFile}.${i - 1}`;
+    try {
+      if (!fs.existsSync(from)) continue;
+      fs.rmSync(`${logFile}.${i}`, { force: true });
+      fs.renameSync(from, `${logFile}.${i}`);
+    } catch (_) { /* in use or read-only: kept as it is */ }
+  }
+  try { logSize = fs.statSync(logFile).size; } catch (_) { logSize = 0; }
+  if (logSize >= LOG_MAX_BYTES) logSize = 0;   // could not rotate: try again after another 1 MB
+}
+
+function writeLogText(text) {
+  if (!logFile) return;
+  try {
+    const bytes = Buffer.byteLength(text);
+    if (logSize < 0) { try { logSize = fs.statSync(logFile).size; } catch (_) { logSize = 0; } }
+    if (logSize > 0 && logSize + bytes > LOG_MAX_BYTES) rotateLog();
+    fs.appendFileSync(logFile, text);
+    logSize += bytes;
+  } catch (_) { /* full disk, locked or read-only file: the line is lost, the app goes on */ }
+}
+
+function appLog(msg) {
+  if (logBusy) return;   // something that fails while logging never logs (or throws) again
+  logBusy = true;
+  try {
+    const line = `[${new Date().toISOString()}] ${scrubLog(msg)}\n`;
+    try { console.log(line.trimEnd()); } catch (_) { /* no console */ }
+    if (logPending) { if (logPending.length < 500) logPending.push(line); }
+    else writeLogText(line);
+  } catch (_) { /* the log never throws */ }
+  finally { logBusy = false; }
+}
+
+/** The run's header line (version, Windows, provider, Ollama), then the lines that waited for it. */
+function flushLogHeader(ollama = 'unknown') {
+  if (!logPending) return;
+  const pending = logPending;
+  logPending = null;
+  try {
+    let version = 'unknown', provider = 'unknown', db = 'unknown';
+    try { version = typeof app.getVersion === 'function' ? app.getVersion() : require('../../package.json').version; } catch (_) {}
+    try { if (aiRouter) provider = String(aiRouter.getActiveModel()); } catch (_) {}
+    try { db = `${dbState.status}${dbState.reason ? ` (${dbState.reason})` : ''}`; } catch (_) {}
+    const header = `==== FacultyMind ${version} | Windows ${os.release()} ${os.arch()} | Electron ${process.versions.electron || '?'}`
+      + ` | provider ${provider} | Ollama answered: ${ollama} | database ${db} ====`;
+    writeLogText(`[${logRunStart.toISOString()}] ${scrubLog(header)}\n${pending.join('')}`);
+  } catch (_) { /* the log never throws */ }
+}
+
+async function writeLogHeader() {
+  let ollama = 'unknown';
+  try {
+    if (aiRouter && typeof aiRouter.isLocalEnabled === 'function' && !aiRouter.isLocalEnabled()) ollama = 'not asked (local AI off)';
+    else if (aiRouter) ollama = (await aiRouter.isOllamaAvailable()) ? 'yes' : 'no';
+  } catch (_) { /* unknown */ }
+  flushLogHeader(ollama);
+}
+
+// An error in the log is its class, its code and where it happened: never its message, which can
+// hold a student's name, a line of a file or a key.
+const SAFE_ERR_NAME = /^[A-Za-z_$][\w$]{0,60}$/;
+const SAFE_ERR_CODE = /^[A-Z][A-Z0-9_]{1,40}$/;
+function errClass(e) {
+  try {
+    if (!(e instanceof Error)) return e == null ? String(e) : `${typeof e} value`;
+    const name = SAFE_ERR_NAME.test(String(e.name)) ? e.name : 'Error';
+    return SAFE_ERR_CODE.test(String(e.code || '')) ? `${name} ${e.code}` : name;
+  } catch (_) { return 'unknown error'; }
+}
+function errFrames(e, max) {
+  try {
+    if (!(e instanceof Error)) return [];
+    return String(e.stack || '').split('\n').filter(l => /^\s+at\s/.test(l)).slice(0, max).map(l => l.trim());
+  } catch (_) { return []; }
+}
+function errSummary(e) {
+  const frames = errFrames(e, 8);
+  return frames.length ? `${errClass(e)}\n    ${frames.join('\n    ')}` : errClass(e);
+}
+function errWhere(e) {
+  const m = /([^\\/()\s]+\.js):(\d+):\d+/.exec(errFrames(e, 1)[0] || '');
+  return m ? ` at ${m[1]}:${m[2]}` : '';
+}
+
+process.on('uncaughtException', (err) => { appLog(`[UNCAUGHT] ${errSummary(err)}`); flushLogHeader(); });
+process.on('unhandledRejection', (reason) => { appLog(`[UNHANDLED_REJECTION] ${errSummary(reason)}`); flushLogHeader(); });
+process.on('exit', () => flushLogHeader());   // a run that ends before its header still leaves its lines
+// A console that went away (a closed terminal) must not turn each log line into an uncaught error
+for (const out of [process.stdout, process.stderr]) { try { if (out && out.on) out.on('error', () => {}); } catch (_) { /* none */ } }
+
+// SHELL-P3: each module loads on its own and the database opens in its own step, so one failure (a
+// damaged database, a native module that will not load) never leaves the other modules unloaded.
+function loadModule(name, load) {
+  try { return load(); }
+  catch (err) { appLog(`[main] ${name} did not load: ${errSummary(err)}`); return undefined; }
+}
 
 function loadModules() {
-  try {
-    dbModule        = require('../database/db');
-    dbHandle        = dbModule.openDatabase();
-    auth            = require('../modules/security/auth');
-    keychain        = require('../modules/security/keychain');
-    aiRouter        = require('../modules/ai/model-router');
-    moduleRouter    = require('../modules/ai/module-router');
-    scheduleManager = require('../modules/schedule/schedule-manager');
-    whisperflow     = require('../modules/voice/whisperflow');
-    portableConfig  = require('../modules/security/portable-config');
+  dbModule        = loadModule('database', () => require('../database/db'));
+  openDb();
+  auth            = loadModule('auth', () => require('../modules/security/auth'));
+  keychain        = loadModule('keychain', () => require('../modules/security/keychain'));
+  aiRouter        = loadModule('AI router', () => require('../modules/ai/model-router'));
+  moduleRouter    = loadModule('module router', () => require('../modules/ai/module-router'));
+  scheduleManager = loadModule('schedule', () => require('../modules/schedule/schedule-manager'));
+  whisperflow     = loadModule('voice', () => require('../modules/voice/whisperflow'));
+  portableConfig  = loadModule('portable config', () => require('../modules/security/portable-config'));
+  if (dbHandle && aiRouter) restorePreferences();
+}
 
+// SHELL-P3: open and check the database. Never throws: dbState says what happened, and the renderer shows
+// the recovery screen (db:status) for anything but 'ok'.
+function openDb() {
+  dbHandle = null;
+  if (!dbModule) { dbState = { status: 'unreadable', reason: 'engine' }; return null; }
+  try {
+    dbHandle = dbModule.openDatabase();
+    dbState = { status: 'ok', reason: null };
+  } catch (err) {
+    dbHandle = null;
+    dbState = { status: err.dbStatus || 'unreadable', reason: err.reason || 'unknown' };
+    appLog(`[db] not opened: ${dbState.status} (${dbState.reason}${SAFE_ERR_CODE.test(String(err.code || '')) ? `, ${err.code}` : ''})`);
+  }
+  return dbHandle;
+}
+
+function restorePreferences() {
     // Restore persisted active model and OpenRouter sub-model preference
     try {
       const { getActiveModel: getPersistedModel } = require('../database/queries');
@@ -150,12 +294,28 @@ function loadModules() {
         } catch (_) {}
       }, 2000);
     } catch (_) {}
-  } catch (err) {
-    console.error('[main] Module load error:', err.message);
-    try { appLog(`[main] Module load error: ${err.stack || err.message}`); } catch (_) {}
-    // App will still open but features dependent on native modules won't work
-    // until VS Build Tools are installed and `npm install` re-run
-  }
+}
+
+// ─── Daily backup (SHELL-P3) ──────────────────────────────────────────────────
+// A little after the start, then every few hours: dailyBackup() takes one only if today has none.
+const BACKUP_FIRST_MS = 15 * 1000;
+const BACKUP_EVERY_MS = 3 * 60 * 60 * 1000;
+let backupTimer = null;
+let backupInterval = null;
+
+function runDailyBackup() {
+  if (!dbHandle || !dbModule || typeof dbModule.dailyBackup !== 'function') return Promise.resolve(null);
+  return dbModule.dailyBackup()
+    .then((r) => {
+      if (r && r.file) appLog(`[db] daily backup made${r.removed.length ? `, ${r.removed.length} older one(s) removed` : ''}`);
+      return r;
+    })
+    .catch((err) => { appLog(`[db] daily backup failed: ${errClass(err)}`); return null; });
+}
+
+function scheduleBackups() {
+  backupTimer = setTimeout(runDailyBackup, BACKUP_FIRST_MS);
+  backupInterval = setInterval(runDailyBackup, BACKUP_EVERY_MS);
 }
 
 let mainWindow = null;
@@ -172,6 +332,9 @@ function createWindow() {
     minHeight: 600,
     frame: false,
     titleBarStyle: 'hidden',
+    // SHELL-P4: Windows' own minimise / maximise / close buttons over the top-right corner (the same height
+    // and colours as the dark title bar), so a page that crashed or froze can still be closed.
+    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: { color: '#09090b', symbolColor: '#a1a1aa', height: 48 } }),
     backgroundColor: '#0d0d14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -187,30 +350,23 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
-  // Pipe renderer errors to crash.log
-  mainWindow.webContents.on('console-message', (_, level, message) => {
-    if (level >= 2 || message.includes('Error') || message.includes('error')) {
-      appLog(`[RENDERER-CONSOLE] ${message}`);
+  // Pipe renderer errors to crash.log. SHELL-P9: their level, error class and source line only, never
+  // their text (it can hold anything that was on the screen).
+  mainWindow.webContents.on('console-message', (_, level, message, line, sourceId) => {
+    if (level >= 2 || /error/i.test(String(message))) {
+      appLog(`[RENDERER-CONSOLE] level ${Number(level) || 0}${rendererErrorWhere(message, sourceId, line)}`);
     }
   });
 
+  // SHELL-P4: a page that died is reloaded, a frozen one is never reloaded behind the teacher's back.
+  crashTimes = [];
+  hang = null;
   mainWindow.webContents.on('render-process-gone', (event, details) => {
-    appLog(`[RENDERER CRASH] reason=${details.reason} exitCode=${details.exitCode}`);
-    appLog(`[RENDERER CRASH] URL=${details.url || 'n/a'}`);
+    appLog(`[RENDERER CRASH] reason=${String(details && details.reason).slice(0, 30)} exitCode=${Number(details && details.exitCode) || 0}`);
+    onRendererGone();
   });
-
-  mainWindow.on('unresponsive', () => {
-    appLog('[WINDOW] unresponsive — waiting 5s then reloading');
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.reload();
-      }
-    }, 5000);
-  });
-
-  mainWindow.on('responsive', () => {
-    appLog('[WINDOW] responsive again');
-  });
+  mainWindow.on('unresponsive', onUnresponsive);
+  mainWindow.on('responsive', onResponsive);
 
   mainWindow.on('closed', () => {
     appLog('[WINDOW] closed');
@@ -291,6 +447,94 @@ function createWindow() {
   if (process.argv.includes('--dev') && !app.isPackaged) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
+}
+
+// " TypeError at chat.js:224" for a renderer error: its class and where, never its text (SHELL-P9).
+function rendererErrorWhere(message, source, line) {
+  const cls = /^\s*(?:Uncaught\s+)?(?:\(in promise\)\s+)?([A-Za-z]{0,40}Error)\b/.exec(String(message || ''));
+  const file = /^[\w.-]{1,80}\.(?:js|html)$/.exec(String(source || '').split(/[?#]/)[0].split(/[\\/]/).pop() || '');
+  return `${cls ? ` ${cls[1]}` : ''}${file ? ` at ${file[0]}:${Number(line) || 0}` : ''}`;
+}
+
+// ─── Window recovery (SHELL-P4) ───────────────────────────────────────────────
+// A page that dies is reloaded, at most twice in a row (crashes more than two minutes apart are not "in
+// a row"); the third asks Reload or Quit in a native message. A window that stops responding is never
+// reloaded behind the teacher's back: after a few seconds FacultyMind asks Wait or Reload, and the
+// question is dropped the moment the page answers again.
+const CRASH_RELOADS = 2;
+const CRASH_WINDOW_MS = 2 * 60 * 1000;
+const HANG_ASK_MS = 5000;
+const HANG_REASK_MS = 20000;
+let crashTimes = [];
+let hang = null;   // { timer, ctrl } while the window is not responding
+
+function onRendererGone() {
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || quitState !== 'idle') return;
+  dropHangQuestion();   // the page is gone: a "not responding" question no longer applies
+  const now = Date.now();
+  crashTimes = crashTimes.filter(t => now - t < CRASH_WINDOW_MS);
+  crashTimes.push(now);
+  if (crashTimes.length <= CRASH_RELOADS) {
+    appLog(`[WINDOW] page reloaded after the crash (${crashTimes.length} in a row)`);
+    win.reload();
+    return;
+  }
+  appLog('[WINDOW] page crashed again: asking Reload or Quit');
+  require('electron').dialog.showMessageBox(win, {
+    type: 'error', title: 'FacultyMind', buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 0, noLink: true,
+    message: "FacultyMind's window stopped working again.",
+    detail: 'Your saved data is safe. Reload to try once more, or quit and open FacultyMind again later.',
+  }).then(({ response }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (response === 1) { appLog('[WINDOW] quit chosen after repeated crashes'); app.quit(); }
+    else { appLog('[WINDOW] reload chosen after repeated crashes'); mainWindow.reload(); }
+  }).catch(() => { /* the window went away */ });
+}
+
+function onUnresponsive() {
+  appLog('[WINDOW] not responding');
+  if (hang || quitState !== 'idle') return;
+  hang = { timer: setTimeout(askAboutHang, HANG_ASK_MS), ctrl: null };
+}
+
+function onResponsive() {
+  if (!hang) return;
+  appLog('[WINDOW] responding again: nothing to do');
+  dropHangQuestion();
+}
+
+// The pending "not responding" check and its question (closed if open), without acting on it
+function dropHangQuestion() {
+  if (!hang) return;
+  clearTimeout(hang.timer);
+  if (hang.ctrl) { try { hang.ctrl.abort(); } catch (_) { /* already closed */ } }
+  hang = null;
+}
+
+function askAboutHang() {
+  const h = hang, win = mainWindow;
+  if (!h) return;
+  if (!win || win.isDestroyed() || quitState !== 'idle') { hang = null; return; }
+  h.timer = null;
+  h.ctrl = new AbortController();
+  appLog('[WINDOW] still not responding: asking Wait or Reload');
+  require('electron').dialog.showMessageBox(win, {
+    type: 'warning', title: 'FacultyMind', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0, noLink: true,
+    signal: h.ctrl.signal,
+    message: 'FacultyMind is not responding.',
+    detail: 'It may be busy with a long task. Wait for it, or reload the window: what is not saved on this screen yet is lost.',
+  }).then(({ response }) => {
+    if (hang !== h) return;   // the page answered meanwhile: the question no longer applies
+    if (response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+      hang = null;
+      appLog('[WINDOW] reload chosen while not responding');
+      mainWindow.reload();
+    } else {
+      h.ctrl = null;
+      h.timer = setTimeout(askAboutHang, HANG_REASK_MS);   // Wait: ask again if it is still stuck
+    }
+  }).catch(() => { if (hang === h) hang = null; });
 }
 
 // ─── BUG-S7: navigation + webview guards ──────────────────────────────────────
@@ -393,7 +637,9 @@ app.whenReady().then(async () => {
     catch (e) { appLog(`[offline-assets] ${e.message}`); }
   }
   loadModules();
-  try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${e.stack || e}`); }
+  writeLogHeader();   // SHELL-P9: the run's header once Ollama has answered (or not); does not hold the start up
+  scheduleBackups();  // SHELL-P3
+  try { await initStudentCrypto(); } catch (e) { appLog(`[student-crypto] ${errSummary(e)}`); }
   createWindow();
   setupIpcHandlers();
   startScheduleNotifyLoop();
@@ -413,8 +659,10 @@ app.whenReady().then(async () => {
 // Closing the window quits everything (Shad, 2026-12-07). DASH's overlay and tray
 // windows mean window-all-closed may never fire, so the cleanup that lived there
 // runs from before-quit instead: once, the quit held until it finishes, capped at
-// 30 s in total. Deleting the decrypted vault/email temp copies comes first, always.
-const QUIT_CAP_MS = 30000;
+// 5 s in total. Deleting the decrypted vault/email temp copies comes first, always.
+// SHELL-P9: quitting makes no AI call. The old "reflect on today" request sent no data, could hold
+// the quit for 30 s offline, and its reply became "memory" in every later prompt.
+const QUIT_CAP_MS = 5000;
 let quitState = 'idle';   // idle -> running -> done
 
 async function quitCleanup() {
@@ -422,23 +670,12 @@ async function quitCleanup() {
   if (scheduleNotifyInterval) clearInterval(scheduleNotifyInterval);
   if (reminderInterval) clearInterval(reminderInterval);
   if (cortexPeriodicInterval) clearInterval(cortexPeriodicInterval);
+  if (backupTimer) clearTimeout(backupTimer);
+  if (backupInterval) clearInterval(backupInterval);
   // DASH 2.0: its windows, tray, talk key, helper processes; its own database is flushed.
-  try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${e.message}`); }
+  try { require('./dash2-host').shutdown(); } catch (e) { appLog(`[dash2] shutdown: ${errClass(e)}`); }
   // The shared Claude Code pool (FacultyMind + DASH): spares killed, prompt files deleted.
   try { require('../modules/ai/claude-pool').closePool(); } catch (_) {}
-
-  try {
-     const aiRouter = require('../modules/ai/model-router');
-     const { storeReflection } = require('../modules/memory/memory-manager');
-     const activeModel = aiRouter.getActiveModel();
-     const { getApiKey, isUsable } = require('../modules/ai/api-key');
-     const apiKey = await getApiKey(keychain || portableConfig, activeModel);
-     if (isUsable(activeModel, apiKey) && dbModule) {
-         // Create daily synthesis
-         const response = await aiRouter.send("Synthesize today's activity, interactions, and any newly established rules. What should you remember for tomorrow?", {}, { apiKey, model: activeModel, systemPrompt: "You are the AI concluding the day. Reflect and store lessons learned. Respond only with the raw text.", maxTokens: 300 });
-         storeReflection(response.text);
-     }
-  } catch(e) { console.error("Reflection failed", e); }
 
   if (dbModule) try { dbModule.close(); } catch (_) {}
   // Terminate Tesseract OCR worker if it was used this session
@@ -452,9 +689,19 @@ app.on('before-quit', (event) => {
   quitState = 'running';
   appLog('[QUIT] cleanup started');
   let capTimer = null;
-  const cap = new Promise(resolve => { capTimer = setTimeout(() => { appLog('[QUIT] cleanup cap reached (30 s)'); resolve(); }, QUIT_CAP_MS); });
-  Promise.race([quitCleanup().catch(e => appLog(`[QUIT] cleanup: ${e.stack || e}`)), cap])
+  const cap = new Promise(resolve => { capTimer = setTimeout(() => { appLog(`[QUIT] cleanup cap reached (${QUIT_CAP_MS / 1000} s)`); resolve(); }, QUIT_CAP_MS); });
+  Promise.race([quitCleanup().catch(e => appLog(`[QUIT] cleanup: ${errSummary(e)}`)), cap])
     .finally(() => { clearTimeout(capTimer); quitState = 'done'; appLog('[QUIT] cleanup done'); app.quit(); });
+});
+
+// SHELL-P9: FacultyMind started again while this one is closing: the launch is not lost, FacultyMind
+// opens again as soon as this process has finished (the single-instance lock goes with it).
+let relaunchQueued = false;
+app.on('second-instance', () => {
+  if (quitState === 'idle' || relaunchQueued) return;
+  relaunchQueued = true;
+  appLog('[QUIT] started again while closing: FacultyMind reopens when the cleanup is done');
+  try { if (typeof app.relaunch === 'function') app.relaunch(); } catch (e) { appLog(`[QUIT] relaunch: ${errClass(e)}`); }
 });
 
 app.on('window-all-closed', () => app.quit());
@@ -585,22 +832,58 @@ function startCortexPeriodicLoop() {
 // launch / onboarding) there is nothing to lock.
 const LOCK_EXEMPT_CHANNELS = new Set([
   'auth:is-first-launch', 'auth:setup-pin', 'auth:verify-pin', 'auth:session', 'auth:reset-session-timer',
-  'settings:get', 'ai:get-active-model', 'ai:check-ollama',
+  'settings:get', 'ai:get-active-model', 'ai:check-ollama', 'db:status',
 ]);
+// SHELL-P3: the recovery screen's channels answer only while there is no usable database.
+const RECOVERY_CHANNELS = new Set(['db:import', 'db:open-folder', 'db:start-fresh']);
 
 function isLocked() {
+  // SHELL-P3: no readable database means no PIN to check: only the lock and recovery screens answer.
+  if (dbState.status !== 'ok') return true;
   if (!auth || auth.isSessionActive()) return false;
   try { return !!dbHandle && !auth.isFirstLaunch(dbHandle); } catch (_) { return true; }
+}
+
+// SHELL-P9: a failed IPC call leaves one line in the log: the channel and the error class (with where it
+// was thrown), or the error code of a failure the handler returned. Never the payload, never the message.
+const ipcLastLogged = new Map();   // channel -> { line, at }: the same failure once a minute at most
+function logIpcFailure(channel, what) {
+  try {
+    const line = `[IPC] ${channel} ${what}`;
+    const last = ipcLastLogged.get(channel);
+    if (last && last.line === line && Date.now() - last.at < 60 * 1000) return;
+    ipcLastLogged.set(channel, { line, at: Date.now() });
+    appLog(line);
+  } catch (_) { /* never in the way of the answer */ }
+}
+function noteIpcResult(channel, r) {
+  if (!r || typeof r !== 'object' || r.ok !== false || r.locked || r.canceled || r.needsPassphrase) return;
+  if (typeof r.error !== 'string' || r.error === 'Cancelled') return;
+  const code = /^([A-Z][A-Z0-9_]{2,40}):/.exec(r.error) || /^([A-Za-z]{0,40}Error)\b/.exec(r.error);
+  logIpcFailure(channel, `returned an error${code ? ` (${code[1]})` : ''}`);
+}
+function watchIpc(channel, out) {
+  if (out && typeof out.then === 'function') {
+    return out.then(
+      (r) => { noteIpcResult(channel, r); return r; },
+      (e) => { logIpcFailure(channel, `threw ${errClass(e)}${errWhere(e)}`); throw e; });
+  }
+  noteIpcResult(channel, out);
+  return out;
 }
 
 function guardIpcWhileLocked() {
   if (ipcMain.__lockGuarded) return;
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, (event, ...args) => {
-    if (!LOCK_EXEMPT_CHANNELS.has(channel) && isLocked()) {
+    const recovery = RECOVERY_CHANNELS.has(channel) && dbState.status !== 'ok';
+    if (!LOCK_EXEMPT_CHANNELS.has(channel) && !recovery && isLocked()) {
       return { ok: false, locked: true, error: 'FacultyMind is locked. Enter your PIN to continue.' };
     }
-    return fn(event, ...args);
+    let out;
+    try { out = fn(event, ...args); }
+    catch (e) { logIpcFailure(channel, `threw ${errClass(e)}${errWhere(e)}`); throw e; }
+    return watchIpc(channel, out);
   });
   ipcMain.__lockGuarded = true;
 }
@@ -618,14 +901,20 @@ function setupIpcHandlers() {
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
+  // SHELL-P3: true only when the database really is new. A database that could not be opened or read is
+  // never a first launch (onboarding would offer a new PIN over the teacher's data): the renderer shows
+  // the recovery screen from db:status instead.
   ipcMain.handle('auth:is-first-launch', () => {
-    if (!dbHandle) { appLog('[AUTH] isFirstLaunch: dbHandle is null — returning true'); return true; }
+    if (!dbHandle || dbState.status !== 'ok' || !auth) {
+      appLog(`[AUTH] isFirstLaunch: no usable database (${dbState.status}), returning false`);
+      return false;
+    }
     try {
       const result = auth.isFirstLaunch(dbHandle);
       appLog(`[AUTH] isFirstLaunch: ${result}`);
       return result;
     }
-    catch (e) { appLog(`[AUTH] isFirstLaunch ERROR: ${e.message} — returning true`); return true; }
+    catch (e) { appLog(`[AUTH] isFirstLaunch failed (${errClass(e)}), returning false`); return false; }
   });
 
   // BUG-A3: a PIN can be created freely only on first launch; changing it
@@ -2521,17 +2810,81 @@ function setupIpcHandlers() {
         if (bundle) studentCrypto.markBackedUp(dbHandle);
       }
       return { ok: true, path: result.filePath };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: friendlyDbError(e, 'The export did not finish. Try again, or choose another folder.') }; }
+  });
+
+  // ── Database status and recovery (SHELL-P3) ───────────────────────────────
+  // The renderer reads db:status first: anything but 'ok' gets the recovery screen (restore a daily
+  // backup or an exported file, open the data folder, start fresh), never onboarding.
+  const ENGINE_MISSING = 'Part of FacultyMind did not load, so it cannot open a database. Reinstall FacultyMind; your data folder is not touched.';
+  function dataFolder() {
+    try {
+      const missing = dbModule && dbModule.missingCustomDbPath();
+      return path.dirname(missing || (dbModule ? dbModule.getDbPath() : path.join(app.getPath('userData'), 'facultymind.db')));
+    } catch (_) { return app.getPath('userData'); }
+  }
+  // Plain words for what went wrong with the database file (B-15: no raw ENOENT / SqliteError text)
+  function friendlyDbError(e, fallback) {
+    const code = String((e && e.code) || '');
+    if (/^(EBUSY|EPERM|EACCES)$/.test(code) || /^SQLITE_(BUSY|LOCKED|CANTOPEN|READONLY|PERM)/.test(code)) {
+      return 'Windows did not let FacultyMind change the database file. Close any program that may be using it (a backup or an antivirus scan) and try again.';
+    }
+    if (code === 'ENOSPC' || /^SQLITE_FULL/.test(code)) return 'The disk is full. Free some space and try again.';
+    if (/^SQLITE_(CORRUPT|NOTADB)/.test(code) || (e && e.dbStatus === 'damaged')) return 'That database is damaged, so it was not used.';
+    return fallback;
+  }
+
+  ipcMain.handle('db:status', () => {
+    let backups = [];
+    try { if (dbModule) backups = dbModule.listBackups().map(b => ({ name: b.name, date: b.date, size: b.size })); } catch (_) { /* none */ }
+    return { ok: true, status: dbState.status, reason: dbState.reason || null, folder: dataFolder(), backups };
+  });
+
+  ipcMain.handle('db:open-folder', async () => {
+    try {
+      let dir = dataFolder();
+      if (!fs.existsSync(dir)) dir = app.getPath('userData');
+      const err = await require('electron').shell.openPath(dir);
+      return err ? { ok: false, error: 'Windows could not open the folder.' } : { ok: true, folder: dir };
+    } catch (_) { return { ok: false, error: 'Windows could not open the folder.' }; }
+  });
+
+  // "Start fresh": the file that could not be used is renamed facultymind.db.damaged-<date> beside the new
+  // one (a missing data folder is forgotten instead). Nothing is deleted.
+  ipcMain.handle('db:start-fresh', async () => {
+    if (dbState.status === 'ok') return { ok: false, error: 'Your database is working, so there is nothing to start fresh from.' };
+    if (!dbModule) return { ok: false, error: ENGINE_MISSING };
+    try {
+      const { kept, forgotten } = dbModule.startFresh();
+      dbHandle = dbModule.getDb();
+      dbState = { status: 'ok', reason: null };
+      appLog(`[db] started fresh${kept ? ', the old file kept beside the new one' : ''}${forgotten ? ', the missing data folder forgotten' : ''}`);
+      await initStudentCrypto();
+      if (aiRouter) restorePreferences();
+      return { ok: true, kept };
+    } catch (e) {
+      dbHandle = null;
+      if (e && e.dbStatus) dbState = { status: e.dbStatus, reason: e.reason || 'unknown' };
+      appLog(`[db] start fresh failed: ${errClass(e)}`);
+      return { ok: false, status: dbState.status, error: friendlyDbError(e, 'FacultyMind could not start fresh. Nothing was deleted.') };
+    }
   });
 
   // Two steps when the file needs its key: the first call picks and checks the
   // file; if a passphrase is needed it returns needsPassphrase and the renderer
   // calls again with it. The current DB is only replaced once the key is known.
+  // SHELL-P3: also from the recovery screen, with no live database: opts.backup names one of the daily
+  // backups (a name from db:status, never a path), and the file that could not be used is moved aside.
   let pendingImport = null;
   ipcMain.handle('db:import', async (_, opts = {}) => {
-    if (!dbHandle) return { ok: false, error: 'Database not available' };
+    if (!dbModule) return { ok: false, error: ENGINE_MISSING };
+    opts = opts || {};
     try {
       let file = opts.passphrase ? pendingImport : null;
+      if (!file && opts.backup) {
+        file = dbModule.backupPath(String(opts.backup));
+        if (!file) return { ok: false, error: 'That backup is no longer on this computer.' };
+      }
       if (!file) {
         const { dialog } = require('electron');
         const result = await dialog.showOpenDialog(mainWindow, {
@@ -2544,12 +2897,13 @@ function setupIpcHandlers() {
       }
       pendingImport = null;
 
-      // Inspect the file before touching the current DB
+      // Inspect the file before touching the current DB (SHELL-P3: a copy that fails its check is never used)
       const Database = require('better-sqlite3');
       let fp, bundleJson;
       try {
         const cand = new Database(file, { readonly: true, fileMustExist: true });
         try {
+          if (cand.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('damaged copy');
           cand.prepare('SELECT COUNT(*) FROM students').get();
           fp = studentCrypto.dbFingerprint(cand);
           bundleJson = cand.prepare('SELECT value FROM settings WHERE key=?').get(studentCrypto.RECOVERY_SETTING)?.value ?? null;
@@ -2566,26 +2920,45 @@ function setupIpcHandlers() {
         catch (e) { pendingImport = file; return { ok: false, needsPassphrase: true, error: e.message }; }
       }
 
-      // Replace the DB, keeping the old one until the key is stored
-      const fs = require('fs');
+      // Replace the DB, keeping the old one until the key is stored. SHELL-P3: with no live database
+      // (damaged, missing or unreadable) the old file is moved aside as facultymind.db.damaged-<date>,
+      // never deleted, and a missing data folder is forgotten (the restore goes to the standard folder).
+      const wasOpen = !!dbHandle;
+      const forgotten = !wasOpen && dbState.reason === 'folder-missing' ? dbModule.forgetMissingFolder() : null;
       const dbPath = dbModule.getDbPath();
       const prev = `${dbPath}.pre-import`;
+      let aside = null;
       dbModule.close();
-      fs.copyFileSync(dbPath, prev);
+      dbHandle = null;
+      try {
+        if (wasOpen) fs.copyFileSync(dbPath, prev);
+        else aside = dbModule.moveAside(dbPath);
+      } catch (e) {
+        if (forgotten) dbModule.saveCustomDbPath(forgotten);
+        if (openDb()) await initStudentCrypto();
+        return { ok: false, error: friendlyDbError(e, 'The database could not be replaced. Your data was not changed.') };
+      }
       // Undo: old DB file back, and the old key back in the keychain
       const rollback = async (result) => {
         try { dbModule.close(); } catch (_) {}
-        fs.copyFileSync(prev, dbPath);
-        fs.rmSync(prev, { force: true });
+        dbHandle = null;
+        for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
+        if (wasOpen) {
+          fs.copyFileSync(prev, dbPath);
+          fs.rmSync(prev, { force: true });
+        } else {
+          fs.rmSync(dbPath, { force: true });   // the copy that did not work; the old file comes back
+          dbModule.restoreAside(aside, dbPath);
+          if (forgotten) dbModule.saveCustomDbPath(forgotten);
+        }
         if (newKey && current) await keychain.setKey(studentCrypto.KEY_SERVICE, current).catch(() => {});
-        dbHandle = dbModule.openDatabase();
-        await initStudentCrypto();
+        if (openDb()) await initStudentCrypto();
         return result;
       };
       try {
         fs.copyFileSync(file, dbPath);
         for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
-        dbHandle = dbModule.openDatabase();
+        if (!openDb()) throw new Error('the restored database did not open');
         dbHandle.prepare('DELETE FROM settings WHERE key=?').run(studentCrypto.RECOVERY_SETTING);
         if (newKey) {
           const r = await studentCrypto.installKey(dbHandle, keychain, newKey);
@@ -2593,11 +2966,13 @@ function setupIpcHandlers() {
         }
         await initStudentCrypto();
       } catch (e) {
-        return rollback({ ok: false, error: e.message });
+        return rollback({ ok: false, error: friendlyDbError(e, 'The database could not be restored. Your data was not changed.') });
       }
-      fs.rmSync(prev, { force: true });
+      if (wasOpen) fs.rmSync(prev, { force: true });
+      else if (aiRouter) restorePreferences();   // the restored database's model choices, as at a start
+      appLog(`[db] database restored from ${opts.backup ? 'a daily backup' : 'a file'}${aside ? ', the old file kept beside it' : ''}`);
       return { ok: true };
-    } catch (e) { return { ok: false, error: e.message }; }
+    } catch (e) { return { ok: false, error: friendlyDbError(e, 'The database could not be restored. Your data was not changed.') }; }
   });
 
   // ── Student data key: status, recovery file ───────────────────────────────
@@ -2674,7 +3049,8 @@ function setupIpcHandlers() {
 
   ipcMain.on('cortex:log', (_, { eventType, module: mod, payload }) => {
     if (eventType === 'renderer_error') {
-      appLog(`[RENDERER] ${mod}: ${JSON.stringify(payload)}`);
+      // SHELL-P9: the error's class and where it happened, never its text
+      appLog(`[RENDERER] ${/^[\w-]{1,30}$/.test(String(mod)) ? mod : 'page'}:${rendererErrorWhere(payload && payload.message, payload && payload.source, payload && payload.line) || ' error'}`);
     }
     if (!dbHandle) return;
     try {
