@@ -92,21 +92,25 @@ function emailText(e) {
   return String(e.text || htmlText(e.html) || e.snippet || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Same test as email:summarize (main.js): a student's email is read by the local model only. */
-function isStudentEmail(e, body) {
-  const addr = String(e.from_email || '').toLowerCase();
-  const subject = e.subject || '';
-  let quick = null;
-  try { quick = require('./notifications').quickCategory({ subject, snippet: body.slice(0, 1000), from_email: addr }); } catch (_) { quick = null; }
-  // Shad (2026-12-09): replies may use Claude for ordinary mail ("the user will see the draft"), so only a
-  // real student identifier (ID, or a name/ID in the student table) keeps it local, not words like "marks".
-  let piiHit = true;   // can't check -> treat as student data (fail closed)
-  try { piiHit = require('../security/pii-guard').hasStudentIdentifier(`${subject}\n${body}`); } catch (_) { piiHit = true; }
-  return quick === 'Students'
-    || /@(s|std)\.diu\.edu\.bd$/.test(addr)
-    || (/@diu\.edu\.bd$/.test(addr) && /\d/.test(addr.split('@')[0]))
-    || /\b\d{3}-\d{2}-\d{3,5}\b/.test(`${addr} ${subject} ${body}`)
-    || piiHit;
+// EMAIL-P8 (D23): one rule for "student mail", shared by the email files (student-mail.js). A student's mail
+// is drafted by the local model only. Shad (2026-12-09): ordinary mail may use the cloud model ("the user will
+// see the draft"), so words like "marks" alone do not count; a real identifier, a student address or the
+// local classifier's "Students" label does.
+const SM = require('./student-mail');
+
+/** The category the inbox gave this email (instant rule or local classifier), when it is in view. */
+function labelOf(id) {
+  const row = recentList().find(e => e && e.id === id);
+  if (row && row.ai_category) return row.ai_category;
+  const f = focus.get();
+  return f && f.id === id ? f.ai_category || null : null;
+}
+/** Has the local classifier labelled mail from this address as a student's? */
+const labelledStudent = (address) => recentList().some(e => e && e.ai_category === 'Students' && String(e.from_email || '').toLowerCase() === address);
+
+/** A student's email is read by the local model only. */
+function isStudentEmail(e, body, recipients = []) {
+  return SM.isStudentMail({ ...e, ai_category: e.ai_category || labelOf(e.id) }, { text: body, recipients });
 }
 
 const isBangla = (s) => (String(s).match(/[ঀ-৿]/g) || []).length > 20;
@@ -179,7 +183,7 @@ function startDraft(email, body = '', { self = new Set() } = {}) {
     subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     body: String(body || ''),
     status: 'draft',
-    student: isStudentEmail(email, text),
+    student: isStudentEmail(email, text, r.list),
     lang: isBangla(text) ? 'Bangla' : 'English',
     original: text.slice(0, 4000),
     touchedAt: state.now(),
@@ -190,11 +194,11 @@ function startDraft(email, body = '', { self = new Set() } = {}) {
 /** EMAIL-SEND: a fresh email (no thread) to one address. Replaces any older draft. */
 function startNewDraft({ to, toName, subject, saying = '' }) {
   const addr = String(to || '').trim().toLowerCase();
-  let student = false;
-  try { student = require('../security/pii-guard').hasStudentIdentifier(`${saying}\n${subject || ''}\n${addr}`); } catch (_) { student = true; }
-  if (/@(s|std)\.diu\.edu\.bd$/i.test(addr) || (/@diu\.edu\.bd$/i.test(addr) && /\d/.test(addr.split('@')[0]))) student = true;
   const name = String(toName || '').replace(/^(?:the|my)\s+/i, '').trim();
   const recipients = [{ name: name && name.toLowerCase() !== addr ? name : '', address: addr }];
+  // to a student (their address, a name or ID from the student table, or mail the local classifier labelled a
+  // student's): the local model only
+  const student = SM.isStudentMail({ subject }, { text: `${saying}\n${toName || ''}`, recipients }) || labelledStudent(addr);
   state.draft = {
     kind: 'new',
     draftId: newId(),
@@ -584,7 +588,7 @@ async function revise(instruction, { db, aiRouter, apiKey, activeModel } = {}) {
   const d = pending();
   if (!d) return { text: 'There is no reply draft open right now. Say "reply to it" after opening an email.' };
   // the teacher's own words can name a student too: then the local model only
-  try { if (require('../security/pii-guard').hasStudentIdentifier(instruction)) d.student = true; } catch (_) { d.student = true; }
+  if (SM.hasStudentIdentifier(instruction)) d.student = true;
   const signer = teacherName(db);
   const dictated = /^(?:write|dictate|type|reply)\s*[:\-–]\s*/i.test(instruction) || /^(?:dear|assalamu|as-?salamu|respected)\b/i.test(instruction);
   const ask = (d.kind === 'new'
@@ -785,7 +789,7 @@ function updatePendingText(draftId, text) {
   if (!body.trim()) return { ok: false, error: 'The draft cannot be empty. Press Discard to drop it.' };
   if (body.length > MAX_BODY) return { ok: false, error: `The draft is too long (more than ${MAX_BODY} characters).` };
   // the teacher's own words can name a student: a later AI rewrite of this text stays on the local model
-  try { if (require('../security/pii-guard').hasStudentIdentifier(body)) d.student = true; } catch (_) { d.student = true; }
+  if (SM.hasStudentIdentifier(body)) d.student = true;
   const fresh = setBody(body);
   const c = card(fresh, 'Your edited draft.');
   return { ok: true, draftId: fresh.draftId, text: c.text, buttons: c.buttons };

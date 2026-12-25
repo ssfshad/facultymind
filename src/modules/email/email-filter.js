@@ -96,10 +96,13 @@ function parseFilterCommand(text, now = Date.now()) {
 }
 
 // The category an email counts as for filtering.
+// EMAIL-P8 (D23): with no category yet, a student's address still makes it a student email (student-mail.js),
+// so "only student mails today" does not hold back students writing from @diu.edu.bd while the model is off.
 function categoryOf(e) {
   if (e && e.ai_category) return e.ai_category;
   const labels = (e && e.labels) || [];
   if (labels.includes('CATEGORY_PROMOTIONS') || labels.includes('CATEGORY_SOCIAL')) return 'Advertisement';
+  if (e && require('./student-mail').isStudentAddress(e.from_email)) return 'Students';
   return null;
 }
 

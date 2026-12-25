@@ -54,8 +54,14 @@ function fakeGmail(mails) {
   };
 }
 
-// pii-guard reads the seeded demo student table (so it can tell, instead of failing closed)
-const { db: studentDb } = h.freshDb();
+// pii-guard reads a small student table (so it can tell, instead of failing closed). In memory: the seeded
+// template database takes long to build on a busy machine, and pii-guard reads only these columns.
+const studentDb = (() => {
+  const db = new (require('better-sqlite3'))(':memory:');
+  db.exec('CREATE TABLE students (id INTEGER PRIMARY KEY, course_id INTEGER, student_id_anon TEXT, name_anon TEXT, enrollment_no_anon TEXT, name_enc TEXT, student_id_enc TEXT, enrollment_no_enc TEXT)');
+  db.prepare("INSERT INTO students (course_id, student_id_anon, name_anon, enrollment_no_anon, name_enc) VALUES (1, 'S901', 'Student_S901', 'E901', 'Tahmid Anwar')").run();
+  return db;
+})();
 h.src('modules/security/pii-guard').setDbSource(() => studentDb);
 
 let sent, ai, deps, inbox, all;

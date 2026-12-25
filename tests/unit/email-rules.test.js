@@ -3,8 +3,8 @@
 // "mute X", "make the dean a VIP", "remove X from my VIPs", "what are my email rules", "clear my email rules"
 // are read by code and kept in email_rules; notifications.visible() (the inbox list, the banner and new-email
 // alerts) follows them; a VIP passes every filter. No rule sentence reaches any model (a teacher's words can
-// name a student). Real database module (temp userData), fake Gmail backend, spy model router.
-// Every person, address and message here is invented.
+// name a student). The rule tables of migration 001 in memory, served through database/db's getDb() (the call
+// rule-engine makes, BUG-ER1); fake Gmail backend; spy model router. Every person, address and message is invented.
 
 const h = require('../helpers/harness');
 const { test, describe, before, beforeEach } = require('node:test');
@@ -31,7 +31,11 @@ const ids = (list) => list.map(e => e.id);
 
 let R, notif, ai;
 before(() => {
-  h.src('database/db').openDatabase();   // what main.js does at boot: rule-engine uses that one connection
+  // the two tables of migration 001 the rules live in; rule-engine asks database/db for the open connection
+  const mem = new (require('better-sqlite3'))(':memory:');
+  mem.exec(`CREATE TABLE email_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, rule_json TEXT NOT NULL, active INTEGER DEFAULT 1, expires_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+            CREATE TABLE vip_senders (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, added_at TEXT DEFAULT (datetime('now')));`);
+  h.src('database/db').getDb = () => mem;
   R = h.src('modules/email/rule-engine');
   notif = h.src('modules/email/notifications');
 });

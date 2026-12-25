@@ -41,22 +41,105 @@ Schema: [{"id":"...","category":"...","priority":"...","summary":"..."}]`;
 
 /**
  * Perform batch AI classification on an array of raw emails.
+ *
+ * EMAIL-P8 (audit D7/D8, 2026-12-25):
+ *  - the reply is validated: only the six categories and three priorities count. An email whose entry is
+ *    missing, garbled or outside the six keeps its instant category (or stays unclassified) and is tried
+ *    again later; it is never relabelled "Personal". Object-wrapped arrays ({"emails":[…]}) and JSON in
+ *    prose are read (src/utils/json-loose.js).
+ *  - when the local model is not there (LOCAL_ONLY_UNAVAILABLE, or it cannot be reached) the classifier
+ *    backs off: 2, 4, 8 … up to 30 minutes with no model call, unless the local model answers its ping
+ *    again. shouldClassify(aiRouter) says whether it would try, so a caller can skip fetching bodies too.
+ *  - entries the model classified carry ai_classified: true; the instant ones returned untouched do not.
  */
+const { parseJsonLoose } = require('../../utils/json-loose');
+
 const BATCH_SIZE = 10; // classify in chunks so model doesn't lose focus
 const BODY_CAP = 900;  // characters of body per email in the prompt (EMAIL-CAT)
+const CATEGORIES = ['Students', 'Work', 'OTP', 'Advertisement', 'Payments', 'Personal'];
+const PRIORITIES = ['HIGH', 'NORMAL', 'LOW'];
+
+/** One of the six categories (case and a plural "s" forgiven), else null. */
+function validCategory(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return null;
+  return CATEGORIES.find((c) => { const k = c.toLowerCase(); return s === k || s === k.replace(/s$/, '') || s === `${k}s`; }) || null;
+}
+/** One of the three priorities, else null. */
+function validPriority(v) {
+  const s = String(v == null ? '' : v).trim().toUpperCase();
+  return PRIORITIES.includes(s) ? s : null;
+}
+
+/** The first balanced [...] in the text, parsed, or null. */
+function firstArray(s) {
+  const start = s.indexOf('[');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '[') depth++;
+    else if (ch === ']' && --depth === 0) {
+      try { const a = JSON.parse(s.slice(start, i + 1)); return Array.isArray(a) ? a : null; } catch (_) { return null; }
+    }
+  }
+  return null;
+}
+
+/** The entries of the model's reply: a bare array, an array in prose, or an object wrapping one. Throws when there is no JSON. */
+function entriesOf(text) {
+  const s = String(text == null ? '' : text).replace(/```(?:json)?/gi, '').trim();
+  let v;
+  try { v = JSON.parse(s); } catch (_) {
+    const a = s.indexOf('['), o = s.indexOf('{');
+    v = a >= 0 && (o < 0 || a < o) ? firstArray(s) : null;
+    if (v == null) v = parseJsonLoose(s);   // {"emails": [...]} with prose around it
+  }
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') {
+    const inner = Object.values(v).find(Array.isArray);
+    if (inner) return inner;
+    if (v.id != null) return [v];
+  }
+  return [];
+}
+
+// D8: no local model -> back off instead of trying (and re-downloading bodies) on every poll. While backing off,
+// the only check is model-router's own local ping (isOllamaAvailable, cached 60 s); the moment the local model
+// answers, classifying resumes.
+const BACKOFF_MIN_MS = 2 * 60 * 1000;
+const BACKOFF_MAX_MS = 30 * 60 * 1000;
+const backoff = { failures: 0, until: 0, now: () => Date.now() };
+function readyToClassify(now = backoff.now()) { return now >= backoff.until; }
+function backoffState() { return { failures: backoff.failures, until: backoff.until }; }
+function resetBackoff({ now } = {}) { backoff.failures = 0; backoff.until = 0; backoff.now = typeof now === 'function' ? now : () => Date.now(); }
+function unavailable(err) {
+  const s = `${(err && err.code) || ''} ${(err && err.message) || ''}`;
+  return /LOCAL_ONLY_UNAVAILABLE|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|socket hang up|not running/i.test(s);
+}
+/**
+ * Should a classification be tried now? false while backing off and the local model still does not answer.
+ * Callers that fetch email bodies for the classifier should ask this first (notifications.classifyInBackground).
+ */
+async function shouldClassify(aiRouter) {
+  if (readyToClassify()) return true;
+  let up = false;
+  try { up = !!(aiRouter && typeof aiRouter.isOllamaAvailable === 'function' && await aiRouter.isOllamaAvailable()); } catch (_) { up = false; }
+  if (up) { backoff.failures = 0; backoff.until = 0; }
+  return up;
+}
 
 async function classifyBatch(aiRouter, emails, apiKey, activeModel) {
   if (!emails || emails.length === 0) return [];
-
+  if (!await shouldClassify(aiRouter)) return emails;   // backing off: no model call, instant categories stay
   const results = [];
-
-  // Process in chunks
   for (let i = 0; i < emails.length; i += BATCH_SIZE) {
     const chunk = emails.slice(i, i + BATCH_SIZE);
-    const classified = await classifyChunk(aiRouter, chunk, apiKey, activeModel);
-    results.push(...classified);
+    if (!readyToClassify()) { results.push(...chunk); continue; }   // the model went away during this batch: no more calls
+    results.push(...await classifyChunk(aiRouter, chunk, apiKey, activeModel));
   }
-
   return results;
 }
 
@@ -67,44 +150,52 @@ async function classifyChunk(aiRouter, emails, apiKey, activeModel) {
     return `ID: ${e.id}\nFrom: ${e.from_name} <${e.from_email}>\nSubject: ${e.subject}\nBody: ${body}`;
   }).join('\n\n---\n\n');
 
+  let response;
   try {
     // Student emails carry names/IDs: local model only (S2 local-only policy)
-    const response = await aiRouter.send(batchList, {}, {
+    response = await aiRouter.send(batchList, {}, {
       apiKey,
       model: activeModel,
       localOnly: true,
       systemPrompt: CATEGORY_SYSTEM_PROMPT,
       maxTokens: 1200,
     });
-
-    let parsed = [];
-    try {
-      const clean = response.text.replace(/```json\n?/g, '').replace(/```/g, '').trim();
-      parsed = JSON.parse(clean);
-      if (!Array.isArray(parsed)) parsed = [];
-    } catch (err) {
-      // DASH-UI8: no content in logs (the reply holds email summaries; V8's JSON.parse
-      // message quotes the input too), so only the error type and the reply length.
-      console.error('[EmailClassifier] Parse error:', err.name, '| reply length:', String(response.text || '').length);
-      return emails;   // BUG-EM2: unparsed → keep the instant category, try again next sync
-    }
-
-    return emails.map(e => {
-      const r = parsed.find(p => p.id === e.id);
-      return {
-        ...e,
-        ai_category: r?.category  || 'Personal',
-        ai_priority: r?.priority  || 'NORMAL',
-        ai_summary:  r?.summary   || e.snippet || '',
-      };
-    });
-
   } catch (err) {
-    console.error('[EmailClassifier] Router error:', err.message);
+    console.error('[EmailClassifier] Router error:', err && err.code ? err.code : (err && err.name) || 'error');
+    if (unavailable(err)) {
+      backoff.failures++;
+      backoff.until = backoff.now() + Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** (backoff.failures - 1));
+    }
     return emails;     // no AI (e.g. local model down) → keep the instant category
   }
+  backoff.failures = 0; backoff.until = 0;
+
+  let entries;
+  try {
+    entries = entriesOf(response && response.text);
+  } catch (err) {
+    // DASH-UI8: no content in logs (the reply holds email summaries; V8's JSON.parse
+    // message quotes the input too), so only the error type and the reply length.
+    console.error('[EmailClassifier] Parse error:', err.name, '| reply length:', String((response && response.text) || '').length);
+    return emails;   // BUG-EM2: unparsed → keep the instant category, try again next sync
+  }
+
+  const byId = new Map();
+  for (const p of entries) if (p && p.id != null) byId.set(String(p.id).trim(), p);
+  return emails.map(e => {
+    const r = byId.get(String(e.id));
+    const category = r && validCategory(r.category);
+    if (!category) return e;   // D7: missing, garbled or not one of the six -> the instant category (or none) stays
+    return {
+      ...e,
+      ai_category: category,
+      ai_priority: validPriority(r.priority) || validPriority(e.ai_priority) || 'NORMAL',
+      ai_summary: typeof r.summary === 'string' && r.summary.trim() ? r.summary.trim().slice(0, 300) : (e.snippet || ''),
+      ai_classified: true,
+    };
+  });
 }
 
 module.exports = {
-  classifyBatch
+  classifyBatch, validCategory, validPriority, entriesOf, readyToClassify, shouldClassify, backoffState, resetBackoff, CATEGORIES, PRIORITIES,
 };
