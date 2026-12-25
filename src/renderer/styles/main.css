@@ -3803,20 +3803,5 @@ html.theme-transitioning *::after {
 .rt-row input[type="checkbox"], .rt-replace input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: 0 0 auto; }
 .modal-card.rt-card { max-width: 580px; }
 
-/* ── BLOOM-UI (2026-12-25): Syllabus Doctor findings and outcome statuses (renderer/js/blooms.js) ── */
-/* "Not taught in any week" is a firm finding (red); "Please check" is never worded as a fact (amber). */
-.fm-gap-card.not-covered { background: var(--fm-gap-bg); border: 1px solid rgba(255,59,48,0.2); }
-.fm-gap-card.not-covered::before { background: var(--fm-gap-text); }
-.fm-gap-card.to-check { background: var(--fm-warn-bg); border: 1px dashed rgba(255,165,0,0.35); }
-.fm-gap-card.to-check::before { background: var(--fm-warn-text); }
-.fm-gap-type-badge.not-covered { background: var(--fm-gap-bg); color: var(--fm-gap-text); }
-.fm-gap-type-badge.to-check { background: var(--fm-warn-bg); color: var(--fm-warn-text); }
-.syl-gap-terms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
-.syl-gap-terms-label { font-size: 11px; font-weight: 600; color: var(--text-dim); margin-right: 2px; }
-.fm-co-row.syl-co-row { grid-template-columns: 60px 1fr auto; }
-.syl-co-reason { display: block; margin-top: 3px; font-size: 11px; color: var(--text-dim); opacity: 0.85; }
-.syl-ai-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: var(--fm-radius-pill); background: var(--fm-warn-bg); color: var(--fm-warn-text); font-size: 10px; font-weight: 700; }
-.fm-status-check { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: var(--fm-warn-bg); color: var(--fm-warn-text); font-size: 11px; font-weight: 700; white-space: nowrap; }
-.fm-status-unchecked { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--fm-radius-pill); background: rgba(142,142,147,0.14); color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
-.syl-co-row .fm-status-ok, .syl-co-row .fm-status-gap { white-space: nowrap; }
-/* Question-paper table (BLOOM-ROWS): its rules now live in design.css, section HERO-TABLE */
+/* BLOOM-UI Syllabus Doctor statuses and BLOOM-ROWS question-paper table: their rules now live in design.css
+   (sections "Pass 2" and "HERO-TABLE"), in the design layer's tokens for both themes */
