@@ -312,7 +312,9 @@ function initOnboarding() {
     const geminiKey = document.getElementById('key-gemini').value.trim();
     const err       = document.getElementById('onboard-key-error');
 
-    if (!claudeKey) { showError(err, 'Claude API key is required to use AI features'); return; }
+    // SWEEP-ONBOARD (B-4): the default AI is the Claude login on this computer, which needs no key, yet
+    // this step refused to go on without an sk-ant- key ("required to use AI features"). Keys are
+    // optional now; a key that is typed is still checked for its shape before it is saved.
 
     // Format validation (QA-005)
     if (claudeKey && !claudeKey.startsWith('sk-ant-')) {

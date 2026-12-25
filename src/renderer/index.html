@@ -85,9 +85,9 @@
       <!-- Step 2: API Keys -->
       <div id="onboard-step-keys" class="onboard-card hidden">
         <h2>Connect Your AI Models</h2>
-        <p>Enter your API keys. They are stored securely in Windows Credential Manager — never in any file.</p>
+        <p>FacultyMind uses your Claude login on this computer by default, so these keys are optional. A key you enter is kept in Windows Credential Manager, never in a file.</p>
         <div class="key-field">
-          <label>Anthropic (Claude) API Key <span class="badge-default">Default</span></label>
+          <label>Anthropic (Claude) API Key <span class="badge-default">Optional</span></label>
           <input type="password" id="key-claude" placeholder="sk-ant-..." autocomplete="off" />
         </div>
         <div class="key-field">
@@ -100,7 +100,7 @@
         </div>
         <div id="onboard-key-error" class="error-msg hidden"></div>
         <button class="btn-primary" id="btn-save-keys">Save &amp; Launch FacultyMind →</button>
-        <button class="btn-ghost" id="btn-skip-keys">Skip for now (limited functionality)</button>
+        <button class="btn-ghost" id="btn-skip-keys">Skip: use my Claude login</button>
       </div>
     </div>
   </div>
