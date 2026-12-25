@@ -117,7 +117,9 @@ The owner can reverse any of these; each is the cautious reading of `.claude/CLA
    into a prompt unseen.
 10. Email rules are read by code only: a teacher's sentence can name a student.
 11. No provider the teacher did not choose is used as a fallback (OpenRouter), in any module.
-12. **Claude first, local as backup, for the Bloom's questions the rules are unsure of**: the held-out numbers
+12. **Claude first, local as backup, for the Bloom's questions the rules are unsure of** (to switch it off for one
+    start of the app, for example on stage with Wi-Fi on: set the environment variable `FM_BLOOMS_CLOUD_PASS=0`;
+    with Wi-Fi off nothing is sent anyway): the held-out numbers
     favour it (23 of 23 against 17 of 23 for rules alone, also with the one-request form the app sends) though the
     dev set could not show a gain.
 13. Portable Mode is hidden (it never worked); first-launch API keys are optional (the Claude login is the default).

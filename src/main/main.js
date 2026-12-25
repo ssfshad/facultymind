@@ -199,6 +199,14 @@ function restorePreferences() {
         aiRouter.setOnlineCheck(createOnlineCheck({ isOnline, probe: tcpProbe({ host: aiRouter.CLOUD_PROBE_HOST, port: 443 }) }));
       } catch (_) { /* no check: the router behaves as before */ }
     }
+    // AI-ROUTE-SWITCH: the setting 'blooms_cloud_pass' = '0' keeps the Bloom's check on rules and the local model
+    // (no question text to a cloud model). Read at every analysis, so it needs no restart.
+    try {
+      require('../modules/blooms/blooms-engine').setCloudPassSwitch(() => {
+        try { const row = dbHandle.prepare("SELECT value FROM settings WHERE key = 'blooms_cloud_pass'").get(); return !(row && String(row.value) === '0'); }
+        catch (_) { return true; }
+      });
+    } catch (_) { /* the engine's default: on */ }
     // Restore persisted active model and OpenRouter sub-model preference
     try {
       const { getActiveModel: getPersistedModel } = require('../database/queries');

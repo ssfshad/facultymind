@@ -319,6 +319,16 @@ let onlineCheck = null;
 function setPassLimitMs(ms) { passLimitMs = Number(ms) > 0 ? Number(ms) : null; }
 /** 12 s up to a dozen questions, half a second more for each one after that, never more than 25 s. */
 function passLimitFor(n) { return passLimitMs || Math.min(PASS_MAX_MS, Math.max(PASS_MIN_MS, PASS_BASE_MS + PASS_PER_QUESTION_MS * (Number(n) || 0))); }
+// AI-ROUTE-SWITCH (2026-12-25): the owner's switch for the cloud pass. Off, the engine behaves exactly as it
+// did before AI-ROUTE (no question text goes to a cloud model: rules, and the local model for low-confidence
+// questions). Two ways to turn it off: the environment variable FM_BLOOMS_CLOUD_PASS=0 (for one start of the
+// app, e.g. on stage), or the setting 'blooms_cloud_pass' = '0' that main.js reads through the function below.
+let cloudPassSwitch = null;
+function setCloudPassSwitch(fn) { cloudPassSwitch = typeof fn === 'function' ? fn : null; }
+function cloudPassOn() {
+  if (process.env.FM_BLOOMS_CLOUD_PASS === '0') return false;
+  try { return cloudPassSwitch ? cloudPassSwitch() !== false : true; } catch (_) { return true; }
+}
 /** Tests (and a host that has one): the online check to use. */
 function setOnlineCheck(fn) { onlineCheck = typeof fn === 'function' ? fn : null; }
 
@@ -449,7 +459,9 @@ async function modelPass(result, courseCode, step, { activeModel, apiKey, openro
   let why = '', outcome = 'no_model';
   if (CLOUD_PROVIDERS.has(chosen)) {
     const name = PROVIDER_NAMES[chosen] || chosen;
-    if (await isOnline()) {
+    if (!cloudPassOn()) {
+      why = `The check by ${name} is switched off`;       // AI-ROUTE-SWITCH: exactly the behaviour before AI-ROUTE
+    } else if (await isOnline()) {
       const batch = unsure.slice(0, CLOUD_BATCH_MAX);
       step('pass1', `${name}: checking ${batch.length} question${batch.length === 1 ? '' : 's'}…`);
       const key = chosen === 'openrouter' ? (openrouterApiKey || apiKey) : apiKey;   // OpenRouter only when it is the chosen provider
@@ -817,5 +829,6 @@ module.exports = {
   cloudBatchRequest,
   setOnlineCheck,
   passLimitFor,
+  setCloudPassSwitch,
   setPassLimitMs,
 };

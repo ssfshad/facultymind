@@ -207,3 +207,40 @@ describe('AI-ROUTE: the demo paper through the upload path with Claude chosen', 
     assert.deepEqual([r.clo_mappings[0].needs_confirm, r.clo_mappings[2].needs_confirm], [false, false]);
   });
 });
+
+// AI-ROUTE-SWITCH (2026-12-25): the owner can keep the Bloom's check on rules and the local model (no question
+// text to a cloud model), for one start of the app (FM_BLOOMS_CLOUD_PASS=0) or by the setting main.js reads.
+describe('AI-ROUTE-SWITCH: the cloud pass can be switched off', () => {
+  after(() => { engine.setCloudPassSwitch(null); delete process.env.FM_BLOOMS_CLOUD_PASS; });
+
+  test('switched off by the setting: Claude chosen and online, yet nothing is sent; behaviour as before AI-ROUTE', async () => {
+    engine.setCloudPassSwitch(() => false);
+    ollamaUp = true;
+    const r = await run('claude-login');
+    assert.equal(seen.cloud.length, 0, 'no question text leaves the PC');
+    assert.equal(seen.ollama.length, 1, 'the low-confidence question still goes to the local model');
+    assert.equal(r.clo_mappings[1].bloom_level, 'C2');
+    assert.notEqual(r.clo_mappings[1].level_source, 'model');
+    assert.ok(String(r.model_pass_note || '').includes('switched off'), r.model_pass_note);
+    engine.setCloudPassSwitch(() => true);
+    await run('claude-login');
+    assert.equal(seen.cloud.length, 1, 'on again: the pass runs');
+  });
+
+  test('switched off for one start by the environment variable; a switch that throws counts as on', async () => {
+    engine.setCloudPassSwitch(null);
+    process.env.FM_BLOOMS_CLOUD_PASS = '0';
+    await run('claude-login');
+    assert.equal(seen.cloud.length, 0);
+    delete process.env.FM_BLOOMS_CLOUD_PASS;
+    engine.setCloudPassSwitch(() => { throw new Error('settings table missing'); });
+    await run('claude-login');
+    assert.equal(seen.cloud.length, 1);
+  });
+
+  test('main.js reads the setting at every analysis', () => {
+    const main = fs.readFileSync(path.join(h.ROOT, 'src', 'main', 'main.js'), 'utf8');
+    assert.ok(main.includes("setCloudPassSwitch(() => {"));
+    assert.ok(main.includes("WHERE key = 'blooms_cloud_pass'"));
+  });
+});
