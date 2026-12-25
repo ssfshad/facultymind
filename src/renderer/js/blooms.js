@@ -485,6 +485,33 @@ Week 3: Thevenin's theorem, Norton's theorem
     model:   'from the local model',
     teacher: 'set by you',
   };
+  // A model named the way a teacher knows it ("Claude", "the local model")
+  const modelLabel = (name) => (/claude|anthropic/i.test(String(name || '')) ? 'Claude'
+    : /qwen|gemma|llama|ollama|local/i.test(String(name || '')) ? 'the local model' : (name ? String(name) : 'the AI'));
+  // The source line under a level, quietly: where it came from; a model that checked it (BLOOM-CONFIRM-LOW:
+  // model_agreed) or disagreed with the wording (level_source 'model', suggested_level = the rules' level).
+  function levelSourceText(m, st) {
+    if (st.source === 'teacher') return LEVEL_SOURCE_TEXT.teacher;
+    if (st.source === 'model') {
+      const who = modelLabel(m.level_model);
+      return m.suggested_level && m.suggested_level !== st.level
+        ? `${who} suggests ${st.level}; the wording says ${m.suggested_level}` : `from ${who}`;
+    }
+    const base = LEVEL_SOURCE_TEXT[st.source] || '';
+    if (m.model_agreed && base) return `${base}, checked by ${modelLabel(m.model_checked_by || m.level_model)}`;
+    return base;
+  }
+  // One quiet line for the whole result when the AI check did not run (BLOOM-CONFIRM-LOW: model_pass); none
+  // when it ran fine or was not needed
+  function modelPassText(result) {
+    const pass = result && result.model_pass;
+    const note = String((result && result.model_pass_note) || '');
+    if (/offline/i.test(note)) return 'Levels are from the rules; the AI check was skipped (offline).';
+    if (pass === 'timed_out') return 'Levels are from the rules; the AI check was skipped (it did not answer in time).';
+    if (pass === 'failed') return 'Levels are from the rules; the AI check could not run.';
+    return '';
+  }
+
   // A row with no level: a Bangla-only or unreadable question needs one; a refused one is not measurable.
   // Neither reads "REJECTED", and both get the dropdown.
   const noLevelText = (m) => (!m.bangla_only && (m.confidence === 'rejected' || m.confidence === 'flag') ? 'Not measurable' : 'Needs a level');
@@ -499,9 +526,7 @@ Week 3: Thevenin's theorem, Norton's theorem
     const levels = Array.isArray(m.bloom_levels) ? m.bloom_levels.filter(Boolean) : [];
     if (e.confirmed) return { level, levels: level ? [level] : [], confirm: false, badge: null, source: 'teacher' };
     if (!level) return { level: null, levels, confirm: true, badge: noLevelText(m), tone: 'red', source: m.level_source };
-    const confirm = typeof m.needs_confirm === 'boolean'
-      ? m.needs_confirm
-      : (levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium');
+    const confirm = m.needs_confirm != null ? !!m.needs_confirm : (levels.length > 1 || m.confidence === 'low' || m.confidence === 'medium');
     return { level, levels, confirm, badge: confirm ? 'Please confirm' : null, tone: 'amber', source: m.level_source };
   }
 
@@ -613,8 +638,9 @@ Week 3: Thevenin's theorem, Norton's theorem
         st.levels.length > 1 ? `Several levels: ${[...st.levels].sort().join(', ')}` : '',
         m.suggested_level && m.suggested_level !== st.level ? `The wording suggests ${m.suggested_level} ${LEVEL_NAMES[m.suggested_level] || ''}.` : '',
       ].filter(Boolean).map(t => `<div class="clo-level-note">${escapeHtml(t)}</div>`).join('');
-      const source = LEVEL_SOURCE_TEXT[st.source]
-        ? `<div class="clo-level-source" data-row-key="${k}">${escapeHtml(LEVEL_SOURCE_TEXT[st.source])}</div>` : '';
+      const sourceText = levelSourceText(m, st);
+      const source = sourceText
+        ? `<div class="clo-level-source" data-row-key="${k}">${escapeHtml(sourceText)}</div>` : '';
       // HERO-SELECT: the select is themed by the sheet (text and field colours of the theme, so the level
       // always reads); its level colour is only a thin mark on its left edge (--lvl)
       const lvlMark = st.level ? ` style="--lvl:${getBloomColor(st.level)}"` : '';
@@ -727,6 +753,7 @@ Week 3: Thevenin's theorem, Norton's theorem
         ${verifiedBadge}
       </div>
       <p id="clo-map-summary-hint" class="clo-map-hint">${escapeHtml(sum.hint)}</p>
+      ${modelPassText(result) ? `<p class="clo-map-hint clo-model-pass">${escapeHtml(modelPassText(result))}</p>` : ''}
       ${improvementsHtml}
       <div class="clo-map-scroll">
         <table class="clo-map-table">

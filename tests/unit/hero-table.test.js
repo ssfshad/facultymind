@@ -142,6 +142,19 @@ describe('HERO-TABLE: one real table', () => {
     assert.match(q4, /class="clo-confirm-btn"/);
   });
 
+  test('the model\'s part is said quietly: checked, disagreed, or skipped (BLOOM-CONFIRM-LOW fields)', () => {
+    const r = PAPER();
+    r.clo_mappings[0] = q('Q1', 'C1', { needs_confirm: false, model_agreed: true, model_checked_by: 'claude-sonnet' });
+    r.clo_mappings[3] = q('Q4', 'C4', { needs_confirm: true, level_source: 'model', level_model: 'claude-sonnet', suggested_level: 'C2', model_agreed: false });
+    r.model_pass = 'no_model'; r.model_pass_note = 'This PC is offline; medium answers stay with the rule engine.';
+    const html = show(r).html();
+    assert.match(rowHtml(html, 'Q1'), /from the wording, checked by Claude/);
+    assert.match(rowHtml(html, 'Q4'), /Claude suggests C4; the wording says C2/);
+    assert.match(html, /Levels are from the rules; the AI check was skipped \(offline\)\./);
+    const fine = PAPER(); fine.model_pass = 'done';
+    assert.doesNotMatch(show(fine).html(), /the AI check/, 'nothing is said when the check ran');
+  });
+
   test('HERO-SELECT: the level dropdown carries no inline colours, only the level mark', () => {
     const html = show(PAPER()).html();
     const sel = rowHtml(html, 'Q1').match(/<select class="clo-bloom-select"[^>]*>/)[0];
