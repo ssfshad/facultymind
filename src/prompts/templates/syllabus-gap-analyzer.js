@@ -3,10 +3,12 @@
 /**
  * syllabus-gap-analyzer.js — LLM prompts for CO-to-syllabus gap analysis
  *
- * NOTE: Gap analysis now runs deterministically via detectAlignmentGaps()
- * in syllabus-mapper.js. These prompts are kept only for the legacy
- * CLO mapper path (blooms-engine.js) which still uses LLM-assisted analysis.
- * Do not add new LLM gap analysis calls — use the deterministic engine.
+ * NOTE: Gap analysis runs deterministically via assessOutcomes() / detectAlignmentGaps()
+ * in syllabus-mapper.js. No app code calls these prompts (25 Dec audit); only
+ * scripts/test-dbms-gaps.js inspects them. Do not add new LLM gap analysis calls —
+ * use the deterministic engine. The gap names below match the engine's:
+ * NON_MEASURABLE_VERB, NOT_COVERED (no week teaches the CO; replaced DOMAIN_MISMATCH),
+ * LEVEL_MISMATCH.
  */
 
 const SYSTEM_PREFIX = `You are a strict data-extraction engine. You must output raw JSON immediately. You are strictly forbidden from outputting <think> tags or explaining your reasoning.\n\n`;
@@ -32,7 +34,7 @@ function syllabusGapAnalyzerPrompt(courseOutcomes, weeklyTopics) {
 IMPORTANT: differentiate, distinguish, compare, contrast are VALID C4 verbs. They are NOT non-measurable.
 
 PROBLEM TYPE 1 — NON_MEASURABLE_VERB: The CO's primary verb is in the non-measurable list above.
-PROBLEM TYPE 2 — DOMAIN_MISMATCH: The CO uses a valid verb but the content doesn't match the weekly topics.
+PROBLEM TYPE 2 — NOT_COVERED: No weekly topic teaches the CO's content.
 If neither problem exists → status = ALIGNED.
 
 CRITICAL RULE: Never use generic placeholder text. Your rewrite MUST use the technical subject matter from the original statement.
@@ -46,7 +48,7 @@ Correct Rewrite: "Explain the design procedures for filter banks and their frequ
 ####################################
 
 OUTPUT — minified JSON array only, no markdown, no explanation, no thinking:
-[{"co":"CO1","status":"ALIGNED|NON_MEASURABLE|DOMAIN_MISMATCH","gap_type":"NON_MEASURABLE_VERB|DOMAIN_MISMATCH|null","gap_description":"one sentence","expected_level":"C1|C2|C3|C4|C5|C6","suggested_verbs":["v1","v2","v3"],"suggested_rewrite":"rewritten CO statement"}]`;
+[{"co":"CO1","status":"ALIGNED|GAP","gap_type":"NON_MEASURABLE_VERB|NOT_COVERED|null","gap_description":"one sentence","expected_level":"C1|C2|C3|C4|C5|C6","suggested_verbs":["v1","v2","v3"],"suggested_rewrite":"rewritten CO statement"}]`;
 
   const cosText   = courseOutcomes.map(co => `${co.code}: ${co.text}`).join('\n');
   const weeksText = weeklyTopics.slice(0, 8).map(w => `${w.week}: ${(w.topics || '').slice(0, 100)}`).join('\n');

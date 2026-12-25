@@ -9,8 +9,115 @@
  * Pass 2: Week Extractor (bottom chunk after week markers)
  */
 
+// ── Week labels, ranges and table noise ──────────────────────────────────────
+// S9: "Weeks 3-4", "Week 7-8" and "Week3" are week labels too. A range stays one row, labelled
+// "Weeks 3–4", instead of being dropped ("Weeks") or cut to its first week ("Week 7").
+const UNIT_WORDS = '(weeks?|chapter|module|unit|lesson)';
+const UNIT_LABEL_RE = new RegExp(`^[*#\\s]*${UNIT_WORDS}\\.?\\s*(\\d{1,2})(?:\\s*(?:-|–|—|to|&|and)\\s*(\\d{1,2}))?(?!\\d)`, 'i');
+const LINE_UNIT_RE = new RegExp(`^(?:#{1,4}\\s*|\\*{1,2}\\s*)?${UNIT_WORDS}\\.?\\s*(\\d{1,2})(?:\\s*(?:-|–|—|to|&|and)\\s*(\\d{1,2}))?(?!\\d)\\s*(?:\\*{1,2})?\\s*(?:[:\\-–—.)|]+\\s*)?(.*)$`, 'i');
+
+function unitLabel(m) {
+  const word = m[1].toLowerCase().replace(/s$/, '');
+  const Unit = word.charAt(0).toUpperCase() + word.slice(1);
+  return m[3] && m[3] !== m[2] ? `${Unit}s ${Number(m[2])}–${Number(m[3])}` : `${Unit} ${Number(m[2])}`;
+}
+
+// The cells around a topic in a weekly table: teaching method ("Lecture, Discussion"), CO reference
+// ("CO1, CO2"), assessment ("Quiz 1", "Class Test", "Midterm") or a dash. A cell made only of these
+// words is not a topic. "Lab: configuring routers" is a topic: it has other words.
+const NOISE_WORDS = new Set(['lecture', 'lectures', 'discussion', 'discussions', 'brainstorming', 'brainstorm',
+  'demonstration', 'demonstrations', 'group', 'work', 'problem', 'solving', 'tutorial', 'tutorials', 'seminar',
+  'seminars', 'workshop', 'lab', 'labs', 'practice', 'practical', 'practicals', 'quiz', 'quizzes', 'assignment',
+  'assignments', 'class', 'test', 'tests', 'midterm', 'mid', 'term', 'final', 'exam', 'exams', 'examination',
+  'presentation', 'presentations', 'report', 'reports', 'viva', 'q', 'a', 'qa', 'and', 'or', 'n', 'na', 'none',
+  'assessment', 'mapped', 'teaching', 'learning', 'strategy', 'method', 'methods', 'online', 'offline']);
+function isNoiseCell(cell) {
+  return String(cell || '').toLowerCase()
+    .replace(/\b(?:c\.?l?\.?o|p\.?l?\.?o)\s*-?\s*\d+\b/g, ' ')
+    .replace(/[^a-z]+/g, ' ').trim().split(' ').filter(Boolean)
+    .every(w => NOISE_WORDS.has(w));
+}
+
+const letters = (s) => (String(s || '').match(/[a-z]/gi) || []).length;
+function cleanTopic(s) {
+  return String(s || '')
+    .replace(/^[-–•*▪●◦∩·]+\s*/, '')
+    .replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[‘’‚‛]/g, "'").replace(/[“”„‟]/g, '"')
+    .replace(/\s+/g, ' ').trim();
+}
+
+// Lines that end a topic walk: section headings and the header cells of the weekly table.
+// Headings only: a topic such as "Mapping ER diagrams to relations" or "References and pointers" is not one.
+const SECTION_RE = /^(?:part\s+[a-z]\b|course\s+contents?\b|weekly\s+(?:plan|schedule|topics)|lesson\s+plan|text\s*books?\s*$|references?\s*$|reference\s+books?|grading(?:\s+(?:policy|scheme|system))?\s*$|assessment\s+(?:strategy|plan|policy)|course\s+(?:learning\s+)?outcomes?\b|learning\s+outcomes?\b|mapping\s+of\s+(?:course|co))/i;
+const HEADER_CELL_RE = /^(?:topics?|contents?|course\s+contents?|weeks?|cos?|clos?|mapped\s+c?l?os?|sl\.?\s*no\.?|serial|description|time\s*frame|duration|hours?|teaching(?:[-\s]learning)?(?:\s+(?:strategy|method)s?)?|assessment(?:\s+strategy)?)$/i;
+function lineKind(s) {
+  if (LINE_UNIT_RE.test(s)) return 'label';
+  if (SECTION_RE.test(s) || HEADER_CELL_RE.test(s)) return 'header';
+  return isNoiseCell(s) ? 'noise' : 'content';
+}
+
 /**
- * Pre-extract unit labels and their first content line directly from raw text.
+ * Week rows from plain text, one line per paragraph.
+ * S1: a DIU course profile read without the converter (mammoth's plain text of the DOCX) has one
+ * table cell per line and the topic cell BEFORE "Week N", then the teaching method, CO and
+ * assessment cells. The old reader looked only after the label, found "Lecture"/"CO1", and stored
+ * "Week N" itself as the topic, so no week ever matched anything. The layout is decided by a vote
+ * on what follows a bare label (method/CO/assessment cells → topic first; text → topic after).
+ * A label with no topic is dropped instead of becoming its own topic.
+ */
+function unitsFromLines(lines) {
+  const kinds = lines.map(lineKind);
+  const labels = [];
+  kinds.forEach((k, i) => { if (k === 'label') labels.push(i); });
+  if (!labels.length) return [];
+
+  let after = 0, before = 0;
+  for (const i of labels) {
+    if (cleanTopic(lines[i].match(LINE_UNIT_RE)[4])) continue;
+    if (kinds[i + 1] === 'noise') after++;
+    else if (kinds[i + 1] === 'content') before++;
+  }
+  const topicFirst = after > before;
+  // The cell right next to the label is the topic even when it reads like an assessment
+  // ("Midterm examination"); a method cell, a CO reference or a dash there means an empty topic.
+  const nextToLabel = (s) => letters(s) >= 3 && !/^(?:c\.?l?\.?o|p\.?l?\.?o)\s*-?\s*\d/i.test(s)
+    && !/^(?:lecture|discussion|brainstorm|demonstration|group\s+work|tutorial|seminar|workshop|problem.solving)/i.test(s);
+
+  const units = [];
+  labels.forEach((i, n) => {
+    const m = lines[i].match(LINE_UNIT_RE);
+    const parts = [];
+    const inline = cleanTopic(m[4]);
+    if (inline) {
+      parts.push(inline);
+      // S9: a wrapped line or a sub-bullet belongs to this week, not to a new one
+      for (let j = i + 1; j < lines.length && parts.length < 6 && kinds[j] === 'content' && /^(?:[-–•*▪●◦·•]|[a-z])/.test(lines[j]); j++) {
+        parts.push(cleanTopic(lines[j]));
+      }
+    } else if (topicFirst) {
+      const stop = n > 0 ? labels[n - 1] : -1;
+      for (let j = i - 1; j > stop && parts.length < 8; j--) {
+        if (kinds[j] === 'content') { parts.unshift(cleanTopic(lines[j])); continue; }
+        if (j === i - 1 && kinds[j] === 'noise' && nextToLabel(lines[j])) parts.unshift(cleanTopic(lines[j]));
+        break;
+      }
+    } else {
+      const next = n + 1 < labels.length ? labels[n + 1] : lines.length;
+      for (let j = i + 1; j < next && parts.length < 8; j++) {
+        if (kinds[j] === 'content') { parts.push(cleanTopic(lines[j])); continue; }
+        if (j === i + 1 && kinds[j] === 'noise' && nextToLabel(lines[j])) parts.push(cleanTopic(lines[j]));
+        break;
+      }
+    }
+    const topics = parts.filter(Boolean).join('; ');
+    if (letters(topics) >= 3) units.push({ week: unitLabel(m), topics });
+  });
+  return units;
+}
+
+/**
+ * Pre-extract unit labels and their topics directly from raw text.
  * No LLM needed — unit headers follow a predictable pattern in any syllabus.
  * Returns array of { week, topics } objects.
  *
@@ -45,7 +152,7 @@ function extractUnitsFromText(rawText) {
     
     for (const row of dataRows) {
       for (let i = 0; i < Math.min(row.length, 7); i++) {
-        if (/^[*#\s]*(?:week|chapter|module|unit|lesson)\s+\d{1,2}/i.test(row[i] || '')) colWeekHits[i]++;
+        if (UNIT_LABEL_RE.test(row[i] || '')) colWeekHits[i]++;   // S9: also "Weeks 3-4", "Week 7-8"
       }
     }
     
@@ -64,32 +171,30 @@ function extractUnitsFromText(rawText) {
           weekCell = previousWeekLabel;
         }
         
-        const weekMatch = weekCell.match(/^((?:week|chapter|module|unit|lesson)\s+\d{1,2})/i);
+        const weekMatch = weekCell.match(UNIT_LABEL_RE);
         if (!weekMatch) continue;
-        
-        const unitKey = weekMatch[1].replace(/\s+/g, ' ').trim();
-        // Normalize: "week 3" -> "Week 3"
-        const normalizedKey = unitKey.charAt(0).toUpperCase() + unitKey.slice(1);
+
+        // Normalize: "week 3" -> "Week 3", "Weeks 3-4" -> "Weeks 3–4" (S9)
+        const normalizedKey = unitLabel(weekMatch);
         previousWeekLabel = weekCell;  // Save for next row inheritance
-        
+
         // Find the best content cell (longest non-noise cell)
         let bestCell = '';
         let longestCell = '';  // Fallback: longest cell regardless of noise filter
         for (let i = 0; i < row.length; i++) {
           if (i === weekColIdx) continue;
-          const cell = (row[i] || '').replace(/[*#]/g, '').trim();
-          if (cell.length < 10) continue;
+          const cell = cleanTopic((row[i] || '').replace(/[*#]/g, ''));
+          // S9: short topics ("Arrays", "Recursion") are topics; the old 10-character floor dropped them
+          if (letters(cell) < 3) continue;
           if (cell.length > longestCell.length) longestCell = cell;
-          if (/^(brainstorm|demonstration|lecture|discussion|group\s+work|tutorial|seminar|workshop|lab|practical|quiz|assignment)/i.test(cell)) continue;
-          if (/^c\.?l?\.?o?\.?\s*\d+/i.test(cell)) continue;
-          if (/^\d+\s*$/.test(cell)) continue;
+          if (isNoiseCell(cell)) continue;   // method, CO reference, assessment
           if (cell.length > bestCell.length) bestCell = cell;
         }
-        
-        // Use fallback if noise filter rejected everything (e.g. "Presentation 1: ...")
-        if (!bestCell && longestCell.length > 5) bestCell = longestCell;
-        
-        if (bestCell.length > 5) {
+
+        // Use fallback if noise filter rejected everything (e.g. "Presentation 1: ...", "Midterm examination")
+        if (!bestCell && longestCell) bestCell = longestCell;
+
+        if (letters(bestCell) >= 3) {
           // LIVE MERGE: Append to existing content if this week already exists
           if (unitsMap.has(normalizedKey)) {
             unitsMap.set(normalizedKey, `${unitsMap.get(normalizedKey)} ${bestCell}`);
@@ -102,47 +207,10 @@ function extractUnitsFromText(rawText) {
     }
   }
 
-  // 2. Fallback to existing line-by-line regex parsing
+  // 2. Fallback to line-by-line parsing (S1: topic before or after the label; no label-only topics)
   if (!usedTableParser || unitsMap.size === 0) {
-    const UNIT_RE = /^(?:#{1,4}\s*|\*{1,2}\s*)?(?:chapter|week|module|unit|lesson)\s+(\d{1,2})(?:\s*[:\-–—]\s*(.+))?/i;
-    const SKIP_RE = /^(lecture|brainstorm|discussion|group\s+work|quiz|assignment|q\/a|midterm|final|teaching|assessment|understand|describe|explain|identify|page\s+\d|copyright|\d+\s*$)/i;
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const m = line.match(UNIT_RE);
-      if (!m) continue;
-
-      const label = line.replace(/^#{1,4}\s*/, '').replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1').trim();
-      let topics = m[2] ? m[2].trim() : '';
-
-      if (!topics) {
-        for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
-          const next = lines[j];
-          if (!next || SKIP_RE.test(next)) continue;
-          if (UNIT_RE.test(next)) break;
-          topics = next.replace(/^[-•*]\s*/, '').trim();
-          break;
-        }
-      }
-
-      topics = topics.replace(/\*{1,2}([^*]+)\*{1,2}/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
-
-      // Normalize key
-      const unitKey = label.match(/(?:chapter|week|module|unit|lesson)\s+\d{1,2}/i);
-      const normalizedKey = unitKey ? unitKey[0].charAt(0).toUpperCase() + unitKey[0].slice(1) : label;
-
-      if (topics.length > 3) {
-        if (unitsMap.has(normalizedKey)) {
-          unitsMap.set(normalizedKey, `${unitsMap.get(normalizedKey)} ${topics}`);
-        } else {
-          unitsMap.set(normalizedKey, topics);
-        }
-      } else if (label) {
-        if (!unitsMap.has(normalizedKey)) {
-          const fallback = label.replace(/^(?:chapter|week|module|unit|lesson)\s+\d+\s*[:\-–—]?\s*/i, '').trim() || label;
-          unitsMap.set(normalizedKey, fallback);
-        }
-      }
+    for (const { week, topics } of unitsFromLines(lines)) {
+      unitsMap.set(week, unitsMap.has(week) ? `${unitsMap.get(week)} ${topics}` : topics);
     }
   }
 
@@ -259,5 +327,8 @@ module.exports = {
   extractUnitsFromText,
   coExtractorPrompt,
   weekExtractorPrompt,
-  generateCourseOutcomesPrompt
+  generateCourseOutcomesPrompt,
+  isNoiseCell,
+  unitLabel,
+  UNIT_LABEL_RE,
 };

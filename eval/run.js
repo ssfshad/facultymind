@@ -25,7 +25,7 @@ if (process.env.FM_EVAL_CHILD !== '1') {
   process.exit(res.status ?? 1);
 }
 
-const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'bloom-level', 'bloom-hybrid', 'intent-router'];
+const COMPONENTS = ['shadsync-math', 'marks-import', 'question-split', 'bloom-level', 'bloom-hybrid', 'syllabus-gaps', 'intent-router'];
 const SLOW = new Set(['intent-router', 'bloom-hybrid']); // minutes long (runs a local model): only with its name or --all
 const STORE = path.join(__dirname, 'results.json');
 

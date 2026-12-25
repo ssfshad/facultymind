@@ -85,8 +85,10 @@ for (const g of gaps) {
   console.log(`    ${g.gap_description.slice(0, 100)}`);
   console.log(`    Suggested: "${g.suggested_rewrite.slice(0, 80)}"`);
 }
-row('CO2 gap detected (Domain Mismatch)', gaps.some(g => g.co === 'CO2' && g.gap_type === 'DOMAIN_MISMATCH'), '');
-row('CO3 gap detected', gaps.some(g => g.co === 'CO3'), '');
-row('CO1 is clean (no gap)', !gaps.some(g => g.co === 'CO1'), '');
+// 2026-12-25 (BUG-SY2, SYL-CERTAIN): DOMAIN_MISMATCH is retired. Content the plan does not teach is NOT_COVERED, said
+// firmly (certainty 'none') only when nothing of the outcome is in any week, and as 'please check' ('part') otherwise.
+row('CO2 gap detected (verb cannot be measured; not in the plan)', gaps.some(g => g.co === 'CO2' && g.gap_type === 'NON_MEASURABLE_VERB') && gaps.some(g => g.co === 'CO2' && g.gap_type === 'NOT_COVERED'), '');
+row('CO3 gap detected (no week covers it)', gaps.some(g => g.co === 'CO3' && g.gap_type === 'NOT_COVERED' && g.certainty === 'none'), '');
+row('CO1 has no firm gap (a "please check" at most)', !gaps.some(g => g.co === 'CO1' && !(g.gap_type === 'NOT_COVERED' && g.certainty === 'part')), '');
 
 process.exit(0);

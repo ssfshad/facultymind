@@ -7,17 +7,23 @@
  *   - Course Outcomes (COs) — what the professor says students will achieve
  *   - Weekly syllabus topics — what is actually taught week by week
  *
- * Then runs a reverse-mapping pass:
- *   For each week's content, look up the expected Bloom's level using the
- *   DOMAIN_TOPIC_MATRIX (deterministic, no AI, no vectors).
- *   Compare the expected level against the CO statement's actual verb.
- *   Flag misalignments and generate rewrite suggestions.
+ * Then checks every CO, deterministically (no AI, no vectors):
+ *   1. measurable: the CO is not built on a vague verb ("understand", "be familiar with")
+ *   2. covered: some week of the plan teaches its subject (word and stem overlap between the
+ *      CO's subject words and EVERY week's topics; BUG-SY2: this was never checked)
+ *   3. level: the CO's verb is not two or more Bloom levels below what the weeks that teach it
+ *      expect (week levels from the DOMAIN_TOPIC_MATRIX)
+ * Each CO gets a status (ALIGNED, GAP, NOT_EVALUATED) and each problem a gap:
+ *   NON_MEASURABLE_VERB, NOT_COVERED, LEVEL_MISMATCH.
+ * AI is only used to read the document (local model; OpenRouter only if the teacher chose it).
  *
  * This is the "Syllabus Doctor" — it catches CO statements that were copied
  * from a different course or written without checking the actual content.
  */
 
 const { BLOOMS_VERBS, BLOOMS_NAMES } = require('../../prompts/templates/blooms-verbs');
+const { VERB_INDEX, toBaseForm, classifyQuestion } = require('./clo-mapper-fast');
+const { isNoiseCell, unitLabel, UNIT_LABEL_RE } = require('../../prompts/templates/syllabus-extractor');
 
 // ── Domain-Topic-to-Cognitive-Level Matrix ────────────────────────────────────
 // Maps topic keywords found in weekly syllabus content to the expected
@@ -196,7 +202,7 @@ const DOMAIN_TOPIC_MATRIX = {
   'knowledge base':        { level: 'C3', verbs: ['design', 'implement', 'construct'] },
   'inference':             { level: 'C4', verbs: ['analyze', 'evaluate', 'derive'] },
   'intelligent agent':     { level: 'C3', verbs: ['design', 'implement', 'apply'] },
-  'search strateg':        { level: 'C3', verbs: ['implement', 'apply', 'analyze'] },
+  'search strategy':       { level: 'C3', verbs: ['implement', 'apply', 'analyze'] },   // S5: keys are whole words now ("strategies" via the plural rule)
   'heuristic':             { level: 'C4', verbs: ['analyze', 'evaluate', 'apply'] },
   'alpha-beta':            { level: 'C4', verbs: ['analyze', 'evaluate', 'implement'] },
   'alpha beta':            { level: 'C4', verbs: ['analyze', 'evaluate', 'implement'] },
@@ -480,17 +486,147 @@ const DOMAIN_TOPIC_MATRIX = {
 };
 
 // ── Pre-compiled word-boundary patterns for O(1) safe matching ────────────────
-// Prevents substring false positives (e.g. "ram" matching inside "program")
+// Prevents substring false positives (e.g. "ram" matching inside "program").
+// S5: a key must match whole words. With \b at the start only, "lan" matched "language", "nat"
+// "natural", "pos" "position" and "sop" "sophisticated". A key may take a plural or verb ending
+// ("routers", "subnetting", "strategies"); keys of up to four letters are acronyms and take only
+// a plural "s". Generic structural keys ("introduction to", "overview", "lab", ...) are tried after
+// every subject key: "Introduction to design patterns" is a design-patterns week, not a C1 week.
+const _GENERIC_TOPIC_KEYS = new Set([
+  'introduction to', 'definition of', 'basic concept', 'overview', 'review',
+  'case study', 'project presentation', 'hands on project', 'lab',
+]);
 function _escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function _keyRegex(key) {
+  let body = _escapeRegex(key);
+  if (key.length > 4 && /[^aeiou]y$/.test(key)) body = body.slice(0, -1) + '(?:y|ies)';
+  const tail = key.length <= 4 ? 's?' : '(?:s|es|ing|ting|ning|ed|ted)?';
+  return new RegExp(`(?:^|[^a-z0-9])${body}${tail}(?=$|[^a-z0-9])`, 'i');
+}
 const _MATRIX_PATTERNS = Object.keys(DOMAIN_TOPIC_MATRIX)
-  .sort((a, b) => b.length - a.length)
+  .sort((a, b) => (_GENERIC_TOPIC_KEYS.has(a) - _GENERIC_TOPIC_KEYS.has(b)) || (b.length - a.length))
   .map(key => ({
     key,
-    regex: new RegExp(`\\b${_escapeRegex(key)}`, 'i'),  // \b at start prevents mid-word matches
+    regex: _keyRegex(key),
     entry: DOMAIN_TOPIC_MATRIX[key],
   }));
 
 // ── CO extraction ─────────────────────────────────────────────────────────────
+
+// S8: preambles hide the verb: "To understand…", "Students should be able to understand…",
+// "Learners will be able to design…", "Upon completion of this course, students will be able to…".
+// The old verb check read "To"/"Students"/"Learners" as the verb ("Learners" became "learn").
+function _stripPreamble(text) {
+  let t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 4; i++) {
+    const before = t;
+    t = t
+      .replace(/^(?:at|by)\s+the\s+end\s+of\b[^,:]{0,80}[,:]\s*/i, '')
+      .replace(/^(?:upon|on|after)\s+(?:the\s+)?(?:successful(?:ly)?\s+)?(?:completion|completing|finishing)\b[^,:]{0,80}[,:]\s*/i, '')
+      .replace(/^(?:the\s+)?(?:students?|learners?|graduates?|participants?|candidates?)\s+(?:will|should|shall|must|can|would|are\s+expected\s+to)\s+(?:be\s+able\s+to\s+)?/i, '')
+      .replace(/^(?:(?:will|should)\s+)?(?:be\s+)?able\s+to\s+/i, '')
+      .replace(/^to\s+(?=[a-z])/i, '');
+    if (t === before) break;
+  }
+  return t;
+}
+
+function _cleanCoText(raw) {
+  // a PDF/DOCX table row can trail its PO mapping or level code onto the CO text ("… PO2, PO3", "… C3")
+  const t = _stripPreamble(raw).replace(/(?:\s+(?:p\.?l?\.?o\s*-?\s*\d+|c[1-6])[,;/]?)+\s*$/i, '').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
+// BUG-SY1 / S2: ONE validity rule on every extraction path (regex, model, DOCX table); the model and
+// DOCX paths kept a 15-character floor that dropped "Use recursion." and "Analyze graphs.". A CO
+// needs a verb and an object: two words and 12 characters. The patterns reject table cells.
+function _isValidCoText(t) {
+  const s = String(t ?? '').trim();
+  if (s.length < 12 || !/\s/.test(s)) return false;
+  // Reject lines that are clearly not CO statements
+  if (/^(quiz|midterm|final|assignment|q\/a|presentation|brainstorm|demonstration|lecture|discussion|group\s+work|problem.solving|tutorial|seminar|workshop|po\s*\d|c\.?l?\.?o\.?\s*\d\s*$)/i.test(s)) return false;
+  if (/^[\d\s.,;:/-]+$/.test(s)) return false;                       // weights, PO numbers
+  if (/^(?:p\.?l?\.?o\.?\s*\d+[\s,;/]*)+$/i.test(s)) return false;   // "PO1, PO3"
+  if (/^correlation\s*[:\-]/i.test(s)) return false;
+  return true;
+}
+
+// S7: codes arrive as "CO1", "CLO 1", "C.O.1", "Course Outcome 2", a bare number from a model (1)
+// or nothing. Always return a string (a numeric code crashed the analysis) and keep the document's
+// own label: a course that writes CLO1 sees CLO1. The verdict no longer depends on the label.
+const _CO_LABEL_SRC = '(C\\.?\\s?L\\.?\\s?O|C\\.?\\s?O|Course\\s+Learning\\s+Outcome|Learning\\s+Outcome|Course\\s+Outcome|Outcome)\\.?\\s*[-#]?\\s*(\\d{1,2})';
+const _CO_LINE_RE = new RegExp(`^\\s*(?:[-–•*▪●◦]\\s*)?\\(?\\s*${_CO_LABEL_SRC}(?!\\d)\\s*\\)?\\s*(?:[:.)\\]\\-–—|]+|\\t+)?\\s*(.*)$`, 'i');
+const _CO_CELL_RE = new RegExp(`^\\s*${_CO_LABEL_SRC}\\s*$`, 'i');
+function _normCode(code, index = 0) {
+  const s = String(code ?? '').trim();
+  const m = s.match(/^(?:(C\.?\s?L\.?\s?O|C\.?\s?O|Course\s+Learning\s+Outcome|Learning\s+Outcome|Course\s+Outcome|Outcome)\.?\s*[-#]?\s*)?(\d{1,3})$/i);
+  if (m) return `${m[1] && /l/i.test(m[1].replace(/outcome/i, '')) ? 'CLO' : 'CO'}${Number(m[2])}`;
+  return s || `CO${index + 1}`;
+}
+
+// S3: the outcomes section has several usual headings: "Course Outcomes:", "Course Outcomes (COs)",
+// "Course Learning Outcomes (CLOs)", "Learning Outcomes", "## Course Outcomes". The old check needed
+// "Course Outcomes" followed by ":" or ".", so a CLO profile read as "no outcomes" and the generator
+// invented some.
+const _CO_HEADER_RE = /^\s*(?:#{1,6}\s*|\*\*\s*)?(?:part\s+[a-z]\s*[:.\-–]\s*|\d+(?:\.\d+)*\.?\s+)?(?:course\s+(?:learning\s+)?outcomes?|learning\s+outcomes?|CLOs|COs)\b(?![-\s]*(?:po\b|program))/i;
+const _CO_SECTION_END_RE = /^\s*(?:#{1,6}\s*|\*\*\s*)?(?:\d+(?:\.\d+)*\.?\s+)?(?:part\s+[b-z]\b|mapping\b|co\s*[-–/]\s*po\b|program(?:me)?\s+(?:learning\s+)?outcomes?|course\s+content|content\s+of|contents?\b|teaching\b|weekly\b|week\s*\d|lesson\s+plan|course\s+(?:schedule|plan|rationale|description)|schedule\b|assessment\b|grading\b|text\s*books?|references?\b|reference\s+books|prerequisites?\b)/i;
+const _CO_ITEM_RE = /^\s*(?:\(?(\d{1,2})\s*[.):]|[-–•*▪●◦])\s+(\S.*)$/;
+
+/**
+ * Outcomes from the lines of an outcomes section (or of a manual paste).
+ * Reads "CO1: text", "CO1 - text", "CO1<tab>text", "(CO1) text", "CO1" alone with the text on the
+ * next lines (DIU tables read as text), "| CO1 | text | PO1 |" (MarkItDown), and — only when no line
+ * carries a CO label — a numbered or bulleted list (code = its number). `plain`: a manual paste with
+ * neither labels nor numbers is one outcome per line. A wrapped line continues the outcome above it.
+ */
+function _parseOutcomeLines(rawLines, { plain = false } = {}) {
+  // "CO1: Explain X. CO2: Design Y." on one line → two lines (a clear separator after the label only)
+  const lines = rawLines.flatMap(l => String(l ?? '').split(/(?<![A-Za-z0-9])(?=(?:C\.?\s?L\.?\s?O|C\.?\s?O)\s*-?\s*\d{1,2}\s*(?:[:)]|\s[-–—]\s))/i));
+  const isRow = (l) => l.trim().startsWith('|');
+  const hasLabels = lines.some(l => (isRow(l) ? l.split('|').some(c => _CO_CELL_RE.test(c)) : _CO_LINE_RE.test(l)));
+  const hasItems = !hasLabels && lines.some(l => _CO_ITEM_RE.test(l));
+  const out = [];
+  let cur = null, open = false, k = 0;
+  const start = (code, text) => { cur = { code, text: text.trim() }; out.push(cur); open = true; };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { if (cur && cur.text) open = false; continue; }
+    if (isRow(line)) {
+      open = false;
+      const cells = line.split('|').slice(1, -1).map(c => c.trim());
+      const at = cells.findIndex(c => _CO_CELL_RE.test(c));
+      if (at < 0) continue;
+      const m = cells[at].match(_CO_CELL_RE);
+      const text = cells.filter((c, i) => i !== at && !/^(?:p\.?l?\.?o\s*-?\s*\d+[\s,;/]*)+$|^c[1-6]$/i.test(c))
+        .sort((a, b) => b.length - a.length)[0] || '';
+      out.push({ code: _normCode(`${m[1]}${m[2]}`), text });
+      continue;
+    }
+    let m;
+    if (hasLabels && (m = line.match(_CO_LINE_RE))) {
+      const rest = m[3] || '';
+      if (/^[,;/&]/.test(rest) || /^(?:and\s+)?c\.?\s?l?\.?\s?o\s*-?\s*\d/i.test(rest)) { open = false; continue; }   // "CO1, CO2" mapping cell
+      start(_normCode(`${m[1]}${m[2]}`), rest);
+      continue;
+    }
+    if (hasItems && (m = line.match(_CO_ITEM_RE))) {
+      k = m[1] ? Number(m[1]) : k + 1;
+      start(`CO${k}`, m[2]);
+      continue;
+    }
+    // a heading, or a lead-in sentence ("… students will be able to:")
+    if (_CO_HEADER_RE.test(line) || /:\s*$/.test(line)) { open = false; continue; }
+    if (cur && open && !/^(?:p\.?l?\.?o\s*-?\s*\d|c[1-6]\b|\d+(?:\.\d+)?$)/i.test(line)) {
+      cur.text = cur.text ? `${cur.text} ${line}` : line;
+      continue;
+    }
+    open = false;
+    if (plain && !hasLabels && !hasItems) { k++; out.push({ code: `CO${k}`, text: line }); }
+  }
+  const seen = new Set();
+  return out.map(o => ({ code: o.code, text: _cleanCoText(o.text) }))
+    .filter(o => _isValidCoText(o.text) && !seen.has(o.code) && seen.add(o.code));
+}
 
 /**
  * Extract Course Outcomes from raw document text.
@@ -501,99 +637,49 @@ const _MATRIX_PATTERNS = Object.keys(DOMAIN_TOPIC_MATRIX)
  *   - "CO1: text" inline format
  *   - "Course Outcome 1: text" format
  *   - Numbered list under a "Course Outcome" section header
+ * plus "CLO1", "CO1 - text", "CO1<tab>text" and MarkItDown pipe tables (S9).
  *
  * Strips preamble phrases. Rejects table cells (PO mappings, weights).
+ * opts.wholeText: the text is only outcomes (a manual paste), so no section heading is needed and
+ * one outcome per line is accepted.
  */
-function extractCourseOutcomes(text) {
+function extractCourseOutcomes(text, opts = {}) {
   text = typeof text === 'string' ? text : String(text ?? '');   // HARDEN-1: null/undefined → no COs, not a crash
+  const lines = text.split(/\r?\n/);
+
+  if (opts.wholeText) {
+    const cos = _parseOutcomeLines(lines, { plain: true });
+    if (cos.length > 0) return cos;
+  } else {
+    // Section under an outcomes heading, up to the next major heading. A heading is short and has no
+    // final full stop, so a CO text line that happens to start with "Content…" does not end the section.
+    const isHeading = (l) => _CO_SECTION_END_RE.test(l) && l.trim().length <= 90 && !/\.\s*$/.test(l);
+    for (let i = 0; i < lines.length; i++) {
+      if (!_CO_HEADER_RE.test(lines[i])) continue;
+      let end = Math.min(lines.length, i + 120);
+      for (let j = i + 1; j < end; j++) if (isHeading(lines[j])) { end = j; break; }
+      const cos = _parseOutcomeLines(lines.slice(i + 1, end));
+      if (cos.length > 0) return cos;
+    }
+  }
+
   const cos = [];
+  const seen = new Set();
+  const add = (label, n, t) => {
+    const code = _normCode(`${label}${n}`);
+    const cleaned = _cleanCoText(t);
+    if (_isValidCoText(cleaned) && !seen.has(code)) { seen.add(code); cos.push({ code, text: cleaned }); }
+  };
 
-  const PREAMBLE_RE = /^(be\s+able\s+to|students?\s+will\s+be\s+able\s+to|students?\s+will|at\s+the\s+end\s+of\s+the\s+course[^,]*,\s*students?\s+will\s+be\s+able\s+to|upon\s+completion[^,]*,\s*students?\s+will|after\s+completing[^,]*,\s*students?\s+will)\s*/i;
-
-  function isValidCoText(t) {
-    // BUG-SY1: "Analyze DC circuits." is a valid CO at 20 characters. A CO needs a verb and an
-    // object, so require at least two words and 12 characters; the checks below reject table cells.
-    if (!t || t.trim().length < 12 || !/\s/.test(t.trim())) return false;
-    // Reject lines that are clearly not CO statements
-    if (/^(quiz|midterm|final|assignment|q\/a|presentation|brainstorm|demonstration|lecture|discussion|group\s+work|problem.solving|tutorial|seminar|workshop|po\s*\d|c\.?o\.?\s*\d\s*$)/i.test(t.trim())) return false;
-    if (/^\d+\s*$/.test(t.trim())) return false; // pure number (PO weight)
-    if (/^correlation\s*[:\-]/i.test(t.trim())) return false;
-    return true;
-  }
-
-  function cleanCoText(raw) {
-    return raw.replace(/\s+/g, ' ').trim().replace(PREAMBLE_RE, '').trim();
-  }
-
-  // ── Pattern A: CO code on its own line, text on the next non-empty line ──
-  // This matches the actual mammoth output structure for DIU course profiles.
-  // Example:
-  //   "CO1\n\nDemonstrate systematically to obtain the equations..."
-  const lines = text.split('\n').map(l => l.trim());
-
-  // Find the "Course Outcomes:" header to scope the search
-  let coSectionStart = -1;
-  let coSectionEnd   = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (/course\s+outcomes?\s*[:.]/i.test(lines[i]) && coSectionStart === -1) {
-      coSectionStart = i;
-    }
-    // End the CO section at the next major heading
-    if (coSectionStart !== -1 && i > coSectionStart &&
-        /^(\d+\.|part\s+[a-z]|mapping\s+of|po\s*\d|program\s+outcome|teaching|content\s+of)/i.test(lines[i])) {
-      coSectionEnd = i;
-      break;
-    }
-  }
-  if (coSectionEnd === -1) coSectionEnd = Math.min(lines.length, coSectionStart + 80);
-
-  // Within the CO section, find lines matching just "CO1", "CO 1", "CLO1", etc.
-  // and grab the next non-empty line(s) as the text.
-  if (coSectionStart !== -1) {
-    const CO_LABEL_RE = /^\s*C\.?L?\.?O\.?\s*[-]?\s*(\d+)\s*[:.]?\s*$/i;
-    for (let i = coSectionStart; i < coSectionEnd; i++) {
-      const m = lines[i].match(CO_LABEL_RE);
-      if (!m) continue;
-      // Collect the text from the next non-empty lines until we hit another CO label or section break
-      let coText = '';
-      for (let j = i + 1; j < coSectionEnd; j++) {
-        const next = lines[j];
-        if (!next) {
-          if (coText) break; // empty line ends the CO text
-          continue;
-        }
-        if (CO_LABEL_RE.test(next)) break; // next CO starts
-        if (/^(\d+\.|part\s+[a-z]|mapping)/i.test(next)) break;
-        coText = coText ? coText + ' ' + next : next;
-        if (coText.length > 400) break; // safety cap
-      }
-      const cleaned = cleanCoText(coText);
-      if (isValidCoText(cleaned)) {
-        cos.push({ code: `CO${m[1]}`, text: cleaned });
-      }
-    }
-  }
-  if (cos.length > 0) return cos;
-
-  // ── Pattern B: Inline "CO1: text" format ──────────────────────────────────
-  const co1 = /\b(?:C\.?L?\.?O\.?)\s*[-.]?\s*(\d+)\s*[:.]\s*(.+?)(?=\b(?:C\.?L?\.?O\.?)\s*[-.]?\s*\d+\s*[:.:]|\n\n|$)/gis;
+  // ── Pattern B: Inline "CO1: text" format (S9: also "CO1 - text", "CO1) text", "CO1<tab>text") ──
+  const co1 = /\b(C\.?L?\.?O\.?)\s*[-.]?\s*(\d+)\s*(?:[:.)\-–—]|\t)\s*(.+?)(?=\b(?:C\.?L?\.?O\.?)\s*[-.]?\s*\d+\s*(?:[:.)\-–—]|\t)|\n\s*\n|$)/gis;
   let m;
-  while ((m = co1.exec(text)) !== null) {
-    const cleaned = cleanCoText(m[2]);
-    if (isValidCoText(cleaned)) {
-      cos.push({ code: `CO${m[1]}`, text: cleaned });
-    }
-  }
+  while ((m = co1.exec(text)) !== null) add(m[1], m[2], m[3]);
   if (cos.length > 0) return cos;
 
   // ── Pattern C: "Course Outcome N: text" ──────────────────────────────────
-  const co2 = /(?:Course\s+)?Outcome\s+(\d+)\s*[:.]\s*(.+?)(?=(?:Course\s+)?Outcome\s+\d+\s*[:.:]|\n\n|$)/gis;
-  while ((m = co2.exec(text)) !== null) {
-    const cleaned = cleanCoText(m[2]);
-    if (isValidCoText(cleaned)) {
-      cos.push({ code: `CO${m[1]}`, text: cleaned });
-    }
-  }
+  const co2 = /((?:Course\s+)?(?:Learning\s+)?Outcome)\s+(\d+)\s*[:.]\s*(.+?)(?=(?:Course\s+)?(?:Learning\s+)?Outcome\s+\d+\s*[:.:]|\n\n|$)/gis;
+  while ((m = co2.exec(text)) !== null) add(m[1], m[2], m[3]);
 
   return cos;
 }
@@ -738,238 +824,475 @@ function reverseMapTopic(topicText) {
 
 // ── CO verb extractor ─────────────────────────────────────────────────────────
 
+// S8: an outcome built on an unobservable verb. Matched on whole words after the preamble is
+// stripped: the old prefix test flagged "Learners will…" as "learn" and missed "To understand…".
+const _VAGUE_RE = /^(?:(?:understand|know|comprehend|appreciate|realize|realise|learn|explore|believe|grasp)\b|be(?:come)?\s+(?:aware|familiar|acquainted|exposed|introduced|conversant|knowledgeable|comfortable)\b|get\s+(?:familiar|acquainted|exposure|exposed|introduced)\b|gain\s+(?:(?:an?|the|some|basic|broad|deep|in-depth|hands-on|practical|foundational|sound|working|solid)\s+)*(?:experience|understanding|knowledge|familiarity|insights?|exposure|awareness|appreciation|idea|overview|competence|proficiency)\b|have\s+(?:an?\s+)?(?:\w+\s+)?(?:understanding|knowledge|awareness|appreciation|idea|insight)\b|develop\s+(?:an?\s+|the\s+)?(?:\w+\s+)?(?:understanding|familiarity|awareness|appreciation|proficiency|interest|insight|sense)\b|(?:demonstrate|show|display|exhibit)\s+(?:an?\s+|the\s+)?(?:\w+\s+)?(?:understanding|knowledge|awareness|appreciation|familiarity)\b)/i;
+function _vaguePhrase(text) {
+  const m = _stripPreamble(text).match(_VAGUE_RE);
+  return m ? m[0].toLowerCase() : null;
+}
+
 /**
  * Extract the primary action verb from a CO statement.
- * Returns { verb, level } or null.
+ * Returns { verb, level, allLevels } or null.
+ * S6: the old reader took the LOWEST level of a verb that sits in several levels, so "Develop a
+ * mobile application" was C3 and flagged against C6 weeks. The level now comes from the Bloom
+ * engine's own reading of the statement (clo-mapper-fast classifyQuestion, which resolves a verb in
+ * context), and an outcome that develops or produces something creates it (C6).
+ * S8: preambles are stripped first, and a vague verb has no level.
  */
 function extractCoVerb(coText) {
-  const { VERB_INDEX } = require('./clo-mapper-fast');
-  const words = coText.toLowerCase().split(/\s+/);
-
-  // Skip common preamble phrases
-  const SKIP_PHRASES = ['be able to', 'students will', 'student will', 'students should',
-    'the student', 'upon completion', 'after completing', 'be able', 'will be'];
-  let cleaned = coText.toLowerCase();
-  for (const phrase of SKIP_PHRASES) {
-    cleaned = cleaned.replace(phrase, '').trim();
+  const body = _stripPreamble(coText);
+  if (!body || _VAGUE_RE.test(body)) return null;
+  const lead = toBaseForm((body.split(/\s+/)[0] || '').replace(/[^a-z-]/gi, ''));
+  const r = classifyQuestion({ text: body }) || {};
+  let level = r.bloom_level || null;
+  let verb = VERB_INDEX[lead] ? lead : ((r.detected_verbs || [])[0] || null);
+  if (lead === 'develop' || lead === 'produce') level = 'C6';
+  else if (lead === 'write') {
+    // classifyQuestion's "write" cue misses plurals ("Write programs" read as C1)
+    level = /\b(?:essays?|reports?|proposals?|stories|story|articles?|papers?)\b/i.test(body) ? 'C6'
+      : (level && level > 'C3' ? level : 'C3');
   }
-
-  const toks = cleaned.split(/[\s,;:.()]+/).filter(Boolean);
-  for (const tok of toks) {
-    const base = tok.replace(/[^a-z]/g, '');
-    if (!base || base.length < 3) continue;
-    if (VERB_INDEX[base]) {
-      const levels = VERB_INDEX[base];
-      return { verb: base, level: levels[0], allLevels: levels };
-    }
-    // Try suffix stripping
-    const stripped = base.endsWith('ing') ? base.slice(0, -3)
-      : base.endsWith('ed') ? base.slice(0, -2)
-      : base.endsWith('s') ? base.slice(0, -1)
-      : null;
-    if (stripped && VERB_INDEX[stripped]) {
-      return { verb: stripped, level: VERB_INDEX[stripped][0], allLevels: VERB_INDEX[stripped] };
-    }
-  }
-  return null;
+  if (!level || !verb) return null;
+  return { verb, level, allLevels: VERB_INDEX[verb] || [level] };
 }
+
+// ── Coverage: does any week teach the outcome? (BUG-SY2) ──────────────────────
+// The old detector compared each CO with a window of weeks picked by its number (CO1 → the first
+// weeks) and skipped it when no week there had a matrix level, so a CO that no week covers was
+// reported aligned. Now every CO is compared with EVERY week: the CO's subject words (its text
+// minus the verb, function words and outcome boilerplate) are looked for in the week topics as
+// whole words or stems ("recursive"/"Recursion", "simplify"/"simplification", "analyse"/"analyze").
+// Generic academic nouns ("systems", "applications", "analysis") count for less. The share of the
+// subject found in the plan is the coverage score; below COVERAGE.threshold the CO is NOT_COVERED.
+// Thresholds were set on the dev split of eval/data/syllabus-profiles.json (eval/components/syllabus-gaps.js).
+// Dev (25 Dec): not-covered outcomes scored at most 0.44 (two affective ones aside), covered ones from
+// 0.47, eight of them at exactly 0.50; so the threshold sits in the gap. A qualifier clause ("using
+// nodal analysis") can stand in for an object phrase the plan does not name only when the plan names
+// that clause almost in full (clauseThreshold).
+const COVERAGE = { threshold: 0.45, clauseThreshold: 0.75, weakWeight: 0.3 };
+
+const _STOP = new Set(`a an the and or nor but of to in on at by for from with without within into onto upon over under
+  between among through throughout across about around against along via per as than then so such both either neither each
+  every all any some other others another more most less least many much few several various own same also only just very
+  well too not no this that these those it its itself they them their we our us you your he she his her who whom whose which
+  what when where why how whether while during before after since until if unless because although though is are was were be
+  been being do does did done doing have has had having can could will would shall should may might must etc eg ie using use
+  used uses based including include includes included given related relevant specific appropriate suitable different diverse
+  variety simple basic basics fundamental fundamentals core key main major important importance essential common general
+  generic typical standard modern new real world practical effective effectively efficient efficiently correct correctly clear
+  clearly proper properly small large complex advanced introductory introduction overview concept concepts conceptual principle
+  principles idea ideas knowledge skill skills understanding ability abilities able student students learner learners course
+  courses lecture lectures week weeks topic topics session sessions end completion successful successfully problem problems
+  solution solutions task tasks way ways aspect aspects issue issues area areas field fields context contexts situation
+  situations example examples purpose purposes role roles nature kind kinds type types level levels step steps stage stages
+  part parts term terms terminology detail details gained learned learnt acquired real-world`.split(/\s+/).filter(Boolean));
+const _WEAK = new Set(`analysis analyses application applications approach approaches characteristic characteristics component
+  components development element elements engineering engineer engineers evaluation factor factors feature features
+  implementation management method methods methodology operation operations performance process processes procedure
+  procedures property properties science sciences system systems technique techniques technology technologies theory theories
+  tool tools practice practices strategy strategies activity activities text texts document documents material
+  materials content contents`.split(/\s+/).filter(Boolean));
+
+function _undouble(t) { return /([b-df-hj-np-tv-z])\1$/.test(t) && !/(ss|zz|ff)$/.test(t) ? t.slice(0, -1) : t; }
+// Light normaliser shared by outcome and week words: British spellings, plurals, -ing, -ed.
+function _normWord(w) {
+  let t = w;
+  if (t.length > 6) t = t.replace(/isation(s?)$/, 'ization$1').replace(/is(e|es|ed|ing)$/, 'iz$1');
+  t = t.replace(/yse(s|d)?$/, 'yze$1').replace(/ysing$/, 'yzing');
+  if (t.length > 5) t = t.replace(/our(s?)$/, 'or$1').replace(/tre(s?)$/, 'ter$1');
+  if (t.length > 4 && t.endsWith('ies')) t = t.slice(0, -3) + 'y';
+  else if (t.length > 3 && t.endsWith('s') && !/(ss|us|is)$/.test(t)) t = t.slice(0, -1);
+  if (t.length >= 6 && t.endsWith('ing')) t = _undouble(t.slice(0, -3));
+  else if (t.length >= 5 && t.endsWith('ed')) t = _undouble(t.slice(0, -2));
+  return t;
+}
+function _words(text) {
+  return String(text ?? '').toLowerCase()
+    .replace(/c\+\+/g, 'cplusplus').replace(/c#/g, 'csharp')
+    .replace(/[‘’']s\b/g, '')
+    .split(/[^a-z0-9]+/).filter(w => w && (w.length > 1) && !/^\d{1,2}$/.test(w));
+}
+// Same word or stem: equal, an "-e" apart (writ/write, comput/compute), or a long common prefix
+// (recursion/recursive, simplify/simplification, normal/normalization).
+function _sameTerm(a, b) {
+  if (a === b || a + 'e' === b || b + 'e' === a) return true;
+  const n = Math.min(a.length, b.length);
+  if (n < 5) return false;
+  let p = 0;
+  while (p < n && a[p] === b[p]) p++;
+  return p >= 5 && p >= 0.75 * n;
+}
+const _isVerbWord = (w) => !!VERB_INDEX[toBaseForm(w)];
+
+// A qualifier clause ends the outcome's object phrase: "Compare CPU scheduling algorithms | using
+// waiting time …", "Design PID controllers | to meet performance specifications", "Develop
+// compensation plans | that are fair …". Weeks name the object, rarely the method or the criterion.
+// "of", "and", "between" and "such as" stay inside the object ("the role of …", "X such as Y").
+const _QUALIFIER = new Set(['using', 'with', 'without', 'to', 'for', 'by', 'through', 'via', 'in', 'into', 'on',
+  'under', 'within', 'across', 'based', 'according', 'that', 'which', 'where', 'when', 'while', 'from', 'against',
+  'at', 'so', 'whose', 'during', 'upon', 'towards', 'toward']);
+const _LEAD_SKIP = new Set(['between', 'how', 'why', 'what', 'whether', 'of', 'in', 'with', 'about', 'on', 'to', 'for']);
+// Manner adverbs say how, not what ("Demonstrate systematically …", "Communicate effectively …").
+const _ADVERB_RE = /^[a-z]{3,}(?:ally|ively|ously|fully|ately|ently|antly|ctly|arly|ingly|edly)$/i;
+const _DETERMINERS = new Set(['the', 'a', 'an', 'their', 'its', 'this', 'these', 'those', 'such', 'all', 'any']);
+
+// The subject of an outcome: its words after the verb phrase ("Identify, formulate and solve …",
+// "Analyze and design …") or after the vague phrase ("Gain knowledge of …"). Each term records its
+// clause (0 = the object phrase, 1… = each qualifier clause) and whether it was written in capitals,
+// for acronym matching.
+function _subjectTerms(coText) {
+  const body = _stripPreamble(coText);
+  const vague = body.match(_VAGUE_RE);
+  let words = body.split(/\s+/).filter(Boolean);
+  if (vague) words = body.slice(vague[0].length).split(/\s+/).filter(Boolean);
+  else {
+    let i = 1;   // the first word of an outcome is its verb, in the lexicon or not ("Configure", "Deliver")
+    while (i < words.length) {
+      const prev = words[i - 1], w = words[i].replace(/[^a-z-]/gi, '');
+      if (/,$/.test(prev) && _isVerbWord(w)) { i++; continue; }
+      if (/^(?:and|or|&)$/i.test(w) && i + 1 < words.length && _isVerbWord(words[i + 1].replace(/[^a-z-]/gi, ''))) { i += 2; continue; }
+      break;
+    }
+    words = words.slice(i);
+  }
+  const bare = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+  // An infinitive: "to" + a verb ("to solve") or + a word followed by a determiner ("to obtain the …")
+  const isInfinitive = (w, next) => _isVerbWord(w) || _DETERMINERS.has(next);
+  while (words.length) {
+    const first = bare(words[0]);
+    if (_ADVERB_RE.test(first)) { words.shift(); continue; }
+    if (first === 'to' && words.length > 1 && isInfinitive(bare(words[1]), bare(words[2]))) { words.splice(0, 2); continue; }
+    if (_LEAD_SKIP.has(first)) { words.shift(); continue; }
+    break;
+  }
+  const toks = words.flatMap(raw => _words(raw).map(w => ({ w, raw })));
+  const terms = [];
+  const seen = new Set();
+  let clause = 0, prevTok = '';
+  toks.forEach(({ w, raw }, i) => {
+    if (prevTok && _QUALIFIER.has(w) && !_QUALIFIER.has(prevTok)) clause++;
+    const skip = _STOP.has(w) || _ADVERB_RE.test(w) || (prevTok === 'to' && isInfinitive(w, (toks[i + 1] || {}).w));
+    prevTok = w;
+    if (skip) return;
+    const norm = _normWord(w);
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    terms.push({ word: w, norm, clause, head: clause === 0, caps: /^[A-Z][A-Z0-9]{1,5}$/.test(raw.replace(/[^A-Za-z0-9]/g, '')),
+      weight: _WEAK.has(w) || _isVerbWord(w) ? COVERAGE.weakWeight : 1 });
+  });
+  return terms;
+}
+
+function _weekInfo(topics) {
+  const raw = String(topics ?? '');
+  const toks = _words(raw).filter(w => !_STOP.has(w));
+  // acronyms: "IPA" written in capitals, and the initials of every run of 2–5 subject words
+  const caps = new Set((raw.match(/\b[A-Z][A-Z0-9]{1,5}\b/g) || []).map(s => s.toLowerCase()));
+  const runs = new Set();
+  for (let i = 0; i < toks.length; i++) {
+    for (let n = 2; n <= 5 && i + n <= toks.length; n++) runs.add(toks.slice(i, i + n).map(w => w[0]).join(''));
+  }
+  return { terms: toks.map(_normWord), caps, runs };
+}
+
+function _coverage(coText, weekInfo) {
+  const terms = _subjectTerms(coText);
+  if (!weekInfo.length) return { evaluated: false, reason: 'no_weeks', terms };
+  if (!terms.length) return { evaluated: false, reason: 'no_subject_words', terms };
+  const N = weekInfo.length;
+  // which weeks hold each term (same word or stem, or the acronym of a run of terms)
+  const hits = terms.map(t => {
+    const set = new Set();
+    weekInfo.forEach((w, i) => {
+      if (w.terms.some(x => _sameTerm(t.norm, x)) || (t.caps && w.runs.has(t.word))) set.add(i);
+    });
+    return set;
+  });
+  for (let i = 0; i < terms.length; i++) {        // "International Phonetic Alphabet" ↔ "IPA"
+    for (let n = 2; n <= 5 && i + n <= terms.length; n++) {
+      const ac = terms.slice(i, i + n).map(t => t.word[0]).join('');
+      weekInfo.forEach((w, k) => { if (w.caps.has(ac)) for (let j = i; j < i + n; j++) hits[j].add(k); });
+    }
+  }
+  // The object phrase decides when it names something specific; when it is generic ("small
+  // applications"), the whole outcome does ("… using design patterns"). When the plan does not name
+  // the object but names a qualifier clause in full ("Analyze resistive circuits | using nodal
+  // analysis" against a week on nodal analysis), that clause carries it.
+  const part = (pick) => {
+    let total = 0, got = 0;
+    const matched = [], missing = [], specific = [];
+    terms.forEach((t, i) => {
+      if (!pick(t)) return;
+      total += t.weight;
+      if (t.weight === 1) specific.push(t);
+      if (hits[i].size) { got += t.weight; matched.push(t.word); } else missing.push(t);
+    });
+    // the subject words first, generic ones ("applications") after
+    missing.sort((a, b) => b.weight - a.weight);
+    return { score: total ? got / total : 0, matched, missing: missing.map(t => t.word), specific: specific.length > 0 };
+  };
+  const head = part(t => t.clause === 0);
+  let use = head.specific ? head : part(() => true);
+  let covered = use.score >= COVERAGE.threshold;
+  if (!covered && head.specific) {
+    const clauses = [...new Set(terms.map(t => t.clause))].filter(c => c > 0);
+    for (const c of clauses) {
+      const q = part(t => t.clause === c);
+      if (q.specific && q.score >= COVERAGE.clauseThreshold) { use = q; covered = true; break; }
+    }
+  }
+  const { score, matched, missing } = use;
+  // The weeks that teach it, ranked by the rarer terms they hold: a word found in most weeks
+  // ("software" in a software engineering plan) says little about which week covers the outcome.
+  const perWeek = new Array(N).fill(0);
+  terms.forEach((t, i) => {
+    const idf = Math.log(1 + N / Math.max(1, hits[i].size));
+    for (const k of hits[i]) perWeek[k] += t.weight * idf;
+  });
+  const best = Math.max(...perWeek);
+  const weeks = best > 0 ? perWeek.map((s, i) => (s > 0 && s >= best / 2 ? i : -1)).filter(i => i >= 0) : [];
+  // SYL-CERTAIN: every specific word of the outcome that some week names, whichever clause it is in
+  // ("circuit" in "… the equations that characterize the performance of an Electric Circuit").
+  const named = terms.filter((t, i) => t.weight === 1 && hits[i].size > 0).map(t => t.word);
+  return { evaluated: true, covered, score, weeks, matched, missing, named, terms };
+}
+
+// S13: name the weeks a gap is about from their labels; "Weeks 1–15" was printed for 14 weeks.
+function _weekSpan(weeks) {
+  if (!weeks.length) return '';
+  const nums = weeks.flatMap(w => (String(w.week).match(/\d+/g) || []).map(Number));
+  if (nums.length && weeks.every(w => /\d/.test(w.week))) {
+    const lo = Math.min(...nums), hi = Math.max(...nums);
+    return lo === hi ? `Week ${lo}` : `Weeks ${lo}–${hi}`;
+  }
+  return weeks.length === 1 ? String(weeks[0].week) : `${weeks[0].week} to ${weeks[weeks.length - 1].week}`;
+}
+function _weekList(weeks) {
+  const names = weeks.map(w => String(w.week));
+  return names.length <= 4 ? names.join(', ') : `${names.slice(0, 4).join(', ')} and ${names.length - 4} more`;
+}
+
+// Highest level held by at least two weeks, else the most frequent one (as before).
+function _dominantLevel(weeks) {
+  const counts = {};
+  for (const w of weeks) if (w.mappedLevel) counts[w.mappedLevel] = (counts[w.mappedLevel] || 0) + 1;
+  const levels = Object.keys(counts).sort((a, b) => b.localeCompare(a));
+  return levels.find(l => counts[l] >= 2)
+    || Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] || null;
+}
+
+const _LEVEL_VERBS = {
+  C1: ['define', 'list', 'state', 'identify'],
+  C2: ['describe', 'explain', 'classify', 'summarize'],
+  C3: ['apply', 'implement', 'demonstrate', 'use'],
+  C4: ['analyze', 'differentiate', 'contrast', 'examine'],
+  C5: ['evaluate', 'critique', 'appraise', 'justify'],
+  C6: ['design', 'construct', 'formulate', 'create'],
+};
+const _cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const _round2 = (x) => Math.round(x * 100) / 100;
 
 // ── Gap detector ──────────────────────────────────────────────────────────────
 
+// Per-outcome statuses and gap types. Stable names: the screen and the exports show them.
+const OUTCOME_STATUS = { ALIGNED: 'ALIGNED', GAP: 'GAP', CHECK: 'CHECK', NOT_EVALUATED: 'NOT_EVALUATED' };
+const GAP_TYPES = { NON_MEASURABLE_VERB: 'NON_MEASURABLE_VERB', NOT_COVERED: 'NOT_COVERED', LEVEL_MISMATCH: 'LEVEL_MISMATCH' };
+const LEVEL_GAP = 2;   // flag only when the CO is two or more levels below the weeks (C3 vs C5, not C3 vs C4)
+
+function _weekSummary(weeks) {
+  return weeks.map(w => `${w.week}: ${String(w.topics).slice(0, 60)}`).join('; ');
+}
+
+function _nonMeasurableGap(co, phrase, refWeeks, span) {
+  const lvl = _dominantLevel(refWeeks) || 'C2';
+  const verbs = _LEVEL_VERBS[lvl] || _LEVEL_VERBS.C2;
+  // keep the teacher's subject: "Gain knowledge of distributed systems" → "Explain distributed systems"
+  const rest = _stripPreamble(co.text).slice(phrase.length).replace(/^\s*(?:of|in|with|about|on|to|for)\s+/i, '')
+    .replace(/^(?:using|applying|working\s+with)\s+/i, '').trim();
+  return {
+    co:                  co.code,
+    co_text:             co.text,
+    co_level:            null,
+    co_verb:             phrase,
+    week_range:          refWeeks.length ? _weekSpan(refWeeks) : span,
+    week_topics:         _weekSummary(refWeeks.slice(0, 4)),
+    expected_level:      lvl,
+    expected_level_name: BLOOMS_NAMES[lvl] || '',
+    gap_type:            GAP_TYPES.NON_MEASURABLE_VERB,
+    gap_description:     `CO uses the non-measurable verb "${phrase}". This cannot be assessed or measured. Replace with a specific Bloom's action verb.`,
+    suggested_verbs:     verbs,
+    suggested_rewrite:   rest.length > 3 ? `${_cap(verbs[0])} ${rest}` : `${_cap(verbs[0])} the core concepts and skills described in this outcome.`,
+  };
+}
+
+// How sure a NOT_COVERED finding is (SYL-CERTAIN, 2026-12-25). Word overlap cannot tell "the plan teaches
+// this under other words" from "the plan does not teach this" once SOME of the outcome is in the plan:
+// "Demonstrate systematically to obtain the equations that characterize the performance of an Electric
+// Circuit" against a circuits plan that never says "equations" (the reference profile in
+// scripts/test-syllabus-mapper.js, where this outcome is known to be fine). So:
+//   'none'  nothing of the outcome's subject is in any week: said firmly ("No week covers this outcome").
+//   'part'  some of it is: said as a thing to check, never as a fact, and it does not count as a firm gap.
+const CERTAINTY = { NONE: 'none', PART: 'part' };
+
+function _notCoveredGap(co, cov, weeks, span) {
+  const verb = extractCoVerb(co.text);
+  const q = (list) => list.slice(0, 6).map(t => `"${t}"`).join(', ');
+  const named = [...new Set([...(cov.named || []), ...cov.matched])];
+  const part = named.length > 0;
+  const are = (list) => (list.length === 1 ? 'appears' : 'appear');
+  const description = part
+    ? `Please check this outcome: the weekly plan names ${q(named)}, but ${q(cov.missing)} ${are(cov.missing)} in none of the ${weeks.length} weekly topics (${span}). If a week teaches it under other words, nothing needs to change; if not, add teaching weeks for it or reword the outcome.`
+    : `No week covers this outcome: ${q(cov.missing)} ${are(cov.missing)} in none of the ${weeks.length} weekly topics (${span}). Add teaching weeks for it, or replace it with an outcome the plan supports.`;
+  return {
+    certainty:           part ? CERTAINTY.PART : CERTAINTY.NONE,
+    co:                  co.code,
+    co_text:             co.text,
+    co_level:            verb?.level || null,
+    co_verb:             verb?.verb || null,
+    week_range:          span,
+    week_topics:         '',
+    expected_level:      null,
+    expected_level_name: '',
+    gap_type:            GAP_TYPES.NOT_COVERED,
+    gap_description:     description,
+    suggested_verbs:     [],
+    suggested_rewrite:   '',   // a string, never null: the exports and scripts print it as text
+    coverage_score:      _round2(cov.score),
+    missing_terms:       cov.missing,
+    matched_terms:       cov.matched,
+    named_terms:         named,        // every specific word of the outcome that some week names
+  };
+}
+
+// The CO's verb against the weeks that teach it (not a window picked by the CO's number).
+// The CO is under-specified only if even the lowest-level week that teaches it works two or more
+// levels higher: one week that teaches the topic at the CO's level makes that level legitimate
+// ("Convert between regular expressions, NFA and DFA" next to a week that designs DFAs).
+function _levelCheck(co, coverWeeks) {
+  const verb = extractCoVerb(co.text);
+  const mapped = coverWeeks.filter(w => w.mappedLevel);
+  if (!verb || !mapped.length) return { status: 'not_evaluated' };
+  const dom = mapped.map(w => w.mappedLevel).sort()[0];
+  if (Number(dom[1]) - Number(verb.level[1]) < LEVEL_GAP) return { status: 'ok' };
+  // S6: never suggest the verb the CO already uses ("Develop the design and…")
+  let verbs = mapped.filter(w => w.mappedLevel === dom).flatMap(w => w.mappedVerbs || [])
+    .filter((v, i, a) => a.indexOf(v) === i && v !== verb.verb).slice(0, 4);
+  if (!verbs.length) verbs = (_LEVEL_VERBS[dom] || []).filter(v => v !== verb.verb);
+  const at = mapped.filter(w => w.mappedLevel === dom);
+  const body = _stripPreamble(co.text);
+  const rest = body.split(/\s+/).slice(1).join(' ');
+  return {
+    status: 'too_low',
+    gap: {
+      co:                  co.code,
+      co_text:             co.text,
+      co_level:            verb.level,
+      co_verb:             verb.verb,
+      week_range:          _weekList(at),
+      week_topics:         _weekSummary(at),
+      expected_level:      dom,
+      expected_level_name: BLOOMS_NAMES[dom] || '',
+      gap_type:            GAP_TYPES.LEVEL_MISMATCH,
+      gap_description:     `CO uses "${verb.verb}" (${verb.level} ${BLOOMS_NAMES[verb.level] || ''}), but the weeks that teach it (${_weekList(at)}) work at ${dom} ${BLOOMS_NAMES[dom] || ''} (${_weekSummary(at).slice(0, 100)}).`,
+      suggested_verbs:     verbs,
+      suggested_rewrite:   rest.length > 3 ? `${_cap(verbs[0] || 'analyze')} ${rest}`
+        : `${_cap(verbs[0] || 'analyze')} ${_buildRewriteHint(co.text, dom, verbs, at)}`,
+    },
+  };
+}
+
+/**
+ * Check every CO against the whole weekly plan.
+ * Returns { outcomes, gaps }: each outcome carries
+ *   status:        ALIGNED | GAP | NOT_EVALUATED (NOT_EVALUATED never counts as aligned)
+ *   status_reason: one sentence for the teacher
+ *   checks:        { measurable: bool, coverage: 'covered'|'not_covered'|'not_evaluated',
+ *                    level: 'ok'|'too_low'|'not_evaluated' }
+ *   coverage:      { score, weeks, matched_terms, missing_terms } or null
+ * and gaps are NON_MEASURABLE_VERB, NOT_COVERED and LEVEL_MISMATCH, in that order per CO.
+ * S4: the hard-coded "irrelevant domain" keyword lists are gone. They flagged correct outcomes
+ * ("Simplify Boolean functions" in a logic course; every CO of a discrete mathematics course).
+ * Content that the plan does not teach is now caught by the coverage check, in any subject.
+ * Outcomes written by the AI (source 'generated', S3) are not checked.
+ *
+ * @param {{ code, text, source? }[]} cos
+ * @param {{ week, topics, mappedLevel, mappedVerbs }[]} mappedWeeks
+ */
+function assessOutcomes(cos, mappedWeeks) {
+  const weeks = (Array.isArray(mappedWeeks) ? mappedWeeks : [])
+    .filter(w => w && typeof w.topics === 'string' && w.topics.trim());
+  const weekInfo = weeks.map(w => _weekInfo(w.topics));
+  const span = _weekSpan(weeks);
+  const outcomes = [];
+  const gaps = [];
+
+  (Array.isArray(cos) ? cos : []).forEach((raw, idx) => {
+    if (!raw) return;
+    const co = { ...raw, code: _normCode(raw.code, idx), text: String(raw.text ?? '').trim() };
+    const checks = { measurable: null, coverage: 'not_evaluated', level: 'not_evaluated' };
+    if (raw.source === 'generated') {
+      outcomes.push({ ...co, status: OUTCOME_STATUS.NOT_EVALUATED, checks, coverage: null,
+        status_reason: 'Written by the AI from the weekly plan, not read from the course profile; not checked.' });
+      return;
+    }
+    const own = [];
+    const phrase = _vaguePhrase(co.text);
+    checks.measurable = !phrase;
+    const cov = _coverage(co.text, weekInfo);
+    const coverWeeks = cov.evaluated ? cov.weeks.map(i => weeks[i]) : [];
+    if (phrase) own.push(_nonMeasurableGap(co, phrase, coverWeeks.length ? coverWeeks : weeks, span));
+    if (cov.evaluated) {
+      checks.coverage = cov.covered ? 'covered' : 'not_covered';
+      if (!cov.covered) own.push(_notCoveredGap(co, cov, weeks, span));
+      else if (!phrase) {
+        const lv = _levelCheck(co, coverWeeks);
+        checks.level = lv.status;
+        if (lv.gap) own.push(lv.gap);
+      }
+    }
+    let status, reason;
+    if (own.length) {
+      const WHY = {
+        NON_MEASURABLE_VERB: 'its verb cannot be measured',
+        NOT_COVERED:         'no week teaches it',
+        LEVEL_MISMATCH:      'its verb is two or more Bloom levels below what the weeks teach',
+      };
+      // SYL-CERTAIN: an outcome whose only finding is "the plan names part of it" is one to CHECK, not a gap.
+      const onlyToCheck = own.every(g => g.gap_type === GAP_TYPES.NOT_COVERED && g.certainty === CERTAINTY.PART);
+      status = onlyToCheck ? OUTCOME_STATUS.CHECK : OUTCOME_STATUS.GAP;
+      reason = _cap(own.map(g => (g.certainty === CERTAINTY.PART ? 'the weekly plan names only part of it; please check' : WHY[g.gap_type])).join('; '))
+        + (cov.evaluated ? '.' : '; whether a week teaches it could not be checked.');
+    } else if (cov.evaluated) {
+      status = OUTCOME_STATUS.ALIGNED;
+      reason = `Taught in ${_weekList(coverWeeks)}.`;
+    } else {
+      status = OUTCOME_STATUS.NOT_EVALUATED;
+      reason = cov.reason === 'no_weeks' ? 'There are no weekly topics to compare it with.'
+        : 'It names no subject that could be looked for in the weekly plan; rewrite it around what is taught.';
+    }
+    outcomes.push({
+      ...co, status, status_reason: reason, checks,
+      coverage: cov.evaluated
+        ? { score: _round2(cov.score), weeks: coverWeeks.map(w => w.week), matched_terms: cov.matched, missing_terms: cov.missing }
+        : null,
+    });
+    gaps.push(...own);
+  });
+  return { outcomes, gaps };
+}
+
 /**
  * Compare CO statements against weekly topic mappings.
- * Returns alignment gaps where the CO verb level doesn't match the topic level.
+ * Returns the alignment gaps (see assessOutcomes for the per-CO statuses).
  *
  * @param {{ code, text }[]} cos
  * @param {{ week, topics, mappedLevel, mappedVerbs }[]} mappedWeeks
- * @returns {{ co, gap, suggestion }[]}
+ * @returns {{ co, gap_type, gap_description, suggested_verbs, suggested_rewrite }[]}
  */
 function detectAlignmentGaps(cos, mappedWeeks) {
-  const gaps = [];
-
-  // Group weeks by their dominant level
-  const levelGroups = {};
-  for (const w of mappedWeeks) {
-    if (!w.mappedLevel) continue;
-    if (!levelGroups[w.mappedLevel]) levelGroups[w.mappedLevel] = [];
-    levelGroups[w.mappedLevel].push(w);
-  }
-
-  // Find the dominant level across all weeks
-  const dominantLevel = Object.entries(levelGroups)
-    .sort((a, b) => b[1].length - a[1].length)[0]?.[0];
-
-  for (const co of cos) {
-    const coVerb = extractCoVerb(co.text);
-    const coLevel = coVerb?.level;
-
-    // ── Non-measurable verb check (deterministic, domain-agnostic) ────
-    // These verbs cannot be assessed regardless of domain. Flag them always.
-    const NON_MEASURABLE = [
-      'understand', 'know', 'appreciate', 'be aware', 'be familiar',
-      'comprehend', 'realize', 'gain experience', 'gain understanding',
-      'gain a foundational', 'gain familiarity', 'learn', 'learn to',
-      'explore', 'get familiar', 'develop an understanding',
-      'develop a familiarity', 'develop proficiency in',
-    ];
-    const coLower = co.text.toLowerCase().trim();
-    const avoidHit = NON_MEASURABLE.find(v => coLower.startsWith(v));
-
-    // Check if CO text contains domain-irrelevant keywords
-    const coText = co.text.toLowerCase();
-    const irrelevantDomains = [
-      { keywords: ['mathematical induction', 'discrete math', 'set theory', 'boolean function', 'propositional logic'],
-        label: 'Discrete Mathematics' },
-      { keywords: ['sets, functions', 'functions, and relations', 'mathematical objects'],
-        label: 'Abstract Mathematics' },
-      { keywords: ['literature review', 'research methodology', 'bibliography'],
-        label: 'Research Methods' },
-    ];
-
-    let domainMismatch = null;
-    for (const domain of irrelevantDomains) {
-      if (domain.keywords.some(kw => coText.includes(kw))) {
-        domainMismatch = domain.label;
-        break;
-      }
-    }
-
-    // A CO with the wrong content AND a vague verb is reported as the content problem (the more serious
-    // one) and the description names the verb too. It used to be reported only as NON_MEASURABLE_VERB.
-    if (avoidHit && !domainMismatch) {
-      // Suggest the dominant level from the weekly content
-      const levelCounts = {};
-      for (const w of mappedWeeks) {
-        if (w.mappedLevel) levelCounts[w.mappedLevel] = (levelCounts[w.mappedLevel] || 0) + 1;
-      }
-      const sortedLevels = Object.keys(levelCounts).sort((a, b) => b.localeCompare(a));
-      let suggestedLvl = null;
-      for (const lvl of sortedLevels) {
-        if (levelCounts[lvl] >= 2) { suggestedLvl = lvl; break; }
-      }
-      suggestedLvl = suggestedLvl || Object.entries(levelCounts).sort((a,b)=>b[1]-a[1])[0]?.[0] || 'C2';
-
-      const LEVEL_VERBS = {
-        C1: ['define', 'list', 'state', 'identify'],
-        C2: ['describe', 'explain', 'classify', 'summarize'],
-        C3: ['apply', 'implement', 'demonstrate', 'use'],
-        C4: ['analyze', 'differentiate', 'contrast', 'examine'],
-        C5: ['evaluate', 'critique', 'appraise', 'justify'],
-        C6: ['design', 'construct', 'formulate', 'create'],
-      };
-      const suggestedVerbs = LEVEL_VERBS[suggestedLvl] || ['describe', 'explain', 'apply'];
-
-      gaps.push({
-        co:                  co.code,
-        co_text:             co.text,
-        co_level:            null,
-        co_verb:             avoidHit,
-        week_range:          'All weeks',
-        week_topics:         '',
-        expected_level:      suggestedLvl,
-        expected_level_name: BLOOMS_NAMES[suggestedLvl] || '',
-        gap_type:            'NON_MEASURABLE_VERB',
-        gap_description:     `CO uses the non-measurable verb "${avoidHit}". This cannot be assessed or measured. Replace with a specific Bloom's action verb.`,
-        suggested_verbs:     suggestedVerbs,
-        suggested_rewrite:   `${suggestedVerbs[0].charAt(0).toUpperCase() + suggestedVerbs[0].slice(1)} the core concepts and skills described in this outcome.`,
-      });
-      continue;
-    }
-
-    // Find which weeks are most relevant to this CO (by position heuristic)
-    // CO1 → Weeks 1-4, CO2 → Weeks 5-9, CO3 → Weeks 10-14, etc.
-    const coNum = parseInt(co.code.replace('CO', ''), 10) || 1;
-    const weekStart = (coNum - 1) * Math.floor(mappedWeeks.length / Math.max(cos.length, 1));
-    const weekEnd   = coNum * Math.floor(mappedWeeks.length / Math.max(cos.length, 1));
-    const relevantWeeks = mappedWeeks.slice(weekStart, weekEnd + 2).filter(w => w.mappedLevel);
-
-    if (relevantWeeks.length === 0) continue;
-
-    // Find dominant level for relevant weeks.
-    // Strategy: pick the HIGHEST level that has ≥2 occurrences. This prevents
-    // a single "Introduction to..." (C1) week from setting the CO target when
-    // the bulk of the content is C4 Analyze.
-    const weekLevelCounts = {};
-    for (const w of relevantWeeks) {
-      weekLevelCounts[w.mappedLevel] = (weekLevelCounts[w.mappedLevel] || 0) + 1;
-    }
-    // Sort by level descending (C6 → C1), then pick the first with ≥2 occurrences
-    const sortedLevels = Object.keys(weekLevelCounts).sort((a, b) => b.localeCompare(a));
-    let weekDominantLevel = null;
-    for (const lvl of sortedLevels) {
-      if (weekLevelCounts[lvl] >= 2) { weekDominantLevel = lvl; break; }
-    }
-    // Fallback: most frequent level (original logic)
-    if (!weekDominantLevel) {
-      weekDominantLevel = Object.entries(weekLevelCounts)
-        .sort((a, b) => b[1] - a[1])[0]?.[0];
-    }
-
-    const weekDominantVerbs = relevantWeeks
-      .filter(w => w.mappedLevel === weekDominantLevel)
-      .flatMap(w => w.mappedVerbs || [])
-      .filter((v, i, arr) => arr.indexOf(v) === i)
-      .slice(0, 4);
-
-    // If no verbs collected, use the level's standard verb set as fallback
-    if (weekDominantVerbs.length === 0 && weekDominantLevel) {
-      const FALLBACK_VERBS = {
-        C1: ['define', 'list', 'state', 'identify'],
-        C2: ['describe', 'explain', 'classify', 'summarize'],
-        C3: ['apply', 'implement', 'demonstrate', 'use'],
-        C4: ['analyze', 'differentiate', 'contrast', 'examine'],
-        C5: ['evaluate', 'critique', 'appraise', 'justify'],
-        C6: ['design', 'construct', 'formulate', 'create'],
-      };
-      weekDominantVerbs.push(...(FALLBACK_VERBS[weekDominantLevel] || []));
-    }
-
-    const weekTopicSummary = relevantWeeks
-      .map(w => `${w.week}: ${w.topics.slice(0, 60)}`)
-      .join('; ');
-
-    // Flag gap if:
-    // 1. CO level is LOWER than week dominant level (under-specification), OR
-    // 2. CO text contains domain-irrelevant keywords
-    // Note: CO level HIGHER than or EQUAL TO week level is acceptable.
-    // Only flag when CO is clearly under-specified or wrong domain.
-    const coLevelNum   = coLevel   ? parseInt(coLevel.replace('C', ''), 10)   : 0;
-    const weekLevelNum = weekDominantLevel ? parseInt(weekDominantLevel.replace('C', ''), 10) : 0;
-    const hasLevelMismatch = coLevel && weekDominantLevel
-      && coLevelNum < weekLevelNum
-      && (weekLevelNum - coLevelNum) >= 2; // only flag if gap is ≥2 levels (e.g. C3 vs C5, not C3 vs C4)
-    const hasDomainMismatch = !!domainMismatch;
-
-    if (hasLevelMismatch || hasDomainMismatch) {
-      const suggestedVerb = weekDominantVerbs[0] || 'analyze';
-      const suggestedLevel = weekDominantLevel || 'C4';
-
-      let gapDescription = '';
-      if (hasDomainMismatch) {
-        gapDescription = `CO statement references ${domainMismatch} content, but the weekly syllabus covers engineering topics (${weekTopicSummary.slice(0, 120)}).`
-          + (avoidHit ? ` It also uses the non-measurable verb "${avoidHit}".` : '');
-      } else {
-        gapDescription = `CO uses "${coVerb?.verb || 'unknown'}" (${coLevel} ${BLOOMS_NAMES[coLevel] || ''}), but Weeks ${weekStart + 1}–${weekEnd + 1} content maps to ${weekDominantLevel} ${BLOOMS_NAMES[weekDominantLevel] || ''} (${weekTopicSummary.slice(0, 100)}).`;
-      }
-
-      gaps.push({
-        co:          co.code,
-        co_text:     co.text,
-        co_level:    coLevel,
-        co_verb:     coVerb?.verb,
-        week_range:  `Weeks ${weekStart + 1}–${Math.min(weekEnd + 2, mappedWeeks.length)}`,
-        week_topics: weekTopicSummary,
-        expected_level: weekDominantLevel,
-        expected_level_name: BLOOMS_NAMES[weekDominantLevel] || '',
-        gap_type:    hasDomainMismatch ? 'DOMAIN_MISMATCH' : 'LEVEL_MISMATCH',
-        gap_description: gapDescription,
-        suggested_verbs: weekDominantVerbs,
-        suggested_rewrite: `${suggestedVerb.charAt(0).toUpperCase() + suggestedVerb.slice(1)} ${_buildRewriteHint(co.text, weekDominantLevel, weekDominantVerbs, relevantWeeks)}`,
-      });
-    }
-  }
-
-  return gaps;
+  return assessOutcomes(cos, mappedWeeks).gaps;
 }
 
 /**
@@ -1012,7 +1335,7 @@ function _buildRewriteHint(coText, targetLevel, verbs, relevantWeeks) {
  */
 async function _generateCOsWithLLM(weeks, routing = {}) {
   try {
-    const modelRouter = require('../ai/model-router');
+    const modelRouter = routing.router || require('../ai/model-router');
     const { generateCourseOutcomesPrompt } = require('../../prompts/templates/syllabus-extractor');
     const genPrompt = generateCourseOutcomesPrompt(weeks);
 
@@ -1029,16 +1352,17 @@ async function _generateCOsWithLLM(weeks, routing = {}) {
     let resp = await modelRouter.send(genPrompt.user, {}, opts).catch(()=>null);
     if (resp && resp.text && resp.text.trim().length > 5) {
        const parsed = _parseExtractionResponse(resp.text, '');
-       if (parsed && parsed.cos && parsed.cos.length > 0) return parsed.cos;
+       if (parsed && parsed.cos && parsed.cos.length > 0) return parsed.cos.map(c => ({ ...c, generated_by: 'ollama' }));
     }
 
+    // S12: routing.openrouterApiKey is set only when the teacher chose OpenRouter (see _routing)
     if (routing.openrouterApiKey) {
       opts = { ...sharedOpts, model: 'openrouter', apiKey: routing.openrouterApiKey };
       console.log(`[syllabus-mapper] Calling LLM (openrouter) for CO Generation`);
       resp = await modelRouter.send(genPrompt.user, {}, opts).catch(()=>null);
       if (resp && resp.text) {
         const parsed = _parseExtractionResponse(resp.text, '');
-        if (parsed && parsed.cos && parsed.cos.length > 0) return parsed.cos;
+        if (parsed && parsed.cos && parsed.cos.length > 0) return parsed.cos.map(c => ({ ...c, generated_by: 'openrouter' }));
       }
     }
   } catch (e) {
@@ -1057,9 +1381,9 @@ async function _extractWithLLM(rawText, routing = {}) {
   if (!rawText || rawText.length < 50) return null;
 
   try {
-    const modelRouter = require('../ai/model-router');
+    const modelRouter = routing.router || require('../ai/model-router');
     const { coExtractorPrompt, weekExtractorPrompt, extractUnitsFromText, generateCourseOutcomesPrompt } = require('../../prompts/templates/syllabus-extractor');
-    
+
     // Pass 1: Deterministic units
     const preUnits = extractUnitsFromText(rawText);
     console.log(`[syllabus-mapper] Pre-extracted ${preUnits.length} units deterministically`);
@@ -1071,6 +1395,7 @@ async function _extractWithLLM(rawText, routing = {}) {
       think:        false,
     };
 
+    let modelUsed = null;   // S1: report which model actually answered, if any
     async function runPass(promptObj, label) {
       const opts = { ...sharedOpts, systemPrompt: promptObj.system };
       opts.model = 'ollama';
@@ -1078,19 +1403,28 @@ async function _extractWithLLM(rawText, routing = {}) {
       try {
         const resp = await modelRouter.send(promptObj.user, {}, opts);
         if (resp && resp.text && resp.text.trim().length > 5) {
-          return _parseExtractionResponse(resp.text, rawText);
+          const parsed = _parseExtractionResponse(resp.text, rawText);
+          if (parsed) modelUsed = modelUsed || 'ollama';
+          return parsed;
         }
       } catch (ollamaErr) {
         console.warn(`[syllabus-mapper] Ollama failed for ${label}:`, ollamaErr.message);
       }
 
+      // S12: up to 18,000 characters of the profile went to OpenRouter whenever a key was stored,
+      // whatever provider the teacher had chosen. routing.openrouterApiKey is now set only when the
+      // chosen provider IS OpenRouter (_routing); otherwise there is no cloud fallback at all.
       if (routing.openrouterApiKey) {
         opts.model  = 'openrouter';
         opts.apiKey = routing.openrouterApiKey;
         console.log(`[syllabus-mapper] Calling LLM (openrouter) for ${label}`);
         try {
           const resp = await modelRouter.send(promptObj.user, {}, opts);
-          if (resp && resp.text) return _parseExtractionResponse(resp.text, rawText);
+          if (resp && resp.text) {
+            const parsed = _parseExtractionResponse(resp.text, rawText);
+            if (parsed) modelUsed = modelUsed || 'openrouter';
+            return parsed;
+          }
         } catch (e) {
           console.warn(`[syllabus-mapper] OpenRouter failed for ${label}:`, e.message);
         }
@@ -1102,8 +1436,10 @@ async function _extractWithLLM(rawText, routing = {}) {
     let cos = [];
     let isGeneratorMode = false;
 
-    // 1. The Regex Safety Net: Grab ONLY the CO section, stopping before the timeline
-    const coSectionRegex = /Course Outcomes[\s\S]*?(?=Mapping of Course Outcomes|PART B|Course Content|$)/i;
+    // 1. The Regex Safety Net: Grab ONLY the CO section, stopping before the timeline.
+    // S3: also "Course Learning Outcomes (CLOs)" and "Learning Outcomes"; that heading used to send
+    // the document to generator mode, which invents outcomes.
+    const coSectionRegex = /(?:Course\s+(?:Learning\s+)?Outcomes?|Learning\s+Outcomes?|\bCLOs\b)[\s\S]*?(?=Mapping\s+of\s+Course|PART\s+B|Course\s+Content|$)/i;
     const coMatch = rawText.match(coSectionRegex);
 
     if (coMatch && coMatch[0].length > 100) {
@@ -1125,15 +1461,17 @@ async function _extractWithLLM(rawText, routing = {}) {
     }
 
     let weeks = preUnits;
+    let weeksBy = preUnits.length ? 'text-regex' : null;   // S1: the pre-extracted units are NOT the model's
     if (preUnits.length === 0) {
       const weekPrompt = weekExtractorPrompt(rawText);
       const pass2Result = await runPass(weekPrompt, 'Week extraction');
       weeks = pass2Result?.weeks || [];
+      if (weeks.length) weeksBy = 'llm';
     }
 
     console.log(`[syllabus-mapper] Final: ${cos.length} COs, ${weeks.length} units`);
     if (cos.length === 0 && weeks.length === 0) return null;
-    return { cos, weeks };
+    return { cos, weeks, cosBy: cos.length ? 'llm' : null, weeksBy, modelUsed };
 
   } catch (e) {
     console.warn('[syllabus-mapper] LLM extraction failed:', e.message);
@@ -1220,8 +1558,11 @@ function _parseExtractionResponse(rawResponse, originalText) {
 
   console.log(`[syllabus-mapper] Parsed: ${cos.length} COs, ${weeks.length} weeks`);
 
-  const validCos = cos.filter(c =>
-    c && c.code && c.text && typeof c.text === 'string' && c.text.length > 15);
+  // S2: the same validity rule as the regex path (the old 15-character floor dropped "Use recursion.")
+  // S7: a code is always a string ("CO1"/"CLO1"); a numeric code from the model crashed the analysis
+  const validCos = cos
+    .map((c, i) => (c && typeof c.text === 'string' ? { code: _normCode(c.code, i), text: _cleanCoText(c.text) } : null))
+    .filter(c => c && _isValidCoText(c.text));
   const validWeeks = weeks.filter(w =>
     w && w.week && w.topics && typeof w.topics === 'string' && w.topics.length > 5);
 
@@ -1290,7 +1631,7 @@ async function _extractFromDocxTables(buffer) {
       for (const row of table) {
         if (row.length < 2) continue;
         const first = row[0].trim();
-        if (/^C\.?L?\.?O\.?\s*\d+$/i.test(first)) {
+        if (_CO_CELL_RE.test(first)) {
           hits++;
         }
       }
@@ -1299,18 +1640,18 @@ async function _extractFromDocxTables(buffer) {
         for (const row of table) {
           if (row.length < 2) continue;
           const first = row[0].trim();
-          const m = first.match(/^C\.?L?\.?O\.?\s*(\d+)$/i);
+          const m = first.match(_CO_CELL_RE);
           if (!m) continue;
           // Find the longest non-empty cell after the CO code — that's the text
           let coText = '';
           for (let i = 1; i < row.length; i++) {
             if (row[i].length > coText.length) coText = row[i];
           }
-          coText = coText
-            .replace(/^(be\s+able\s+to|students?\s+will\s+be\s+able\s+to|students?\s+will)\s*/i, '')
-            .trim();
-          if (coText.length > 15) {
-            cos.push({ code: `CO${m[1]}`, text: coText });
+          coText = _cleanCoText(coText);
+          // S2: same rule as the other paths ("Use recursion." was dropped by a 15-character floor);
+          // S7: keep the table's own label (CLO1 stays CLO1)
+          if (_isValidCoText(coText)) {
+            cos.push({ code: _normCode(`${m[1]}${m[2]}`), text: coText });
           }
         }
         break; // only process the first CO table
@@ -1324,9 +1665,11 @@ async function _extractFromDocxTables(buffer) {
       // Find which column index contains "Week N" entries
       const colWeekHits = [0, 0, 0, 0, 0, 0, 0]; // first 7 columns
       let weekColIdx = -1;
+      // S9: "Weeks 3-4" and "Week 7-8" rows were dropped (only "Week N" exactly was a week)
+      const weekCellRe = new RegExp(`${UNIT_LABEL_RE.source}\\s*$`, 'i');
       for (const row of table) {
         for (let i = 0; i < Math.min(row.length, 7); i++) {
-          if (/^Week\s+\d{1,2}$/i.test(row[i].trim())) colWeekHits[i]++;
+          if (weekCellRe.test(row[i].trim())) colWeekHits[i]++;
         }
       }
       const maxHits = Math.max(...colWeekHits);
@@ -1338,25 +1681,26 @@ async function _extractFromDocxTables(buffer) {
         for (const row of table) {
           if (row.length < 2) continue;
           const weekCell = row[weekColIdx]?.trim() || '';
-          const weekMatch = weekCell.match(/^Week\s+(\d{1,2})$/i);
+          const weekMatch = weekCell.match(weekCellRe);
           if (!weekMatch) continue;
-          const weekNum = parseInt(weekMatch[1], 10);
 
           // Find the content cell — longest cell that is NOT a teaching
-          // method, NOT just numbers, NOT a CO reference
+          // method, NOT an assessment, NOT just numbers, NOT a CO reference.
+          // S9: short topics ("Arrays", "Generics") count; the old 10-character floor dropped them.
           let bestCell = '';
+          let longestCell = '';
           for (let i = 0; i < row.length; i++) {
             if (i === weekColIdx) continue;
             const cell = row[i].trim();
-            if (cell.length < 10) continue;
-            if (/^(brainstorm|demonstration|lecture|presentation|discussion|group\s+work|problem.solving|tutorial|seminar|workshop|lab|practical|quiz|assignment|q\/a)/i.test(cell)) continue;
-            if (/^c\.?l?\.?o?\.?\s*\d+/i.test(cell)) continue;
-            if (/^\d+\s*$/.test(cell)) continue;
+            if ((cell.match(/[a-z]/gi) || []).length < 3) continue;
+            if (cell.length > longestCell.length) longestCell = cell;
+            if (isNoiseCell(cell)) continue;
             if (cell.length > bestCell.length) bestCell = cell;
           }
+          if (!bestCell) bestCell = longestCell;   // "Midterm examination" keeps its row
 
-          if (bestCell.length > 10) {
-            weeks.push({ week: `Week ${weekNum}`, topics: bestCell });
+          if (bestCell) {
+            weeks.push({ week: unitLabel(weekMatch), topics: bestCell });
           }
         }
         break;
@@ -1378,23 +1722,24 @@ async function _extractFromDocxTables(buffer) {
  * @param {Buffer}   buffer    — raw file buffer (DOCX or PDF)
  * @param {string}   mimeType  — MIME type
  * @param {Function} [onProgress]
+ * @param {string|object} [routing] — the OpenRouter key (string, as main.js passes it), or
+ *   { openrouterApiKey, activeModel, modelRouter }. S12: OpenRouter is used only when the active
+ *   (chosen) provider is 'openrouter'; activeModel defaults to the model router's choice.
  * @returns {Promise<{
- *   courseOutcomes: { code, text }[],
+ *   courseOutcomes: { code, text, status, status_reason, checks, coverage, source? }[],
  *   weeklyTopics:   { week, topics, mappedLevel, mappedVerbs, matchedKeyword }[],
  *   alignmentGaps:  { co, gap_type, gap_description, suggested_verbs, suggested_rewrite }[],
- *   summary:        { totalCOs, totalWeeks, gapsFound, overallHealth }
+ *   diagnostics:    { strategy, sources, modelUsed, outcomesGenerated, suggestion, … },
+ *   summary:        { totalCOs, totalWeeks, gapsFound, overallHealth, outcomesAligned,
+ *                     outcomesWithGaps, notEvaluated, outcomesSource, strategy }
  * }>}
  */
-async function analyzeSyllabus(buffer, mimeType, onProgress, openrouterApiKey) {
+async function analyzeSyllabus(buffer, mimeType, onProgress, routing) {
   const step = (s, d = '') => { try { if (onProgress) onProgress(s, d); } catch (_) {} };
 
   const isDocx = mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
               || mimeType === 'docx';
   const isPdf  = mimeType === 'application/pdf' || mimeType === 'pdf';
-
-  let courseOutcomes   = [];
-  let rawWeeks         = [];
-  let extractionStrategy = 'unknown';
 
   // ── Always extract raw text first (needed for LLM extraction) ────────
   // Prefer MarkItDown (preserves Markdown table structure) over legacy extractText.
@@ -1437,14 +1782,115 @@ async function analyzeSyllabus(buffer, mimeType, onProgress, openrouterApiKey) {
   }
   step('extract_done', `Extracted ${rawText.length} characters`);
 
+  const opts = (routing && typeof routing === 'object') ? routing : { openrouterApiKey: routing || null };
+  return analyzeSyllabusText(rawText, { ...opts, onProgress, buffer: Buffer.from(buffer), isDocx });
+}
+
+// S12: which model calls are allowed. The local model first, as before. OpenRouter only when the
+// teacher's chosen provider IS OpenRouter: main.js passes the stored key whatever the choice, and
+// the profile used to go to OpenRouter whenever the local model failed. No other cloud fallback.
+function _routing(opts = {}) {
+  const router = opts.modelRouter || require('../ai/model-router');
+  let activeModel = opts.activeModel || null;
+  if (!activeModel) { try { activeModel = router.getActiveModel ? router.getActiveModel() : null; } catch (_) {} }
+  return {
+    router,
+    activeModel,
+    openrouterApiKey: activeModel === 'openrouter' ? (opts.openrouterApiKey || null) : null,
+  };
+}
+
+// S1: the strategy says where the outcomes and the weeks really came from. It used to say "llm"
+// whenever the deterministic week reader found anything, even when no model ran.
+function _strategyOf(src) {
+  if (src.outcomes === 'generated') return src.weeks ? `${src.weeks}+generator` : 'generator';
+  if (src.outcomes && src.weeks) return src.outcomes === src.weeks ? src.outcomes : 'mixed';
+  return src.outcomes || src.weeks || 'unknown';
+}
+
+function _mapWeeks(rawWeeks) {
+  return rawWeeks.map(w => {
+    const match = reverseMapTopic(w.topics);
+    return {
+      ...w,
+      mappedLevel:      match?.level || null,
+      mappedLevelName:  match ? BLOOMS_NAMES[match.level] : null,
+      mappedVerbs:      match?.verbs || [],
+      matchedKeyword:   match?.matchedKeyword || null,
+    };
+  });
+}
+
+// Statuses, gaps and the overall verdict, shared by the upload and the manual path.
+function _report(courseOutcomes, weeklyTopics, outcomesSource) {
+  const { outcomes, gaps } = assessOutcomes(courseOutcomes, weeklyTopics);
+  const count = (s) => outcomes.filter(o => o.status === s).length;
+  const withGaps = count(OUTCOME_STATUS.GAP);
+  const toCheck = count(OUTCOME_STATUS.CHECK);
+  const notEvaluated = count(OUTCOME_STATUS.NOT_EVALUATED);
+  const firmGaps = gaps.filter(g => g.certainty !== CERTAINTY.PART).length;
+  // ALIGNED only when every CO was checked and none has a gap or a thing to check. INCOMPLETE: no gap
+  // among the COs that could be checked, but some could not. Invented outcomes (S3) are not the
+  // course's own: the course's outcomes could not be read, so the extraction failed.
+  // SYL-CERTAIN: outcomes that are only "please check" make the verdict MINOR_GAPS at most.
+  const overallHealth =
+    outcomes.length === 0 || weeklyTopics.length === 0 || outcomesSource === 'generated' ? 'EXTRACTION_FAILED'
+    : withGaps === 0 ? (toCheck ? 'MINOR_GAPS' : notEvaluated ? 'INCOMPLETE' : 'ALIGNED')
+    : withGaps <= 1 ? 'MINOR_GAPS'
+    : 'NEEDS_REVIEW';
+  return {
+    outcomes, gaps,
+    summary: {
+      totalCOs:         outcomes.length,
+      totalWeeks:       weeklyTopics.length,
+      mappedWeeks:      weeklyTopics.filter(w => w.mappedLevel).length,
+      gapsFound:        gaps.length,
+      firmGaps,                                   // gaps said as fact; gapsFound - firmGaps are "please check"
+      overallHealth,
+      outcomesAligned:  count(OUTCOME_STATUS.ALIGNED),
+      outcomesWithGaps: withGaps,
+      outcomesToCheck:  toCheck,
+      notEvaluated,
+      outcomesSource,
+    },
+  };
+}
+
+function _notEvaluatedNotice(outcomes) {
+  const ne = outcomes.filter(o => o.status === OUTCOME_STATUS.NOT_EVALUATED);
+  if (!ne.length) return null;
+  return `${ne.length} outcome${ne.length === 1 ? '' : 's'} could not be checked against the weekly plan (${ne.map(o => o.code).join(', ')}): ${ne[0].status_reason}`;
+}
+
+/**
+ * Upload path after text extraction: read the outcomes and the weekly plan from the document's
+ * text, then check them. analyzeSyllabus() calls this; the eval calls it directly (no file, no
+ * converter) with a model router that is offline.
+ *
+ * @param {string} rawText
+ * @param {object} [opts] — { onProgress, buffer, isDocx, openrouterApiKey, activeModel, modelRouter }
+ */
+async function analyzeSyllabusText(rawText, opts = {}) {
+  const step = (s, d = '') => { try { if (opts.onProgress) opts.onProgress(s, d); } catch (_) {} };
+  rawText = typeof rawText === 'string' ? rawText : String(rawText ?? '');
+  const routing = _routing(opts);
+  const sources = { outcomes: null, weeks: null };
+  let modelUsed = null;
+  let courseOutcomes = [];
+  let rawWeeks = [];
+
   // ── Strategy 1: LLM extraction (PRIMARY — works on any format) ───────
   step('llm', 'AI is reading the document…');
-  const llmResult = await _extractWithLLM(rawText, { openrouterApiKey });
+  const llmResult = await _extractWithLLM(rawText, routing);
   if (llmResult && (llmResult.cos.length > 0 || llmResult.weeks.length > 0)) {
     courseOutcomes = llmResult.cos;
     rawWeeks       = llmResult.weeks;
-    extractionStrategy = 'llm';
-    step('llm_done', `AI extracted ${courseOutcomes.length} COs, ${rawWeeks.length} weeks`);
+    sources.outcomes = llmResult.cosBy;
+    sources.weeks    = llmResult.weeksBy;
+    modelUsed        = llmResult.modelUsed;
+    step('llm_done', modelUsed
+      ? `AI extracted ${courseOutcomes.length} COs, ${rawWeeks.length} weeks`
+      : `No AI model answered; read ${rawWeeks.length} weeks from the text`);
   } else {
     step('llm_done', 'AI extraction returned no usable data, trying structural parsers…');
   }
@@ -1460,74 +1906,77 @@ async function analyzeSyllabus(buffer, mimeType, onProgress, openrouterApiKey) {
     if (!hasCOHeader && allLong) {
       console.warn('[syllabus-mapper] Hallucination guard: no CO header found + all COs suspiciously long — clearing fabricated COs');
       courseOutcomes = [];
+      sources.outcomes = null;
     }
   }
 
   // ── Strategy 2: DOCX table-aware (fallback) ──────────────────────────
-  if (isDocx && (courseOutcomes.length === 0 || rawWeeks.length === 0)) {
+  // S1: also when the weeks came from flattened text: the table keeps each topic in its own cell.
+  if (opts.isDocx && opts.buffer && (courseOutcomes.length === 0 || rawWeeks.length === 0 || sources.weeks === 'text-regex')) {
     step('extract', 'Reading DOCX table structure…');
-    const tableResult = await _extractFromDocxTables(Buffer.from(buffer));
+    const tableResult = await _extractFromDocxTables(Buffer.from(opts.buffer));
     if (tableResult) {
       if (courseOutcomes.length === 0 && tableResult.cos.length > 0) {
         courseOutcomes = tableResult.cos;
+        sources.outcomes = 'docx-table';
       }
-      if (rawWeeks.length === 0 && tableResult.weeks.length > 0) {
+      if (tableResult.weeks.length > 0 && (rawWeeks.length === 0
+          || (sources.weeks === 'text-regex' && tableResult.weeks.length >= 3 && tableResult.weeks.length >= rawWeeks.length))) {
         rawWeeks = tableResult.weeks;
+        sources.weeks = 'docx-table';
       }
-      if (extractionStrategy === 'unknown') extractionStrategy = 'docx-table';
-      else if (extractionStrategy !== 'llm') extractionStrategy = 'mixed';
     }
   }
 
   // ── Strategy 3: Text-based regex (last-resort fallback) ──────────────
-  if (courseOutcomes.length === 0 || rawWeeks.length === 0) {
-    if (courseOutcomes.length === 0) {
-      const textCos = extractCourseOutcomes(rawText);
-      if (textCos.length > 0) {
-        courseOutcomes = textCos;
-        if (extractionStrategy === 'unknown') extractionStrategy = 'text-regex';
-        else extractionStrategy = 'mixed';
-      }
-    }
-    if (rawWeeks.length === 0) {
-      const textWeeks = extractWeeklyTopics(rawText);
-      if (textWeeks.length > 0) {
-        rawWeeks = textWeeks;
-        if (extractionStrategy === 'unknown') extractionStrategy = 'text-regex';
-        else extractionStrategy = 'mixed';
-      }
-    }
+  if (courseOutcomes.length === 0) {
+    const textCos = extractCourseOutcomes(rawText);
+    if (textCos.length > 0) { courseOutcomes = textCos; sources.outcomes = 'text-regex'; }
+  }
+  if (rawWeeks.length === 0) {
+    const textWeeks = extractWeeklyTopics(rawText);
+    if (textWeeks.length > 0) { rawWeeks = textWeeks; sources.weeks = 'text-regex'; }
   }
 
   // ── Mode 2: The Generator ──
   // If ALL extraction strategies failed to find COs, but successfully found weeks,
   // we trigger the Generator mode to synthesize COs based on the weeks.
+  // S3: they are suggestions, never the course's own outcomes: each carries source 'generated', the
+  // result says so (summary.outcomesSource, diagnostics.outcomesGenerated, diagnostics.suggestion),
+  // they are not checked, and the verdict is EXTRACTION_FAILED, not ALIGNED.
   if (courseOutcomes.length === 0 && rawWeeks.length > 0) {
     step('llm', 'Generator Mode Engaged! Synthesizing COs from schedule…');
-    const generatedCos = await _generateCOsWithLLM(rawWeeks, { openrouterApiKey });
+    const generatedCos = await _generateCOsWithLLM(rawWeeks, routing);
     if (generatedCos.length > 0) {
-      courseOutcomes = generatedCos;
-      if (extractionStrategy === 'unknown') extractionStrategy = 'generator';
-      else extractionStrategy += '+generator';
+      courseOutcomes = generatedCos.map((c, i) => ({ code: _normCode(c.code, i), text: c.text, source: 'generated' }));
+      sources.outcomes = 'generated';
+      modelUsed = modelUsed || generatedCos[0].generated_by;
       step('llm_done', `Synthesized ${courseOutcomes.length} Course Outcomes`);
     } else {
       step('llm_done', 'Failed to generate Course Outcomes');
     }
   }
 
+  const extractionStrategy = _strategyOf(sources);
   step('extract_done', `Final: ${courseOutcomes.length} COs, ${rawWeeks.length} weeks (strategy: ${extractionStrategy})`);
 
   // ── Diagnostics for failed extraction ────────────────────────────────
+  const generated = sources.outcomes === 'generated';
   const diagnostics = {
     strategy:           extractionStrategy,
+    sources:            { outcomes: sources.outcomes, weeks: sources.weeks },
+    modelUsed,
+    outcomesGenerated:  generated,
     extractedTextChars: rawText.length,
     rawTextPreview:     rawText ? rawText.slice(0, 500) : '',
-    cosFound:           courseOutcomes.length,
+    cosFound:           generated ? 0 : courseOutcomes.length,
     weeksFound:         rawWeeks.length,
     suggestion:         null,
   };
 
-  if (courseOutcomes.length === 0 && rawWeeks.length === 0) {
+  if (generated) {
+    diagnostics.suggestion = 'No course outcomes could be read from this document, so the AI wrote the outcomes below from the weekly plan. They are suggestions, not this course\'s outcomes, and they were not checked. Paste the course\'s own outcomes with the manual option to check the plan.';
+  } else if (courseOutcomes.length === 0 && rawWeeks.length === 0) {
     diagnostics.suggestion = 'The engine could not find Course Outcomes or weekly topics in this document. Try the manual paste option below — copy the CO and weekly content from your document and paste them directly.';
   } else if (courseOutcomes.length === 0) {
     // Check if this looks like a per-chapter objectives document
@@ -1541,55 +1990,58 @@ async function analyzeSyllabus(buffer, mimeType, onProgress, openrouterApiKey) {
 
   // ── Reverse-map each week ─────────────────────────────────────────────
   step('map', 'Mapping weekly topics to Bloom\'s levels…');
-  const weeklyTopics = rawWeeks.map(w => {
-    const match = reverseMapTopic(w.topics);
-    return {
-      ...w,
-      mappedLevel:      match?.level || null,
-      mappedLevelName:  match ? BLOOMS_NAMES[match.level] : null,
-      mappedVerbs:      match?.verbs || [],
-      matchedKeyword:   match?.matchedKeyword || null,
-    };
-  });
+  const weeklyTopics = _mapWeeks(rawWeeks);
   const mappedCount = weeklyTopics.filter(w => w.mappedLevel).length;
   step('map_done', `Mapped ${mappedCount}/${weeklyTopics.length} weeks`);
 
   // ── Gap analysis — deterministic (instant, zero inference cost) ──────
-  // Uses the DOMAIN_TOPIC_MATRIX + extractCoVerb() to detect non-measurable
-  // verbs and level mismatches. No LLM call — runs in <1ms regardless of
-  // document size. This is what makes the 5-minute budget achievable on 8GB.
-  // For units not in the matrix, mappedLevel stays null (shown as unmapped).
+  // Coverage against every week, the verb check and the level check (assessOutcomes). No LLM call:
+  // runs in milliseconds regardless of document size, which keeps the hero flow inside its budget
+  // on 8GB. For units not in the matrix, mappedLevel stays null (shown as unmapped).
   step('gaps', 'Analyzing CO alignment…');
-  let alignmentGaps = [];
-
-  if (courseOutcomes.length > 0 && weeklyTopics.length > 0) {
-    alignmentGaps = detectAlignmentGaps(courseOutcomes, weeklyTopics);
-    step('gaps_done', `Found ${alignmentGaps.length} gap${alignmentGaps.length === 1 ? '' : 's'}`);
-  }
-
-  // ── Summary ───────────────────────────────────────────────────────────
-  const overallHealth =
-    courseOutcomes.length === 0 || weeklyTopics.length === 0 ? 'EXTRACTION_FAILED'
-    : alignmentGaps.length === 0 ? 'ALIGNED'
-    : alignmentGaps.length <= 1 ? 'MINOR_GAPS'
-    : 'NEEDS_REVIEW';
-
-  step('done', `Analysis complete — ${alignmentGaps.length} gap${alignmentGaps.length === 1 ? '' : 's'} found`);
+  const report = _report(courseOutcomes, weeklyTopics, generated ? 'generated' : courseOutcomes.length ? 'document' : 'none');
+  if (!diagnostics.suggestion) diagnostics.suggestion = _notEvaluatedNotice(report.outcomes);
+  step('gaps_done', `Found ${report.gaps.length} gap${report.gaps.length === 1 ? '' : 's'}`);
+  step('done', `Analysis complete — ${report.gaps.length} gap${report.gaps.length === 1 ? '' : 's'} found`);
 
   return {
-    courseOutcomes,
+    courseOutcomes: report.outcomes,
     weeklyTopics,
-    alignmentGaps,
+    alignmentGaps:  report.gaps,
     diagnostics,
-    summary: {
-      totalCOs:      courseOutcomes.length,
-      totalWeeks:    weeklyTopics.length,
-      mappedWeeks:   mappedCount,
-      gapsFound:     alignmentGaps.length,
-      overallHealth,
-      strategy:      extractionStrategy,
-    },
+    summary: { ...report.summary, strategy: extractionStrategy },
   };
+}
+
+// S9: weeks pasted by hand. "Week N: topic", "Weeks 3-4: topic", "Wk 5 - topic", "Lecture 2: topic";
+// a wrapped line or a sub-bullet continues the week above it (it used to become an extra week with
+// a wrong number); short topics ("Arrays") count; without any labels, one week per line.
+const _WEEK_LINE_RE = /^\s*(?:[-–•*]\s*)?(weeks?|wk|lectures?|lec|class(?:es)?|sessions?|units?|modules?|chapters?|lessons?|days?)\.?\s*(\d{1,2})(?:\s*(?:-|–|—|to|&|and|,)\s*(\d{1,2}))?(?!\d)\s*(?:[:.)\]\-–—|]+\s*)?(.*)$/i;
+function _parseWeekLines(text) {
+  const lines = String(text ?? '').split(/\r?\n/).map(l => l.replace(/\t/g, ' ').trim()).filter(Boolean);
+  const labelled = lines.some(l => _WEEK_LINE_RE.test(l));
+  const weeks = [];
+  let cur = null;
+  for (const line of lines) {
+    const m = labelled ? line.match(_WEEK_LINE_RE) : null;
+    if (m) {
+      const word = m[1].toLowerCase();
+      const unit = /^w/.test(word) ? 'Week' : /^lec/.test(word) ? 'Lecture' : _cap(word.replace(/(ss)es$/, '$1').replace(/([^s])s$/, '$1'));
+      cur = { week: m[3] && m[3] !== m[2] ? `${unit}s ${Number(m[2])}–${Number(m[3])}` : `${unit} ${Number(m[2])}`, topics: m[4].trim() };
+      weeks.push(cur);
+      continue;
+    }
+    const bullet = /^[-–•*▪●◦]/.test(line);
+    const textLine = line.replace(/^[-–•*▪●◦]\s*/, '');
+    if (labelled) {
+      if (cur) cur.topics = cur.topics ? `${cur.topics}${bullet ? '; ' : ' '}${textLine}` : textLine;
+      continue;   // text before the first label is a heading
+    }
+    if (/:\s*$/.test(line)) continue;   // "Weekly plan:"
+    const n = textLine.match(/^(\d{1,2})\s*[.)]\s+(.*)$/);
+    weeks.push({ week: `Week ${n ? Number(n[1]) : weeks.length + 1}`, topics: n ? n[2] : textLine });
+  }
+  return weeks.filter(w => (w.topics.match(/[a-z]/gi) || []).length >= 3);
 }
 
 /**
@@ -1601,63 +2053,39 @@ async function analyzeSyllabus(buffer, mimeType, onProgress, openrouterApiKey) {
  * @returns same shape as analyzeSyllabus()
  */
 async function analyzeManualInput(cosText, weeksText) {
-  const courseOutcomes = extractCourseOutcomes(cosText);
+  // S9: tab-separated rows (pasted from Word), "CO1 - …", numbered lists, one outcome per line
+  const courseOutcomes = extractCourseOutcomes(cosText, { wholeText: true });
+  const weeklyTopics = _mapWeeks(_parseWeekLines(weeksText));
+  const report = _report(courseOutcomes, weeklyTopics, courseOutcomes.length ? 'manual' : 'none');
 
-  // Manual weeks — one per line, format: "Week N: topic" or just "topic"
-  const rawWeeks = [];
-  const lines = (weeksText || '').split('\n').map(l => l.trim()).filter(Boolean);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const m = line.match(/^Week\s+(\d{1,2})\s*[:\-]?\s*(.+)$/i);
-    if (m && m[2].trim().length > 5) {
-      rawWeeks.push({ week: `Week ${m[1]}`, topics: m[2].trim() });
-    } else if (line.length > 10) {
-      rawWeeks.push({ week: `Week ${i + 1}`, topics: line });
-    }
-  }
-
-  const weeklyTopics = rawWeeks.map(w => {
-    const match = reverseMapTopic(w.topics);
-    return {
-      ...w,
-      mappedLevel:    match?.level || null,
-      mappedLevelName: match ? BLOOMS_NAMES[match.level] : null,
-      mappedVerbs:    match?.verbs || [],
-      matchedKeyword: match?.matchedKeyword || null,
-    };
-  });
-
-  const alignmentGaps = courseOutcomes.length > 0 && weeklyTopics.length > 0
-    ? detectAlignmentGaps(courseOutcomes, weeklyTopics)
-    : [];
-
-  const overallHealth =
-    courseOutcomes.length === 0 || weeklyTopics.length === 0 ? 'EXTRACTION_FAILED'
-    : alignmentGaps.length === 0 ? 'ALIGNED'
-    : alignmentGaps.length <= 1 ? 'MINOR_GAPS' : 'NEEDS_REVIEW';
+  let suggestion = null;
+  if (!courseOutcomes.length) suggestion = 'No course outcomes could be read from the pasted text. Put each outcome on its own line, for example "CO1: Explain the OSI model."';
+  else if (!weeklyTopics.length) suggestion = 'No weekly topics could be read from the pasted text. Put each week on its own line, for example "Week 1: Introduction to networks".';
+  else suggestion = _notEvaluatedNotice(report.outcomes);
 
   return {
-    courseOutcomes,
+    courseOutcomes: report.outcomes,
     weeklyTopics,
-    alignmentGaps,
-    diagnostics: { strategy: 'manual', cosFound: courseOutcomes.length, weeksFound: weeklyTopics.length },
-    summary: {
-      totalCOs:    courseOutcomes.length,
-      totalWeeks:  weeklyTopics.length,
-      mappedWeeks: weeklyTopics.filter(w => w.mappedLevel).length,
-      gapsFound:   alignmentGaps.length,
-      overallHealth,
-      strategy:    'manual',
+    alignmentGaps:  report.gaps,
+    diagnostics: {
+      strategy: 'manual', sources: { outcomes: 'manual', weeks: 'manual' }, modelUsed: null, outcomesGenerated: false,
+      cosFound: courseOutcomes.length, weeksFound: weeklyTopics.length, suggestion,
     },
+    summary: { ...report.summary, strategy: 'manual' },
   };
 }
 
 module.exports = {
   analyzeSyllabus,
+  analyzeSyllabusText,
   analyzeManualInput,
   extractCourseOutcomes,
   extractWeeklyTopics,
   reverseMapTopic,
   detectAlignmentGaps,
+  assessOutcomes,
   DOMAIN_TOPIC_MATRIX,
+  COVERAGE,
+  OUTCOME_STATUS,
+  GAP_TYPES,
 };

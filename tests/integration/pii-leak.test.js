@@ -158,10 +158,16 @@ describe('S2: cloud-allowed paths carry no identifiers', () => {
         `CLO1: Signal sampling concepts and their relevance, with feedback from student ${REAL.name} (${REAL.studentId}).`, 'ICE301', db, key, provider, null,
         'test-key-openrouter').catch(() => {});
       made.blooms = count() - made.chat;
-      // Syllabus (OpenRouter route; Ollama is down)
+      // Syllabus (Ollama is down). S12, 2026-12-25: a stored OpenRouter key used to take the course profile to
+      // OpenRouter whatever provider the teacher had chosen. It now goes there only when OpenRouter IS the
+      // chosen provider; with any other choice the profile is read by rules and nothing is sent.
       await h.src('modules/blooms/syllabus-mapper').analyzeSyllabus(
         Buffer.from(`Week 1: Sampling. Course rep: student ${REAL.name}, ID ${REAL.studentId}.\nWeek 2: Quantisation.`), 'text/plain', null, 'test-key-openrouter').catch(() => {});
       made.syllabus = count() - made.chat - made.blooms;
+      if (provider !== 'openrouter') {
+        assert.equal(made.syllabus, 0, `syllabus: a course profile went to a cloud model the teacher did not choose (${provider} active)`);
+        delete made.syllabus;
+      }
       // Cortex: rule parsing, daily training (needs >= 3 logged events), proactive engine (may be gated by quiet hours)
       let c0 = count();
       await h.src('modules/cortex/rules-engine').parseAndSaveRule(db, `Remind me before ICE301 if ${REAL.name} has a re-sit`, aiRouter, key, provider).catch(() => {});
