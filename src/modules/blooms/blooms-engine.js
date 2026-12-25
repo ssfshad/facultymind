@@ -270,7 +270,9 @@ async function resolveQuestionLocal(text, courseCode, via) {
   // via = 'claude-login': same lean question sent to Claude (question text only; redacted by the router)
   const opts = via ? { model: via, systemPrompt: req.opts.systemPrompt, isJson: true, maxTokens: 256 } : req.opts;
   const r = await modelRouter.send(req.user, {}, opts);
-  return parseChunkAnswers(r && r.text, 1)[0];
+  const ans = parseChunkAnswers(r && r.text, 1)[0];
+  // AI-ROUTE: the answer carries the model that gave it, as the router names it ('ollama/<model>', 'claude-login', …)
+  return ans ? { ...ans, model: (r && r.model) || (via || `ollama/${modelRouter.getOllamaModel()}`) } : ans;
 }
 
 function recountDistribution(result) {
@@ -327,6 +329,8 @@ async function resolveHybridLocal(result, routed, courseCode, step, via) {
       justification:   `Resolved by ${via ? 'Claude' : 'local AI'} (${model})${verb ? `: verb "${verb}"` : ''} → ${lvl} ${BLOOM_NAMES[lvl]}` +
                        (rulesLvl && rulesLvl !== lvl ? ` (rule engine said ${rulesLvl}).` : '.'),
       confidence:      'medium',
+      level_source:    'model',                                        // AI-ROUTE: what answered (was left as the rules')
+      level_model:     ans.model || (via || `ollama/${model}`),
       _engine:         'ai-hybrid',
       _rules_level:    rulesLvl,
       _rules_confidence: m.confidence,
@@ -477,7 +481,7 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
 
           const answers = parseChunkAnswers(pass1Resp.text, chunk.length);
           chunk.forEach((item, j) => {
-            if (answers[j] && answers[j].bloom_level) { aiByItem.set(item, answers[j]); aiResolvedCount++; }
+            if (answers[j] && answers[j].bloom_level) { aiByItem.set(item, { ...answers[j], _answeredBy: pass1Resp.model || null }); aiResolvedCount++; }
           });
         } catch (chunkErr) {
           console.warn(`[blooms-engine] Chunk ${ci + 1} AI failed:`, chunkErr.message);
@@ -498,6 +502,8 @@ async function mapCLOsToBlooms(cloText, courseCode, db, apiKey, activeModel, onS
               suggested_verbs: aiMatch.suggested_verbs || [],
               justification:   aiMatch.justification || 'Resolved by AI (low-confidence fallback)',
               confidence:      'medium',
+              level_source:    'model',                                // AI-ROUTE: what answered (was left as the rules')
+              level_model:     aiMatch._answeredBy || null,
               _engine:         'ai-fallback',
             };
           }
