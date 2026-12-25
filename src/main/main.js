@@ -1092,7 +1092,7 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle('email:fetch', async () => {
+  ipcMain.handle('email:fetch', async (_, opts = {}) => {
     try {
       const activeKeystore = keychain || portableConfig;
       if (!activeKeystore) throw new Error("No keystore available.");
@@ -1101,10 +1101,12 @@ function setupIpcHandlers() {
       notif.setContext(activeKeystore, aiRouter);
       // BUG-EM2: list at once (instant + cached categories); AI categories are pushed later.
       // EMAIL-P3: the same incremental sync as the poll (one at a time, new mail announced once).
-      const r = await notif.syncNow();
+      // EMAIL-P7: { more: true } = "Load more": the next older page (Gmail pageToken) joins the list.
+      const r = opts && opts.more ? await notif.loadMore() : await notif.syncNow();
       const shown = notif.visible(notif.getRecentEmails());   // EMAIL-FILTER: honour "only student mails today"
-      if (!r.ok) return { ok: false, error: r.error, code: r.code, data: shown.emails, filter: shown.filter };
-      return { ok: true, data: shown.emails, filter: shown.filter };
+      const more = typeof notif.hasMore === 'function' ? notif.hasMore() : false;
+      if (!r.ok) return { ok: false, error: r.error, code: r.code, data: shown.emails, filter: shown.filter, more };
+      return { ok: true, data: shown.emails, filter: shown.filter, more };
     } catch (e) {
       return { ok: false, error: e.message };
     }

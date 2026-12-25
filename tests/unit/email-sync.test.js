@@ -185,3 +185,34 @@ describe('EMAIL-P3 details', () => {
     assert.equal(alerts().length, 1);
   });
 });
+
+describe('EMAIL-P7: Load more', () => {
+  test('the next older page comes by Gmail\'s pageToken and stays in sync; older mail is never "new"', async () => {
+    const box = mailbox(45);
+    const n = await start(box);
+    assert.equal(n.getRecentEmails().length, 20);
+    assert.equal(n.hasMore(), true);
+    assert.equal(inboxPushes().length, 0);
+    const r = await n.loadMore();
+    assert.deepEqual([r.ok, r.added, r.more], [true, 20, true]);
+    const pageCall = box.calls.list.find(c => c.q === 'in:inbox' && c.pageToken);
+    assert.equal(pageCall.pageToken, '20', 'Gmail\'s own page token');
+    assert.equal(n.getRecentEmails().length, 40);
+    assert.equal(n.getRecentEmails()[39].id, 'msg0005');
+    const push = inboxPushes().at(-1).payload;
+    assert.equal(push.emails.length, 40);
+    assert.equal(push.more, true);
+    assert.deepEqual(alerts(), [], 'older mail is not announced');
+    // new mail arrives: the whole window is listed again, the loaded older mail stays
+    box.deliver({ id: 'newer0001', subject: 'Fresh notice' });
+    await n.syncEmails();
+    assert.equal(n.getRecentEmails().length, 40);
+    assert.equal(n.getRecentEmails()[0].id, 'newer0001');
+    assert.equal(alerts().length, 1);
+    await n.loadMore();
+    const last = await n.loadMore();
+    assert.equal(last.more, false, 'the end of the inbox');
+    assert.equal(n.getRecentEmails().length, 46);
+    assert.equal(inboxPushes().at(-1).payload.more, false);
+  });
+});

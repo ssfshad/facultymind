@@ -40,6 +40,7 @@ function screen(apiOver = {}) {
   return {
     dom, view, list, pane, full, calls, M, banner, connectArea, connectBtn,
     push: (emails, filter = '') => push({ emails, filter }),
+    pushMore: (emails) => push({ emails, filter: '', more: true }),
     pushStatus: (s) => status(s),
     clickNotification: (id) => open({ id }),
     // the banner's button (its innerHTML is not parsed here): a stand-in with the same data attribute
@@ -230,5 +231,52 @@ describe('EMAIL-P2: offline and reconnect banners', () => {
     assert.ok(!s.connectArea.classList.contains('hidden'));
     assert.match(s.banner.className, /hidden/);
     assert.equal(s.dom.el('badge-gmail-status').textContent, 'Not connected');
+  });
+});
+
+describe('EMAIL-P7: list marks and Load more', () => {
+  test('an unread dot, a paperclip, and the date itself for mail older than a week', () => {
+    const s = screen();
+    s.M.init();
+    const old = new Date(Date.now() - 10 * 24 * 3600e3).toISOString();
+    s.push([mail('new001', { unread: true, has_attachment: true }), mail('old001', { received_at: old })]);
+    const fresh = s.row('new001').innerHTML, older = s.row('old001').innerHTML;
+    assert.match(fresh, /class="email-unread-dot"[^>]*aria-label="Unread"/);
+    assert.match(fresh, /class="email-clip"[^>]*aria-label="Has attachments"/);
+    assert.match(fresh, />1h ago</);
+    assert.doesNotMatch(older, /email-unread-dot|email-clip/);
+    const label = new Date(old).toLocaleDateString([], { day: 'numeric', month: 'short' });
+    assert.ok(older.includes(`>${label}<`), `absolute date "${label}" in ${older}`);
+  });
+
+  test('Load more appends the older page; the rows already shown stay as they are', async () => {
+    const older = [mail('old001'), mail('old002')];
+    let calls = 0;
+    const s = screen({ more: async () => { calls++; return { ok: true, data: [mail('aaa111'), mail('bbb222'), ...older], filter: '', more: false }; } });
+    s.M.init();
+    s.push([mail('aaa111'), mail('bbb222')]);
+    assert.equal(s.list.querySelector('.email-load-more'), null, 'no button without older mail');
+    s.pushMore([mail('aaa111'), mail('bbb222')]);
+    const btn = s.list.querySelector('.email-load-more');
+    assert.ok(btn, 'Load more after the rows');
+    assert.equal(s.list.lastChild, btn);
+    const a = s.row('aaa111');
+    const writes = a.writes;
+    await btn.click();
+    await delay(5);
+    assert.equal(calls, 1);
+    assert.deepEqual(s.rows().map(r => r.dataset.id), ['aaa111', 'bbb222', 'old001', 'old002']);
+    assert.equal(s.row('aaa111'), a);
+    assert.equal(a.writes, writes, 'not redrawn');
+    assert.equal(s.list.querySelector('.email-load-more'), null, 'the end of the inbox: no button');
+  });
+
+  test('opening an email corrects the paperclip of its row', async () => {
+    const s = screen();
+    s.M.init();
+    s.push([mail('clip01', { has_attachment: false })]);
+    s.full.clip01 = { id: 'clip01', subject: 'Routine', from_name: 'Office', text: 'see attached', attachments: [{ filename: 'routine.pdf', mimeType: 'application/pdf', size: 10 }] };
+    await s.M.open('clip01');
+    assert.match(s.row('clip01').innerHTML, /email-clip/);
   });
 });

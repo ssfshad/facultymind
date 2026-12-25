@@ -27,6 +27,9 @@ const EmailModule = (() => {
   let listReady = false;      // the page's placeholder was replaced by managed rows
   let bannerEl = null;        // the filter banner (first child while a filter is on)
   let emptyEl = null;         // "Inbox is empty" (last child while there are no rows)
+  let moreEl = null;          // EMAIL-P7: the "Load more" button (last child while older mail exists)
+  let hasMoreRows = false;    // main says an older page exists
+  let loadingMore = false;
   let savedScroll = 0;        // list scroll position while the reader is open
 
   // EMAIL-P2: what kind of trouble a failed call reports (main.js sends .code)
@@ -54,9 +57,10 @@ const EmailModule = (() => {
 
   function setupPushListeners() {
     if (window.api?.email?.onInboxUpdate) {
-      window.api.email.onInboxUpdate(({ emails, filter }) => {
+      window.api.email.onInboxUpdate(({ emails, filter, more }) => {
         cachedEmails = Array.isArray(emails) ? emails : [];
         filterText = filter || '';
+        hasMoreRows = !!more;
         lastSyncAt = Date.now();
         renderEmails();          // keyed: only what changed; hidden while a message is open
         updateRefreshTimestamp();
@@ -133,6 +137,7 @@ const EmailModule = (() => {
         Promise.resolve(window.api.email.clearFilter?.()).catch(() => { /* the list refreshes on the next sync */ });
         return;
       }
+      if (t && t.closest && t.closest('.email-load-more')) { e.stopPropagation?.(); loadMore(); return; }
       const row = t && t.closest ? t.closest('.email-item[data-id]') : null;
       if (row && row.dataset.id) openEmail(row.dataset.id);
     });
@@ -323,6 +328,7 @@ const EmailModule = (() => {
       } else {
         cachedEmails = Array.isArray(res.data) ? res.data : [];
         filterText = res.filter || '';
+        hasMoreRows = !!res.more;
         lastSyncAt = Date.now();
         $('gmail-connect-area')?.classList.add('hidden');
         applyStatus('ok');
@@ -334,6 +340,26 @@ const EmailModule = (() => {
 
     if (btnRefresh) { btnRefresh.textContent = '↻ Refresh'; btnRefresh.disabled = false; }
     isFetching = false;
+  }
+
+  // EMAIL-P7: the next older page joins the list (the rows already shown stay as they are)
+  async function loadMore() {
+    if (loadingMore || !window.api?.email?.more) return;
+    loadingMore = true;
+    if (moreEl) { moreEl.textContent = 'Loading older emails…'; moreEl.disabled = true; }
+    try {
+      const res = await window.api.email.more();
+      if (res && res.ok) {
+        cachedEmails = Array.isArray(res.data) ? res.data : cachedEmails;
+        filterText = res.filter || '';
+        hasMoreRows = !!res.more;
+      } else if (res && !handleTrouble(res)) {
+        showBanner('error', res.error || 'Could not load older emails.');
+      }
+    } catch (e) { console.error(e); }
+    loadingMore = false;
+    if (moreEl) { moreEl.textContent = 'Load more'; moreEl.disabled = false; }
+    renderEmails();
   }
 
   function getCategoryConfig(cat) {
@@ -357,6 +383,20 @@ const EmailModule = (() => {
     return Math.floor(diffMins / 1440) + 'd ago';
   }
 
+  // EMAIL-P7: relative for the last week, then the date itself (this PC's calendar)
+  function timeLabel(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    if (Date.now() - d.getTime() < 7 * 24 * 3600 * 1000) return timeAgo(iso);
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString([], sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function fullTime(iso) {
+    const d = iso ? new Date(iso) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  }
+
   // ── The list (keyed) ──────────────────────────────────────────────────────
 
   /** A message in the list area while there are no rows (loading, error). The next render replaces it. */
@@ -370,7 +410,7 @@ const EmailModule = (() => {
 
   function clearList() {
     rows.clear();
-    bannerEl = null; emptyEl = null;
+    bannerEl = null; emptyEl = null; moreEl = null; hasMoreRows = false;
     const list = $('email-inbox-list');
     if (list) list.innerHTML = '';
     listReady = true;
@@ -385,17 +425,20 @@ const EmailModule = (() => {
     const badge = email.ai_category
       ? `<span class="badge-default" style="background:${config.bg}; color:${config.color};">${config.icon} ${esc(email.ai_category)}</span>`
       : '';
+    // EMAIL-P7: an unread dot and a paperclip, each with words for screen readers
+    const unread = email.unread ? '<span class="email-unread-dot" role="img" aria-label="Unread" title="Unread"></span>' : '';
+    const clip = email.has_attachment ? '<span class="email-clip" role="img" aria-label="Has attachments" title="Has attachments">📎</span>' : '';
     return `
           <div class="email-avatar">${esc(email.from_name ? String(email.from_name).charAt(0).toUpperCase() : '?')}</div>
           <div class="email-body">
             <div class="email-row1">
-              <span class="email-sender">${esc(email.from_name)}</span>
+              ${unread}<span class="email-sender">${esc(email.from_name)}</span>
               ${badge}
             </div>
             <div class="email-subject">${esc(email.subject)}</div>
             <div class="email-preview">${esc(email.ai_summary ? '✨ ' + email.ai_summary : email.snippet)}</div>
           </div>
-          <div class="email-meta"><span class="email-time" data-t="${esc(email.received_at || '')}">${esc(timeAgo(email.received_at))}</span></div>`;
+          <div class="email-meta">${clip}<span class="email-time" data-t="${esc(email.received_at || '')}" title="${esc(fullTime(email.received_at))}">${esc(timeLabel(email.received_at))}</span></div>`;
   }
 
   function paintRow(el, email) {
@@ -452,6 +495,17 @@ const EmailModule = (() => {
       prev = r.el;
     }
 
+    // EMAIL-P7: "Load more", after the rows, while older mail exists
+    if (items.length && hasMoreRows) {
+      if (!moreEl) {
+        moreEl = document.createElement('button');
+        moreEl.setAttribute('type', 'button');
+        moreEl.className = 'email-load-more';
+        moreEl.textContent = 'Load more';
+      }
+      if (prev ? prev.nextSibling !== moreEl : list.firstChild !== moreEl) list.insertBefore(moreEl, prev ? prev.nextSibling : list.firstChild);
+    } else if (moreEl) { moreEl.remove(); moreEl = null; }
+
     // the empty state, last
     if (!items.length) {
       if (!emptyEl) { emptyEl = document.createElement('div'); emptyEl.className = 'empty-state email-list-empty'; emptyEl.dataset.mode = ''; }
@@ -477,7 +531,7 @@ const EmailModule = (() => {
     const list = $('email-inbox-list');
     if (!list || !list.querySelectorAll) return;
     for (const t of list.querySelectorAll('.email-time[data-t]')) {
-      const label = timeAgo(t.dataset.t);
+      const label = timeLabel(t.dataset.t);
       if (t.textContent !== label) t.textContent = label;
     }
   }
@@ -552,6 +606,10 @@ const EmailModule = (() => {
     current = full;
     pane.innerHTML = readerShell(full, '');
     renderBody(full);
+    // EMAIL-P7: the whole message knows its attachments for sure: correct the row's paperclip (hidden list)
+    const row = cachedEmails.find(e => e && e.id === id);
+    const hasFiles = Array.isArray(full.attachments) && full.attachments.length > 0;
+    if (row && !!row.has_attachment !== hasFiles) { row.has_attachment = hasFiles; renderEmails(); }
   }
 
   function readerShell(m, bodyHtml) {

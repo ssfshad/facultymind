@@ -269,6 +269,21 @@ describe('EMAIL-P2: errors are told by kind', () => {
   });
 });
 
+describe('EMAIL-P7: Load more through email:fetch', () => {
+  test('{ more: true } adds the next older page; the answer says whether more exists', async () => {
+    await signIn();
+    for (let i = 0; i < 25; i++) box.deliver({ id: 'bulk' + String(i).padStart(4, '0'), subject: 'Circular ' + i });
+    const first = await h.invoke('email:fetch');
+    assert.equal(first.ok, true, first.error);
+    assert.equal(first.data.length, 20);
+    assert.equal(first.more, true);
+    const next = await h.invoke('email:fetch', { more: true });
+    assert.equal(next.ok, true, next.error);
+    assert.equal(next.data.length, 30);
+    assert.equal(next.more, false);
+  });
+});
+
 describe('EMAIL-P2: sign-out', () => {
   test('revokes at Google, makes a cached message unavailable, clears the state and stops the poll', async () => {
     await signIn();
