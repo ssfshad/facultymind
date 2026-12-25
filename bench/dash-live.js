@@ -35,7 +35,10 @@ const SOURCE = String(flag('source', 'claude')).toLowerCase() === 'local' ? 'loc
 const ONLY = flag('only', '') ? String(flag('only', '')).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean) : null;
 const PORT = Number(flag('port', 9333)) || 9333;
 const KEEP = flag('keep', false) === true;
+// Asks marked "optIn" run only when asked for (--with browser): they open one of the person's own programs.
+const WITH = flag('with', '') ? String(flag('with', '')).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean) : [];
 const ASKS = JSON.parse(fs.readFileSync(path.join(__dirname, 'dash-asks.json'), 'utf8'))
+  .filter((a) => !a.optIn || WITH.includes(a.optIn))
   .filter((a) => !ONLY || ONLY.some((o) => a.id.startsWith(o) || a.group.toLowerCase().includes(o)));
 if (flag('list', false) === true) { for (const a of ASKS) console.log(a.id.padEnd(18) + a.group.padEnd(16) + a.ask); process.exit(0); }
 
@@ -141,9 +144,22 @@ function check(a, r, mainView) {
 // A program an ask opened is closed again: only instances that started after this run began, so one the
 // person already had open is never touched. Names are checked against a plain pattern before use.
 const benchStart = new Date();
+// Programs that were already running when the run began are left entirely alone (a browser opens a new tab
+// in the running one: closing its newest processes would crash that tab).
+function runningNow(names) {
+  if (process.platform !== 'win32') return [];
+  const safe = names.filter((n) => /^[A-Za-z0-9_.-]{1,40}$/.test(n));
+  if (!safe.length) return [];
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', 'Get-Process -Name ' + safe.map((n) => "'" + n + "'").join(',') + ' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name -Unique'], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+    return out.split(/\r?\n/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  } catch (_) { return []; }
+}
+const allClosable = [...new Set(JSON.parse(fs.readFileSync(path.join(__dirname, 'dash-asks.json'), 'utf8')).flatMap((a) => a.closeApps || []))];
+const wasRunning = new Set(runningNow(allClosable));
 function closeStartedSince(names, since) {
   if (process.platform !== 'win32') return;
-  const safe = names.filter((n) => /^[A-Za-z0-9_.-]{1,40}$/.test(n));
+  const safe = names.filter((n) => /^[A-Za-z0-9_.-]{1,40}$/.test(n) && !wasRunning.has(n.toLowerCase()));
   if (!safe.length) return;
   const script = '$since = [datetime]::Parse("' + since.toISOString() + '").ToLocalTime(); Get-Process -Name ' + safe.map((n) => "'" + n + "'").join(',')
     + ' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $since } | Stop-Process -Force -ErrorAction SilentlyContinue';
@@ -248,11 +264,15 @@ let finish = async (code) => { removeBenchDir(); process.exit(code); };
     median_s: mid(ran.map((x) => x.done_s)), p90_s: pct(ran.map((x) => x.done_s), 0.9), median_first_s: mid(ran.filter((x) => x.first_s != null).map((x) => x.first_s)),
     results,
   };
-  const dir = path.join(__dirname, 'results');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'dash-live-' + SOURCE + '.json'), JSON.stringify(run, null, 2) + '\n');
-  require('./dash-live-report').write(dir, path.join(ROOT, 'docs', 'DASH-BENCH.md'));
+  // A run of chosen asks (--only) is a look, not a record: the record file and the page are left as they are.
+  const record = !ONLY;
+  if (record) {
+    const dir = path.join(__dirname, 'results');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dash-live-' + SOURCE + '.json'), JSON.stringify(run, null, 2) + '\n');
+    require('./dash-live-report').write(dir, path.join(ROOT, 'docs', 'DASH-BENCH.md'));
+  }
   say('');
-  say(run.passed + ' of ' + run.ran + ' right' + (run.skipped ? ' (' + run.skipped + ' skipped)' : '') + '; median ' + run.median_s + ' s, 90% within ' + run.p90_s + ' s. Report: docs/DASH-BENCH.md');
+  say(run.passed + ' of ' + run.ran + ' right' + (run.skipped ? ' (' + run.skipped + ' skipped)' : '') + '; median ' + run.median_s + ' s, 90% within ' + run.p90_s + ' s.' + (record ? ' Report: docs/DASH-BENCH.md' : ' (chosen asks only: nothing recorded)'));
   await finish(run.passed === run.ran ? 0 : 1);
 })().catch(async (e) => { console.error('benchmark failed:', (e && e.message) || e); await finish(1); });
