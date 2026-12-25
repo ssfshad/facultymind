@@ -1432,7 +1432,7 @@ input:focus { outline: none; border-color: var(--accent-primary); }
   letter-spacing: -0.2px;
 }
 .blooms-mode-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
-.blooms-mode-btn.active-mode,
+.blooms-mode-btn.active,
 .blooms-mode-btn[style*="text-active"] {
   background: var(--bg-card) !important;
   color: var(--text) !important;

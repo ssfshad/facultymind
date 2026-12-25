@@ -957,8 +957,7 @@ table:not(.diu-table) tbody tr:last-child td { border-bottom: 0; }
   transition: background-color var(--ui-fast) var(--ui-ease), color var(--ui-fast) var(--ui-ease) !important;
 }
 .fm-tab:hover { background: var(--ui-raised-2) !important; color: var(--ui-text) !important; }
-.fm-tab.active,
-.fm-tab-bar:not(:has(.fm-tab.active)) .fm-tab.active-mode {   /* first load marks Lesson Plan with active-mode */
+.fm-tab.active {
   background: var(--ui-surface) !important;
   color: var(--ui-text) !important;
   box-shadow: 0 0 0 1px var(--ui-line-strong) !important;
