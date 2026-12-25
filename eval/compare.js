@@ -11,7 +11,7 @@
  *   npm run compare -- --only cloud     Claude only (keeps the stored local numbers)
  *   npm run compare -- --only local     the local model only (run it on a PC with Ollama running)
  *   npm run compare -- --max-calls 160  hard cap on model calls per half (default: 160 for Claude, the owner's own
- *                                       quota; none for the local model, which needs 163 for the full set)
+ *                                       quota; none for the local model)
  *   npm run compare -- --fresh          ask again instead of reusing answers kept in eval/.cache from an earlier run
  *   npm run compare -- --tasks bloom,plain
  *   npm run compare -- --render-only    rewrite eval/COMPARISON.md from eval/comparison.json (no model asked)

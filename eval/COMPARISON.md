@@ -6,6 +6,13 @@ Every task uses the synthetic evaluation data only (no student appears in any of
 
 **The local column is not measured yet: run `npm run compare` on a PC with Ollama running.** `npm run compare -- --only local` measures only that half and keeps the Claude numbers.
 
+**How the app uses these numbers**
+
+- Since AI-ROUTE (25 Dec 2026): when the chosen provider is a cloud model and the PC is online, the Bloom's questions the rules rate medium or low go to that provider in one request (12 s for the whole pass), through the model router's privacy guard. Otherwise, or when that fails, the app behaves as before: medium answers stay with the rules, low ones go to the local model when it runs, else the rules stand.
+- Why: the dev split could not decide (the rules were tuned on it: 58/58); the held-out test split could (rules alone 17/23, with Claude 23/23).
+- The Claude figures below were measured one question per call; the app now sends a paper's unsure questions in one request with the same prompt. That batched form has not been re-measured here.
+- Syllabus Doctor now reads the outcomes by rules first and asks a model only when the rules find none (rules and Claude were equal on the 28 dev profiles, 141/142), so a new run of the syllabus task makes no model call. The Claude syllabus figures below were measured when the model was asked first.
+
 | Task | Rules alone (no model) | Claude (signed-in login) | Local model (Ollama) |
 |---|---|---|---|
 | Bloom's level: questions the rules are not sure of (medium and low confidence) | dev **100.0%** (58/58)<br>held-out test 17/23 (73.9%) | dev **96.6%** (56/58)<br>held-out test 23/23 (100.0%)<br>per item median 2.4 s, p90 3.8 s<br>22.6 items/min | not measured on this machine (run `npm run compare` on a PC with Ollama running) |

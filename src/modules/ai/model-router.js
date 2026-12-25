@@ -558,6 +558,14 @@ async function sendOllama(userMessage, context, options) {
         try {
           const parsed = JSON.parse(raw);
 
+          // AI-ROUTE (2026-12-25): a refusal from Ollama ("model not found", out of memory) used to come back
+          // as an empty answer, so every caller fell back without saying why. It is an error now, in plain words.
+          if ((res.statusCode != null && res.statusCode !== 200) || (parsed && parsed.error)) {
+            const why = String((parsed && parsed.error) || `HTTP ${res.statusCode}`).slice(0, 200);
+            reject(new Error(`The local model (${model}) did not answer: ${why}.` + (/not found/i.test(why) ? ` Install it with: ollama pull ${model}` : '')));
+            return;
+          }
+
           // Ollama /api/chat response shape:
           //   think: false → { message: { role, content }, ... }
           //   think: true  → { message: { role, content, thinking }, ... }

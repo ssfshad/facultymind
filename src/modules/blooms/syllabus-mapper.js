@@ -1442,7 +1442,15 @@ async function _extractWithLLM(rawText, routing = {}) {
     const coSectionRegex = /(?:Course\s+(?:Learning\s+)?Outcomes?|Learning\s+Outcomes?|\bCLOs\b)[\s\S]*?(?=Mapping\s+of\s+Course|PART\s+B|Course\s+Content|$)/i;
     const coMatch = rawText.match(coSectionRegex);
 
-    if (coMatch && coMatch[0].length > 100) {
+    // AI-ROUTE (2026-12-25): the rules read the outcomes first; a model is asked only when they find none.
+    // On the 28 dev profiles the rules and Claude read the same outcomes (141 of 142), and the rules answer
+    // at once, offline (eval/COMPARISON.md).
+    const ruleCos = extractCourseOutcomes(rawText);
+    let cosBy = null;
+    if (ruleCos.length > 0) {
+      cos.push(...ruleCos);
+      cosBy = 'text-regex';
+    } else if (coMatch && coMatch[0].length > 100) {
       // AUDITOR MODE
       console.log("🚀 Auditor Mode Engaged! Document has existing COs.");
       
@@ -1453,6 +1461,7 @@ async function _extractWithLLM(rawText, routing = {}) {
       const pass1Result = await runPass(coPrompt, 'CO extraction');
       if (pass1Result?.cos) {
         cos.push(...pass1Result.cos);
+        if (pass1Result.cos.length) cosBy = 'llm';
       }
     } else {
       // GENERATOR MODE
@@ -1471,7 +1480,7 @@ async function _extractWithLLM(rawText, routing = {}) {
 
     console.log(`[syllabus-mapper] Final: ${cos.length} COs, ${weeks.length} units`);
     if (cos.length === 0 && weeks.length === 0) return null;
-    return { cos, weeks, cosBy: cos.length ? 'llm' : null, weeksBy, modelUsed };
+    return { cos, weeks, cosBy, weeksBy, modelUsed };
 
   } catch (e) {
     console.warn('[syllabus-mapper] LLM extraction failed:', e.message);

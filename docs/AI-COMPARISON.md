@@ -108,19 +108,30 @@ other machines, so they cannot be read as a direct comparison with the Claude co
    and keeps the Claude numbers already stored; each cell records its own machine, date and commit.
 3. `eval/COMPARISON.md` then has both columns side by side. Commit it with `eval/comparison.json`.
 
-## The routing decision these numbers fed (25 December 2026)
+## What the app now does with these numbers (25 December 2026)
 
-The owner's rule from today is "Claude first, the local model as backup". For the Bloom's model pass and Syllabus Doctor's
-reading fallback, that change was to be made **only if the dev numbers show rules + Claude at least as accurate as rules
-alone**. They do not: 56 of 58 against 58 of 58. So the routing was left as it was:
+The owner's rule from today is "Claude is the default model, the local model is the backup". It is now wired for the
+Bloom's levels:
 
-- Bloom's: the local model answers the low-confidence questions when it is running. When it is not: Claude (my login)
-  answers them if it is the chosen provider; with another cloud provider chosen they go to OpenRouter when an OpenRouter
-  key is stored, otherwise to the chosen provider; with the local model chosen, the rules' answers stand.
-- Syllabus Doctor: the local model reads the outcomes when it is running; OpenRouter only when it is the chosen provider;
-  otherwise the rules read them.
+- **The chosen provider is a cloud model and the PC is online** (asked first, so an offline PC does not wait at all):
+  the questions the rules rate medium or low go to that provider in **one request**, through the model router, so the
+  privacy guard removes student identifiers first. The whole pass has a 12-second limit.
+- **Otherwise, or when that request fails or runs out of time**, the app behaves exactly as before: medium answers stay
+  with the rules (the local model made them worse on 257 real DIU questions), the low-confidence questions go to the local
+  model when it is running, and with no local model the rules' answers stand.
+- **What a model answer does.** When the model agrees with the rules, the level stays and the question is no longer marked
+  for checking. When it disagrees, the model's level is shown with the rules' level beside it, and the screen asks the
+  teacher to confirm. A level printed on the paper or a verified knowledge-base level always wins.
+- **OpenRouter** is used only when it is the chosen provider, whatever keys are stored.
 
-The held-out test questions point the other way (23 of 23 against 17 of 23). Deciding on them would break the project's
-rule that nothing is tuned on the test part, so that call is left to the owner. One change was made either way: when a
-model's answer replaces the rules' Bloom's level, the result now says so (`level_source: 'model'` and the name of the
-model that answered); before, it kept the rule engine's marker, or none at all.
+**Why.** The dev part could not decide: the rules were tuned on it and got 58 of 58, so no model could show a gain
+there (Claude moved 2 of 58). The held-out test part could: rules alone 17 of 23, with Claude 23 of 23. The first version
+of this page held the change back on a rule that looked at the dev part only; it was then decided on the held-out result,
+which is the only place a difference could show.
+
+**Syllabus Doctor** now reads the outcomes by rules first and asks a model only when the rules find none: on the 28 dev
+profiles the rules and Claude read the same outcomes (141 of 142), and the rules answer at once and offline.
+
+**Not re-measured.** The Claude figures above were measured one question per call. The app now sends a paper's unsure
+questions in one request, with the same prompt. That batched form is tested for routing, privacy and the time limit,
+but its accuracy has not been measured again on the evaluation questions.

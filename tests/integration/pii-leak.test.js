@@ -156,11 +156,14 @@ describe('S2: cloud-allowed paths carry no identifiers', () => {
       const made = {};
       made.chat = count();
 
-      // Bloom's / CLO mapping (document-level; OpenRouter is its cloud route)
-      await h.src('modules/blooms/blooms-engine').mapCLOsToBlooms(
+      // Bloom's / CLO mapping. AI-ROUTE (2026-12-25): the model pass goes to the chosen cloud provider when the
+      // PC is online (tests are offline unless they say otherwise), so the PC is online for this call.
+      const blooms = h.src('modules/blooms/blooms-engine');
+      blooms.setOnlineCheck(async () => true);
+      await blooms.mapCLOsToBlooms(
         // no Bloom's verb, so the AI pass runs
         `CLO1: Signal sampling concepts and their relevance, with feedback from student ${REAL.name} (${REAL.studentId}).`, 'ICE301', db, key, provider, null,
-        'test-key-openrouter').catch(() => {});
+        'test-key-openrouter').catch(() => {}).finally(() => blooms.setOnlineCheck(null));
       made.blooms = count() - made.chat;
       // Syllabus (Ollama is down). S12, 2026-12-25: a stored OpenRouter key used to take the course profile to
       // OpenRouter whatever provider the teacher had chosen. It now goes there only when OpenRouter IS the

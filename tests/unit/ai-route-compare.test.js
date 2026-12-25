@@ -102,10 +102,10 @@ describe('AI-COMPARE: npm run compare', () => {
     assert.equal(cell.n + student.length, open.length);
   });
 
-  test('syllabus: the model path is asked once per dev profile; plain answers report first text and whole answer', () => {
+  test('syllabus: the rules read every dev profile, so no model is asked (AI-ROUTE); plain answers report first text and whole answer', () => {
     const syl = run.cells.find(x => x.task === 'syllabus' && x.side === 'cloud');
     assert.equal(syl.status, 'measured');
-    assert.equal(syl.calls, 28);
+    assert.equal(syl.calls, 0);
     assert.equal(syl.profiles, 28);
     const plain = run.cells.find(x => x.task === 'plain' && x.side === 'cloud');
     assert.equal(plain.n, 10);
