@@ -60,4 +60,4 @@ open, the buttons a "cannot" must offer). The asks are in `bench/dash-asks.json`
 - One PC, one network, one run. The web asks depend on the network and on the day.
 - Times vary from run to run, most where the model writes a long piece (a document, a web answer): on 25 Dec 2026 the same Word-document ask took 7 s in one run and 17 s in the next.
 - "Screenshot: no" means the task was done without sending a picture of the screen to the model: faster, and nothing on screen leaves the PC.
-- Tasks that click through another program's windows are not in this list: they cannot be checked without touching the owner's own programs.
+- One ask works through another program's window (the Calculator). Tasks inside the owner's own programs (a browser signed in to their accounts, their mail) are not in this list: they cannot be checked without touching them.
