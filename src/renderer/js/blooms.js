@@ -1068,7 +1068,8 @@ Week 3: Thevenin's theorem, Norton's theorem
     const s = plan.clo_coverage_summary || {};
     // D13: model text is escaped ("vector<int>" in a quiz question used to be eaten as markup)
     summary.innerHTML = Object.entries(s).map(([c, val]) => `${escapeHtml(c)}: ${escapeHtml(val)}`).join(' | ');
-    summary.innerHTML += ` &nbsp; <button id="btn-blooms-save-shadsync" class="btn-ghost small" style="margin-left:12px;">Save Outcomes to ShadSync</button>`;
+    summary.innerHTML += ` &nbsp; <button id="btn-blooms-save-shadsync" class="btn-ghost small" style="margin-left:12px;">Save Outcomes to ShadSync</button>`
+      + ` <span id="blooms-save-target" class="blooms-save-target"></span>`;
 
     // Plan Items
     const html = (plan.lesson_plan || []).map(item => {
@@ -1096,32 +1097,82 @@ Week 3: Thevenin's theorem, Norton's theorem
     planList.innerHTML = html;
     resultArea.classList.remove('hidden');
 
-    // Attach save handler
-    document.getElementById('btn-blooms-save-shadsync').addEventListener('click', async (e) => {
-      const btn = e.target;
-      btn.textContent = 'Saving...';
-      btn.disabled = true;
-      try {
-        let savedCount = 0;
-        for (const item of (plan.lesson_plan || [])) {
-          if (item.suggested_clo && item.suggested_clo.startsWith('CLO')) {
-            await window.api.shadsync.saveClo({
-              courseId:   'ICE301',
-              code:       item.suggested_clo,
-              description: item.learning_outcome,
-              bloomLevel: item.bloom_name,
-            });
-            savedCount++;
-          }
-        }
-        btn.textContent = `Saved ${savedCount} CLOs!`;
-        btn.style.color = 'var(--success)';
-        btn.style.borderColor = 'var(--success)';
-      } catch (err) {
-        toast('Failed to save to ShadSync: ' + err.message, 'error', 6000);
-        btn.textContent = 'Error';
-      }
-    });
+    // SAVE-OUTCOMES-COURSE: the outcomes go to the course in the CLO Mapper's Course Code box (they always went
+    // to ICE301), the line next to the button says which, and CLOs the course already has are replaced only
+    // after the teacher agrees (they used to be overwritten without a word).
+    const target = document.getElementById('blooms-save-target');
+    const courseBox = document.getElementById('blooms-clo-course');
+    const showTarget = () => {
+      if (!target) return;
+      const code = saveCourseCode();
+      target.textContent = code ? `Saves to ${code}` : 'Type the course code in the CLO Mapper tab first';
+    };
+    showTarget();
+    if (courseBox && !courseBox.dataset.saveTargetWired) {
+      courseBox.dataset.saveTargetWired = '1';
+      courseBox.addEventListener('input', () => {
+        const t = document.getElementById('blooms-save-target');
+        if (t) { const code = saveCourseCode(); t.textContent = code ? `Saves to ${code}` : 'Type the course code in the CLO Mapper tab first'; }
+      });
+    }
+    document.getElementById('btn-blooms-save-shadsync').addEventListener('click', (e) => saveOutcomesToShadSync(plan, e.target));
+  }
+
+  function saveCourseCode() {
+    const box = document.getElementById('blooms-clo-course');
+    return String((box && box.value) || '').trim().toUpperCase();
+  }
+
+  async function saveOutcomesToShadSync(plan, btn) {
+    const course = saveCourseCode();
+    if (!course) {
+      toast('Type the course code in the CLO Mapper tab\'s Course Code box, then press Save Outcomes to ShadSync again.', 'error', 7000);
+      return;
+    }
+    // one outcome per CLO code (the first item that suggests it), as ShadSync keeps one row per code
+    const outcomes = [];
+    for (const item of (plan.lesson_plan || [])) {
+      const code = String(item.suggested_clo || '').trim().toUpperCase();
+      if (/^CLO\d+$/.test(code) && !outcomes.some(o => o.code === code)) outcomes.push({ code, item });
+    }
+    if (!outcomes.length) { toast('This lesson plan suggests no CLO codes, so there is nothing to save.', '', 5000); return; }
+
+    const data = await window.api.shadsync.data(course);
+    if (!data || !data.ok) {
+      toast(`There is no course ${course} in ShadSync yet. Import its marks sheet in ShadSync first, then save again.`, 'error', 8000);
+      return;
+    }
+    const existing = new Map(((data.data && data.data.clos) || []).map(c => [String(c.code).toUpperCase(), c]));
+    const clash = outcomes.filter(o => existing.has(o.code)).map(o => o.code);
+    let save = outcomes;
+    if (clash.length) {
+      const fresh = outcomes.filter(o => !existing.has(o.code)).map(o => o.code);
+      const ok = confirm(`${course} already has ${clash.join(', ')}. Saving replaces their wording and Bloom's level with this lesson plan's.\n\n`
+        + (fresh.length ? `Press OK to replace them, or Cancel to save only the new ${fresh.length === 1 ? 'CLO' : 'CLOs'} (${fresh.join(', ')}).`
+                        : 'Press OK to replace them, or Cancel to save nothing.'));
+      if (!ok) save = outcomes.filter(o => !existing.has(o.code));
+      if (!save.length) { toast(`Nothing was saved. ${course}'s CLOs are unchanged.`, '', 5000); return; }
+    }
+
+    btn.textContent = 'Saving…';
+    btn.disabled = true;
+    let saved = 0;
+    const errors = [];
+    for (const { code, item } of save) {
+      const level = /^C[1-6]$/i.test(String(item.bloom_level || '')) ? String(item.bloom_level).toUpperCase() : item.bloom_name;
+      const old = existing.get(code);
+      const res = await window.api.shadsync.saveClo({ courseId: course, code, description: item.learning_outcome, bloomLevel: level,
+        weight: old && old.weight != null ? old.weight : 1 });
+      if (res && res.ok) saved++; else errors.push(`${code}: ${(res && res.error) || 'not saved'}`);
+    }
+    btn.disabled = false;
+    btn.textContent = 'Save Outcomes to ShadSync';
+    const replaced = save.filter(o => existing.has(o.code)).length;
+    const msg = `Saved ${saved} ${saved === 1 ? 'CLO' : 'CLOs'} to ${course}` + (replaced ? ` (${replaced} replaced)` : '') + '.';
+    if (errors.length) toast(`${msg} Not saved: ${errors.join('; ')}`, 'error', 8000);
+    else toast(msg, 'success', 5000);
+    const t = document.getElementById('blooms-save-target');
+    if (t) t.textContent = msg;
   }
 
   // ── Syllabus Mapper handlers ─────────────────────────────────────────────
