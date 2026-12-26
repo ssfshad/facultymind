@@ -77,7 +77,7 @@ function browserExe(appName) {
   return found;
 }
 
-function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, resolveApp, findApp, focusSelf }) {
+function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, resolveApp, findApp, focusSelf, defaultBrowser }) {
   // probe reads (foreground window); hands presses keys. Tests pass one fake for both.
   const keys = hands || probe;
   const say = log || (() => {});
@@ -126,7 +126,34 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
     return null;
   }
 
+  // FRONT-AFTER (live 2026-12-25: "open YouTube" opened a tab in a browser that stayed behind other windows).
+  // Windows does not let a program started from the background take the focus, so what was opened is pulled
+  // forward once it is there. Not waited for: the person's next words are not held up by it. If they click
+  // somewhere else in the meantime, they are left alone (front.js yieldIfMoved).
+  function pullForward(name, before) {
+    if (!name) return;
+    front.bringToFront({ name, process: name, label: name }, { before, yieldIfMoved: true, timeoutMs: 3000 })
+      .then((r) => { if (r && !r.ok) say('[reflex] ' + name + ' did not come to the front: ' + r.state); })
+      .catch(() => {});
+  }
+  // The same for a folder window, by the folder it shows (any other Explorer window is not it).
+  async function pullFolder(name) {
+    for (let i = 0; i < 8; i++) {
+      await sleep(350);
+      try { const r = await keys.request('win.activate', { name, folderOnly: true }, 2500); if (r && r.ok) return; } catch (_) { return; }
+    }
+    say('[reflex] ' + name + ' did not come to the front');
+  }
+  const browserInUse = (d) => d.browserApp || (typeof defaultBrowser === 'function' && defaultBrowser()) || '';
+
   function launch(appId) {
+    // PLACES: a drive, opened in File Explorer. The path is DASH's own ("C:\\"), never the person's words.
+    if (/^dir:[A-Z]:\\$/.test(String(appId))) {
+      const child = start('explorer.exe', [String(appId).slice(4)], { detached: true, stdio: 'ignore', windowsHide: false });
+      if (child.on) child.on('error', (e) => say('[reflex] launch failed: ' + e.message));
+      child.unref();
+      return;
+    }
     // DEMO-BROWSER: an "exe:" entry (a browser from App Paths, explorer.exe, notepad.exe) is started directly, no shell.
     if (/^exe:/i.test(String(appId))) {
       const child = start(String(appId).slice(4), [], { detached: true, stdio: 'ignore', windowsHide: false });
@@ -169,7 +196,18 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
       if (line) return { ok: false, refused: 'focus guard', line };
     }
     switch (d.intent) {
+      case 'missing_place': return { ok: false, refused: 'no such place', line: d.line };
       case 'open_app':
+        // PLACES: a folder window already showing it is brought up, else a new one opens. Folder windows only.
+        if (d.app.place) {
+          try {
+            const r = await keys.request('win.activate', { name: d.app.name, folderOnly: true }, 2500);
+            if (r && r.ok) { say('[reflex] ' + d.app.name + ' was already open: brought to the front'); return { ok: true, settle: () => settle(beforeHwnd, 1500, 'File Explorer'), target: d.app.name }; }
+          } catch (_) { /* not open yet, or an older helper: open it */ }
+          launch(d.app.appId);
+          pullFolder(d.app.name);
+          return { ok: true, settle: () => settle(beforeHwnd, 3500, 'File Explorer'), target: d.app.name };
+        }
         // A "shell:" target (This PC) that is already open is brought forward, not opened a second time.
         if (/^shell:/i.test(String(d.app.appId))) {
           try {
@@ -189,9 +227,11 @@ function createExecutor({ probe, hands, shell, log, vaultDir, notesFile, spawnFn
         return { ok: true, settle: () => settle(beforeHwnd, 3500, d.app.name), target: d.app.name };
       case 'open_site':
         await openUrl(d.url, d.browserApp);
+        pullForward(browserInUse(d), beforeHwnd);
         return { ok: true, settle: () => settle(beforeHwnd, 2500, d.browserApp), target: d.url };
       case 'web_search':
         await openUrl(d.url || (searchUrl && searchUrl(d.text)) || ('https://www.google.com/search?q=' + encodeURIComponent(d.text)), d.browserApp);
+        pullForward(browserInUse(d), beforeHwnd);
         return { ok: true, settle: () => settle(beforeHwnd, 2500, d.browserApp), target: 'search' };
       case 'type_text': {
         const r = await keys.request('keys.text', { text: d.text }, 4000);

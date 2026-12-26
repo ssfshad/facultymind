@@ -78,6 +78,7 @@ const Learning = require('./src/learn');
 const Repair = require('./src/learn/repair');
 const FileSkills = require('./src/learn/fileskills');
 const Calibration = require('./src/learn/calibration');
+const AskBack = require('./src/learn/ask-back');
 const Suggest = require('./src/learn/suggest');
 const CommonCmd = require('./src/reflex/common');
 const LearnProfile = require('./src/learn/profile');
@@ -2018,7 +2019,7 @@ function getReflex() {
         }
         // The chip says what happened, in words. Confidence and timing stay in
         // the log (reflex/index.js prints them), never on the person's screen.
-        let chip = f.refused === 'sensitive' ? 'I will not keep card numbers, passwords or ID numbers.' : f.refused ? 'Not typing into a password field' : f.label;
+        let chip = f.refused === 'no such place' ? f.line : f.refused === 'sensitive' ? 'I will not keep card numbers, passwords or ID numbers.' : f.refused ? 'Not typing into a password field' : f.label;
         // "Remember ...": the note also becomes a fact DASH knows about them,
         // on their own words only (memory.js checks the clause itself).
         if (f.intent === 'remember_note' && f.ok && f.text) {
@@ -3612,7 +3613,7 @@ function getListener() {
         routeUtterance(text, 'voice', meta.heardAt, meta.seg);
         return true;
       },
-      onPartial: (text, meta) => { showHeard(text); if (ptt.mode === 'dictate' || ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
+      onPartial: (text, meta) => { showHeard(text); if (ptt.mode === 'dictate' || ptt.heldText || heardBack(text) || selection || assignment?.isOn() || classifyAsk(text, false)) return; if (parseRecallAsk(text)) { warmRecallBrain(); return; } earlyGuideRead(text, 'voice'); if (!state.busy && !appMayWant(text) && !ownPath(text) && !handsClaims(text) && !handsFollowUp(text) && !(agent && agent.active())) getReflex().handle(text, { final: false, uttId: meta && meta.seg, keyed: !OPEN_MIC }).catch(() => {}); },
       // Names whisper should know: the product, and the people and courses in memory.
       vocabulary: () => whisperVocabulary(),
       // The optional engine for finished sentences; nothing changes until it is on and loaded.
@@ -4090,12 +4091,22 @@ function correctionIntercept(text, source, heardAt) {
   }
   if (!corr) return false;
   if (corr.stage === 'ask') {
+    // Asked back, and what came next is something else altogether: a new ask, not the old one said again. Nothing is
+    // learned from it (live 2026-12-26: "open white", then "what is on my screen", was remembered as one meaning the other).
+    if (corr.auto && !AskBack.sayingItAgain(corr.first, raw, soundSim)) { corr = null; return false; }
     corr.second = raw;
+    // ASK-BACK: said again and clear this time: it is simply done, and what was heard first is remembered as this.
+    if (understoodAsk(raw)) { const first = corr.first; corr = null; try { getLearn().heard.learn(first, raw.replace(/[.!?]+$/, '')); } catch (_) { /* ok */ } return raw; }
     const options = correctionOptions(corr.first, raw);
     if (!options.length) { corr = null; return false; }           // nothing to offer: the words carry on as a normal ask
     corr.options = options; corr.stage = 'choose'; corr.at = Date.now();
     correctionShow();
     return true;
+  }
+  if (corr.auto) {
+    if (AskBack.YES.test(raw)) { const chosen = correctionPick(1); return chosen || true; }
+    if (AskBack.NO.test(raw)) { corr = { stage: 'ask', auto: true, first: corr.first, source, at: Date.now() }; sayLong('Okay. Say it again?', source, heardAt, 'ask back: no'); return true; }
+    if (understoodAsk(raw)) { corr = null; return raw; }          // a new order instead of an answer
   }
   const n = Suggest.parseChoice(raw, corr.options.length);
   if (n === 0) { corr = null; flash('Okay, never mind.', 2000); restoreKnotState(); return true; }
@@ -4103,6 +4114,33 @@ function correctionIntercept(text, source, heardAt) {
   if (said > 0) { const chosen = correctionPick(said); return chosen || true; }
   corr = null;                                                     // something else: the question is dropped
   return false;
+}
+// ASK-BACK: is this an order DASH can carry out as it stands?
+function understoodAsk(text) {
+  const t = String(text || '');
+  if (appMayWant(t) || require('./src/reflex/places').placeAsk(t)) return true;
+  const apps = handsAppList(), sites = Object.keys(require('./src/reflex/router').SITES);
+  const a = require('./src/reflex/rules').ruleAnswers(t, { apps, sites });
+  const intent = a.intent && a.intent.choice;
+  if (!intent || ['none', 'ask', 'guide', 'dismiss', 'next'].includes(intent)) return false;
+  return intent === 'open_app' ? (a.app && a.app.choice !== 'none' && a.app.confidence >= AskBack.SURE) : true;
+}
+// "open slack" with no Slack here: say what was heard and ask, instead of opening the nearest name. -> true when asked.
+function askBackIntercept(text, source, heardAt) {
+  if (!learnOn() || source === 'typed' || openMicSource(source) || (agent && (agent.active() || agent.asking())) || (guide && guide.active())) return false;
+  const screens = ['ShadSync', "Bloom's Engine", 'Vault', 'Syllabus Doctor', 'CLO Mapper', 'Schedule', 'Email', 'YouTube', 'Gmail', 'Google', 'Facebook', 'WhatsApp', 'Downloads', 'Documents'];
+  let ask = null;
+  try { ask = AskBack.askBack(text, { apps: handsAppList(), names: screens, isKnown: knownAppOrSite }); } catch (e) { routeLog('ask back: ' + e.message); }
+  if (!ask) return false;
+  if (!ask.options.length) { corr = { stage: 'ask', auto: true, first: ask.heard, source, at: Date.now() }; sayLong('I heard "' + ask.heard + '", and I do not know that one. Say it again?', source, heardAt, 'ask back'); return true; }
+  corr = { stage: 'choose', auto: true, first: ask.heard, options: ask.options.map((o) => ({ text: o })), source, at: Date.now() };
+  const line = 'I heard "' + ask.heard + '". Did you mean ' + ask.options.join(', or ') + '?';
+  routeLog('-> ask back: "' + ask.heard + '" -> ' + ask.options.join(' / '));
+  send('guide:bubble', { text: line, hint: ask.options.length > 1 ? 'Say "one" or "two", or "no" to say it again.' : 'Say "yes", or "no" to say it again.', anchor: 'knot', task: 'ask', kicker: 'just checking',
+    actions: ask.options.map((o, i) => ({ id: 'corr-' + (i + 1), label: o.slice(0, 30), primary: i === 0 })).concat([{ id: 'corr-none', label: 'Neither' }]), sessionId: null });
+  send('guide:say', { text: line, first: true, sessionId: null, cached: false });
+  restoreKnotState();
+  return true;
 }
 // ---- first-run offer: once, when the pill is free and the person is here, never while a tour or task is going ----
 let calOfferTimer = null;
@@ -4114,7 +4152,7 @@ function maybeOfferCalibration() {
     if (!rtFree() || !rtPersonHere() || (agent && agent.active())) return false; // not now: try again later
     hooks.tourPrefs.set('calibration_offered', true);
     routeLog('offered voice calibration (first run)');
-    send('guide:bubble', { text: 'Want me to learn your voice? About 2 minutes: you read 24 short lines, and I learn how your words come out.', hint: 'Hold the talk key and say each line I show. Say "skip" or "stop" any time; "calibrate my voice" starts it again later.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
+    send('guide:bubble', { text: 'Want me to learn your voice? About 3 minutes: you read ' + Calibration.DEMO.length + ' short lines, and I learn how your words come out.', hint: 'Hold the talk key and say each line I show. Say "skip" or "stop" any time; "calibrate my voice" starts it again later.', anchor: 'knot', task: 'ask', kicker: 'optional', actions: [{ id: 'cal-yes', label: 'Calibrate now', primary: true }, { id: 'cal-later', label: 'Not now' }], sessionId: null });
     return true;
   } catch (_) { return true; }
 }
@@ -4136,7 +4174,7 @@ function calibrationStart() {
   if (!learnOn()) { flash('Learning is switched off in Home.', 3000); return; }
   const extra = [];
   try { for (const a of getLearn().names.top('app', 3)) extra.push('open ' + a.name); for (const f of getLearn().names.top('folder', 2)) extra.push('open the ' + f.name + ' folder'); } catch (_) { /* generic phrases only */ }
-  calib = Calibration.createCalibration({ extra, similarity: soundSim }); calibLearned = 0;
+  calib = Calibration.createCalibration({ extra, similarity: soundSim, same: (a, b) => typeof hooks.appSame === 'function' && hooks.appSame(a, b) === true }); calibLearned = 0;
   calibrationShow('Voice calibration: hold the talk key for each line. Say "skip" or "stop" any time.');
 }
 function calibrationEnd() {
@@ -4153,7 +4191,7 @@ function calibrationHear(text) {
   const r = calib.hear(t);
   if (!r) return false;
   if (r.pair) { try { if (getLearn().heard.learn(r.pair.heard, r.pair.meant).ok) calibLearned++; } catch (_) { /* ok */ } }
-  if (calib.done()) calibrationEnd(); else calibrationShow(r.exact ? 'Good.' : 'Noted.');
+  if (calib.done()) calibrationEnd(); else calibrationShow(r.exact ? 'Good.' : r.again ? 'I heard "' + r.heard.replace(/[.!?]+$/, '').slice(0, 40) + '". Once more, please.' : 'Learned.');
   restoreKnotState();
   return true;
 }
@@ -4848,12 +4886,21 @@ function noteAiReady() {
 // Hands runs a task. A typed ask FacultyMind already declined is not asked again when the same
 // words reach routeUtterance a moment later (DASH2-5b).
 let appDeclined = null;
+// HEARD-NAMES: is this what an app or a site is called? Then it is not a mishearing of one of FacultyMind's screens.
+function knownAppOrSite(name) {
+  const k = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!k) return false;
+  if (Object.keys(require('./src/reflex/router').SITES).some((s) => s.replace(/_web$/, '').replace(/_/g, '') === k)) return true;
+  try { return handsAppList().some((a) => require('./src/reflex/soundslike').spokenNames(a).some((n) => n.toLowerCase().replace(/[^a-z0-9]/g, '') === k)); } catch (_) { return false; }
+}
+// EARLY-FM: "open settings" opened Windows' Settings while the person was still talking, and FacultyMind's a moment later.
+function appMayWant(text) { if (require('./src/island-ask').islandAsk(text) !== null) return true; try { return typeof hooks.appClaims === 'function' && hooks.appClaims(String(text || ''), { isKnown: knownAppOrSite }) === true; } catch (_) { return false; } }
 async function routeToFacultyMind(text, source, heardAt) {
   const t = String(text || '').trim();
   if (typeof hooks.routeToApp !== 'function' || !t || (agent && agent.active())) return false;
   if (appDeclined && appDeclined.text === t && Date.now() - appDeclined.at < 5000) { appDeclined = null; return false; }
   let handled = false;
-  try { handled = (await hooks.routeToApp(t, { source, heardAt })) === true; } catch (e) { routeLog('app route failed: ' + e.message); }
+  try { handled = (await hooks.routeToApp(t, { source, heardAt, isKnown: knownAppOrSite })) === true; } catch (e) { routeLog('app route failed: ' + e.message); }
   if (handled) { appDeclined = null; routeLog('-> FacultyMind: "' + t.slice(0, 60) + '"'); return true; }
   appDeclined = { text: t, at: Date.now() };
   return false;
@@ -4909,6 +4956,7 @@ async function routeUtterance(text, source, heard, uttId, assignmentAlreadyCheck
   // "What did I ask you earlier": this session's own asks, read back, no model.
   if (/\bwhat\s+(?:did|have)\s+i\s+(?:ask(?:ed)?|tell|told|say|said)\s+(?:you|to you)\b.*\b(?:earlier|before|today|so far|this session|last time|a minute ago|just now)\b|\bwhat\s+(?:did|have)\s+i\s+ask(?:ed)?\s+you\s*(?:to do)?\s*[?.!]*$/i.test(text)) { const prior = recentAsks.filter((a) => Date.now() - a.at < 6 * 3600000).slice(-6); const line = prior.length ? 'Earlier you asked: ' + prior.map((a) => '"' + a.text.replace(/[.?!]+$/, '') + '"').join(', ') + '.' : 'Nothing yet this session.'; routeLog('-> recent asks (' + prior.length + ')'); sayShort(line, source, heardAt, 'recent asks'); return; }
   noteAsked(text);
+  if (askBackIntercept(text, source, heardAt)) return;
   if (handsFollowUp(text)) { routeLog('-> Hands, same task: "' + String(text).slice(0, 80) + '"'); sayAck('hands', source, heardAt); noteAsk(askModeFor(source), 'hands'); if (guide && guide.active()) guide.dismiss('voice'); agent.followUp(text, source === 'typed' ? 'typed' : 'voice', { askedAt: heardAt }); return; }
   // "Sorry, it's room 212" right after "remember my dorm is Clark Hall, room 211":
   // the fact just saved changes (live 2026-11-03: it went to the guide).
@@ -4999,6 +5047,8 @@ const VOICE_SETTINGS = [
 ];
 function settingByVoice(text) {
   const t = String(text || '').trim();
+  const isl = require('./src/island-ask').islandAsk(t);
+  if (isl !== null) return { key: 'knotIsland', on: isl, label: 'Island mode' };
   const m = /^\s*(?:(?:hey|ok|okay|so|please|dash|can you|could you)[,\s]+)*(?:(?:turn|switch|toggle|put|set)\s+(on|off)\s+(?:the\s+|my\s+)?(.{2,40}?)|(?:turn|switch|toggle|put|set)\s+(?:the\s+|my\s+)?(.{2,40}?)\s+(on|off)|(?:enable|activate|start)\s+(?:the\s+|my\s+)?(.{2,40}?)|(?:disable|deactivate)\s+(?:the\s+|my\s+)?(.{2,40}?)|(?:the\s+|my\s+)?(.{2,40}?)\s+(on|off))[.!?\s]*$/i.exec(t);
   if (!m) return null;
   const on = m[1] ? m[1] : m[4] ? m[4] : m[5] ? 'on' : m[6] ? 'off' : m[8];

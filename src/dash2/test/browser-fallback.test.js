@@ -54,11 +54,11 @@ test('the executor starts an "exe:" entry directly and a Start id through explor
   assert.deepEqual(spawned[1], ['explorer.exe', ['shell:AppsFolder\\Calc_1!App']]);
 });
 
-test('calibration: the demo lines come first and the session is 24 lines', () => {
+test('calibration: the demo lines come first and FacultyMind\'s names lead', () => {
   const Cal = require('../companion/src/learn/calibration');
   const c = Cal.createCalibration({ extra: ['open physics notes folder'], similarity: () => 0 });
-  assert.equal(c.total, 24);
-  assert.equal(c.current().text, 'what is my schedule today');
+  assert.equal(c.total, Cal.DEMO.length);
+  assert.equal(c.current().text, 'open ShadSync');
   assert.ok(!Cal.DEMO.includes('stop'), '"stop" would end the session instead of being heard');
   assert.ok(Cal.DEMO.includes('copy the video link') && Cal.DEMO.includes('save it in the vault'));
 });

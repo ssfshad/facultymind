@@ -101,15 +101,24 @@ test('calibration start: the plain words, close mishearings and the two seeded m
 
 test('calibration: near misses become pairs, exact hits and wild misses do not, skipping works', () => {
   const c = createCalibration({ extra: ['open brave'], similarity, max: 5 });   // DEMO-CAL: the demo lines come first
-  assert.equal(c.current().text, 'what is my schedule today');
-  assert.equal(c.hear('What is my schedule today.').pair, null);            // exact
+  assert.equal(c.current().text, 'open ShadSync');
+  assert.equal(c.hear('Open ShadSync.').pair, null);                        // exact
   const meant = c.current().text;
-  assert.equal(meant, 'remind me at 3 pm to submit the marks');
-  const r = c.hear('remind me at 3 pm to submit the mark');
-  assert.deepEqual(r.pair, { heard: 'remind me at 3 pm to submit the mark', meant });
+  assert.equal(meant, "open Bloom's engine");
+  const r = c.hear('open blooms engines');
+  assert.deepEqual(r.pair, { heard: 'open blooms engines', meant });
+  // ASK-BACK: it did not come out right, so the same line is asked for once more, and then it moves on.
+  assert.equal(r.again, true); assert.equal(c.current().text, meant);
+  assert.equal(c.hear("Open Bloom's engine.").again, false); assert.notEqual(c.current().text, meant);
   c.skip();
   assert.equal(c.hear('purple elephants dancing').pair, null);               // too different to trust
   assert.equal(c.done(), false);
-  c.hear('x'); c.hear('y'); assert.equal(c.done(), true);
+  c.hear('x'); c.hear('y'); c.hear('z'); assert.equal(c.done(), true);
   assert.deepEqual(c.summary().skipped, 1);
+});
+
+test('calibration: words DASH already acts on correctly count as heard, and are not asked for again', () => {
+  const c = createCalibration({ similarity, max: 2, same: (heard, want) => heard === 'open shot sync' && want === 'open ShadSync' });
+  const r = c.hear('open shot sync');
+  assert.equal(r.exact, true); assert.equal(r.pair, null); assert.equal(r.again, false);
 });

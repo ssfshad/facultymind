@@ -11,14 +11,15 @@ const BASE = [
   'go to settings', 'take a screenshot', 'volume up', 'volume down', 'mute', 'play music', 'pause', 'save this file',
   'select all', 'find my invoice', 'open a new document', 'stop',
 ];
-// DEMO-CAL (Shad, 2026-12-11): the lines of the Dec 12 demo and FacultyMind's own words come first, so the engine's
-// habits with THIS voice are known for exactly the commands that will be said on stage. 24 lines: about two minutes.
+// DEMO-CAL (Shad, 2026-12-11, widened 2026-12-25): FacultyMind's own names and the demo's commands come first, so
+// the engine's habits with THIS voice are known for exactly the commands that will be said on stage.
 const DEMO = [
-  'what is my schedule today', 'remind me at 3 pm to submit the marks', 'did any new email come', 'reply to the last email',
-  'open brave', 'open the browser', 'go to youtube', 'click on the first video', 'copy the video link', 'save it in the vault',
-  'what link have I saved in the vault', 'open file explorer', 'close file explorer', 'open google and search pizzaburg near daffodil university',
-  'show the weak CLOs for ICE2341', 'export the BAETE report', 'open ShadSync', "open Bloom's engine", 'what is on my screen',
-  'scroll down', 'new tab', 'close this window', 'minimize this window', 'undo that',
+  'open ShadSync', "open Bloom's engine", 'open CLO mapper', 'open syllabus doctor', 'open my vault', 'open my email',
+  'what is my schedule today', 'show the weak CLOs for ICE2341', 'export the BAETE report', 'open my last question paper',
+  'remind me at 3 pm to submit the marks', 'did any new email come', 'reply to the last email',
+  'open brave', 'go to youtube', 'click on the first video', 'copy the video link', 'save it in the vault',
+  'open file explorer', 'close file explorer', 'go to C drive', 'open downloads', 'open google and search pizzaburg near daffodil university',
+  'what is on my screen', 'scroll down', 'new tab', 'minimize this window', 'close this window',
 ];
 const norm = (s) => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -40,11 +41,14 @@ function asksForCalibration(text, similarity) {
 // words ("no, I said ...", a confirmed yes) teach a pair.
 const SEED_PAIRS = [];
 
+// TWICE (Shad, 2026-12-25: "if it doesn't understand, ask me again"): a line that did not come out as itself is asked for
+// once more, so two ways the engine writes it are learned, or a slip of the tongue is replaced by a good take.
+// same(heard, expected): the words differ but DASH already does the right thing with them: nothing to learn.
 // extra: names specific to this person ("open brave", "open physics notes folder") go first.
-function createCalibration({ extra = [], similarity, max = 24 } = {}) {
+function createCalibration({ extra = [], similarity, max = DEMO.length, same = () => false } = {}) {
   const list = [];
   for (const p of DEMO.concat(extra, BASE)) { const k = norm(p); if (k && !list.some((x) => norm(x) === k)) list.push(p); if (list.length >= max) break; }
-  let i = 0;
+  let i = 0, takes = 0;
   const results = [];
   return {
     total: list.length,
@@ -52,14 +56,17 @@ function createCalibration({ extra = [], similarity, max = 24 } = {}) {
     // text: what the engine wrote. -> { expected, heard, exact, pair }
     hear(text) {
       const expected = list[i]; if (expected == null) return null;
-      const exact = norm(text) === norm(expected);
+      let exact = norm(text) === norm(expected);
+      if (!exact) { try { exact = same(String(text), expected) === true; } catch (_) { exact = false; } }
+      takes++;
       const sim = similarity ? similarity(norm(text), norm(expected)) : 0;
       const pair = !exact && sim >= 0.45 ? { heard: String(text).trim().replace(/[.!?]+$/, ''), meant: expected } : null;
-      const r = { expected, heard: String(text).trim(), exact, pair, sim };
-      results.push(r); i++;
+      const again = !exact && takes < 2;
+      const r = { expected, heard: String(text).trim(), exact, pair, sim, again };
+      if (!again) { results.push(r); i++; takes = 0; }
       return r;
     },
-    skip() { if (i < list.length) { results.push({ expected: list[i], skipped: true }); i++; } },
+    skip() { if (i < list.length) { results.push({ expected: list[i], skipped: true }); i++; takes = 0; } },
     done: () => i >= list.length,
     summary() {
       const heard = results.filter((r) => !r.skipped);

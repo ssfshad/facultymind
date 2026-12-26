@@ -69,8 +69,12 @@ function answer(choice, confidence, extra) { return Object.assign({ choice, conf
 
 // A site from the router's list named in the words ("open youtube", "pull up
 // gmail", "go to google calendar"). Keys read as words: spotify_web is "spotify".
+const GOOGLE_SITES = { drive: 'drive', docs: 'docs', doc: 'docs', maps: 'maps', map: 'maps', calendar: 'calendar', translate: 'translate', translator: 'translate', news: 'news', meet: 'meet', mail: 'gmail' };
 function siteNamed(text, sites) {
   const lower = String(text || '').toLowerCase();
+  // SITE-LONGEST: "google drive" is Drive, not google.com: the longer name wins.
+  const g = /\bgoogle\s+(drive|docs?|maps?|calendar|translat(?:e|or)|news|meet|mail)\b/.exec(lower);
+  if (g && (sites || []).includes(GOOGLE_SITES[g[1]])) return GOOGLE_SITES[g[1]];
   for (const k of sites || []) {
     const word = String(k).replace(/_web$/, '').replace(/_/g, ' ');
     if (new RegExp('\\b' + word + '\\b', 'i').test(lower)) return k;
@@ -396,6 +400,7 @@ function handsTakes(text, { hands = false, apps = [] } = {}) {
   const t = String(text || '').trim();
   if (!t || !isTask(t)) return false;
   if (multistep(t) || MESSAGE_ASK.test(t)) return true;
+  if (require('./places').placeAsk(t)) return false;   // PLACES: "open the C drive in file explorer"
   if (PLAY_THING.test(t) && !MEDIA_KEY.test(t)) return true;
   return namesTarget(t, apps) && !bareLaunch(t, apps);
 }
@@ -491,4 +496,4 @@ function createRulesClient({ apps = () => [], sites = [], now = () => Date.now()
   };
 }
 
-module.exports = { MEDIA_KEY, fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };
+module.exports = { siteNamed, MEDIA_KEY, fixHeard, showOnce, ruleAnswers, createRulesClient, needsScreen, asksAboutSelf, isTask, multistep, carriesText, namesTarget, bareLaunch, handsTakes, launchClause, rewriteAsk, asksDue, readsPage, greeting, messageAsk, fieldFollowUp, trimCutOff, endsMidPhrase, RULES };

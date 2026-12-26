@@ -31,6 +31,10 @@ public static class DashHands {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+  // DASH-GHOST: Windows 11 keeps a closed folder window alive but hidden. Only one a person can see counts (minimized does; another desktop does not).
+  public static bool Shown(IntPtr h) { int c = 0; if (!IsWindow(h) || !IsWindowVisible(h)) return false; try { DwmGetWindowAttribute(h, 14, out c, 4); } catch { c = 0; } return c == 0; }
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
   public static string Title(IntPtr h) { var sb = new System.Text.StringBuilder(1024); GetWindowTextW(h, sb, 1024); return sb.ToString(); }
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -263,6 +267,37 @@ function Paste-Outcome($verified, $before, $after, [string]$text, [bool]$noRetyp
   return 'sendkeys'
 }
 
+# DASH-EXPLORER: explorer.exe owns the desktop, the taskbar and hidden helper windows as well as the folder
+# windows, so its "main window" can be one nobody can see. "File Explorer" therefore means a real folder window
+# from Explorer's own list, or nothing (the caller then opens one); it is never looked up by process.
+function Is-ExplorerName([string]$key) { return (@('fileexplorer', 'windowsexplorer', 'explorer') -contains $key) }
+function Get-FolderWindows() {
+  $out = @()
+  try {
+    foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
+      $hw = [IntPtr][int64]$w.HWND
+      if ([DashHands]::Shown($hw) -and [DashHands]::ClassOf($hw) -eq 'CabinetWClass') { $out += @{ name=[string]$w.LocationName; hwnd=[int64]$hw } }
+    }
+  } catch {}
+  return ,$out
+}
+function Pick-FolderWindow([string]$key, $folders) {
+  if ($key.Length -lt 3) { return $null }
+  foreach ($f in $folders) { if ((([string]$f.name).ToLowerInvariant() -replace '[^a-z0-9]', '') -eq $key) { return $f } }
+  # PLACES: "C drive" is the window Explorer calls "Local Disk (C:)", whatever the disk's own label is.
+  if ($key -match '^([a-z])drive$') { $l = '(' + $Matches[1] + ':)'; foreach ($f in $folders) { if (([string]$f.name).ToLowerInvariant().EndsWith($l)) { return $f } } }
+  if (Is-ExplorerName $key) { foreach ($f in $folders) { return $f } }
+  return $null
+}
+function Pick-AppProcess([string]$want, $procs) {
+  if ($want.Length -lt 3 -or (Is-ExplorerName $want)) { return $null }
+  return $procs | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID -and $_.ProcessName -ne 'explorer' } | Where-Object {
+    $p = $_.ProcessName.ToLowerInvariant() -replace '[^a-z0-9]', ''
+    $t = ([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', ''
+    ($p.Length -ge 3 -and ($want.Contains($p) -or $p.Contains($want))) -or $t.EndsWith($want)
+  } | Sort-Object { [string]::IsNullOrEmpty([string]$_.MainWindowTitle) } | Select-Object -First 1
+}
+
 function Handle($req) {
   switch ([string]$req.op) {
     'ping' { return @{ ok=$true; pid=$PID } }
@@ -304,21 +339,9 @@ function Handle($req) {
       if ($req.name) {
         $want = ([string]$req.name).ToLowerInvariant() -replace '[^a-z0-9]', ''
         if ($want.Length -lt 3) { return @{ ok=$false; found=$false; error='name too short' } }
-        try {
-          $sh = New-Object -ComObject Shell.Application
-          foreach ($w in $sh.Windows()) {
-            $ln = ([string]$w.LocationName).ToLowerInvariant() -replace '[^a-z0-9]', ''
-            if ($ln.Length -ge 3 -and $ln -eq $want) { $hw = [IntPtr][int64]$w.HWND; if ([DashHands]::IsWindow($hw)) { $h = $hw; break } }
-          }
-        } catch {}
-        if ($h -eq [IntPtr]::Zero) {
-          $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | Where-Object {
-            $p = $_.ProcessName.ToLowerInvariant() -replace '[^a-z0-9]', ''
-            $t = ([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', ''
-            ($p.Length -ge 3 -and ($want.Contains($p) -or $p.Contains($want))) -or $t.EndsWith($want)
-          } | Sort-Object { [string]::IsNullOrEmpty([string]$_.MainWindowTitle) } | Select-Object -First 1
-          if ($hit) { $h = [IntPtr]$hit.MainWindowHandle }
-        }
+        $folder = Pick-FolderWindow $want (Get-FolderWindows)
+        if ($folder) { $h = [IntPtr][int64]$folder.hwnd }
+        else { $hit = Pick-AppProcess $want (Get-Process); if ($hit) { $h = [IntPtr]$hit.MainWindowHandle } }
       } else { $h = [DashHands]::GetForegroundWindow() }
       if ($h -eq [IntPtr]::Zero -or -not [DashHands]::IsWindow($h)) { return @{ ok=$false; found=$false } }
       $cls = [DashHands]::ClassOf($h)
@@ -356,24 +379,15 @@ function Handle($req) {
       # DASH: every Explorer folder window belongs to ONE explorer.exe, so the process lookup below cannot
       # tell "This PC" from "Downloads". Explorer's own window list can, by the title it shows.
       $explorerKey = $want; if ($explorerKey.Length -lt 3) { $explorerKey = $tc }
-      try {
-        $sh = New-Object -ComObject Shell.Application
-        foreach ($w in $sh.Windows()) {
-          $ln = ([string]$w.LocationName).ToLowerInvariant() -replace '[^a-z0-9]', ''
-          if ($ln.Length -ge 3 -and $ln -eq $explorerKey) {
-            $hw = [IntPtr][int64]$w.HWND
-            if ([DashHands]::IsWindow($hw)) { $front = [DashHands]::Activate($hw); if (-not $front) { Start-Sleep -Milliseconds 150; $front = [DashHands]::Activate($hw) }; return @{ ok=[bool]$front; found=$true; process='explorer'; hwnd=[int64]$hw; title=[string]$w.LocationName; restored=[bool][DashHands]::Restored } }
-          }
-        }
-      } catch {}
-      $hit = $null
-      if ($want.Length -ge 3) {
-        $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID } | Where-Object {
-          $p = $_.ProcessName.ToLowerInvariant() -replace '[^a-z0-9]', ''
-          $t = ([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', ''
-          ($p.Length -ge 3 -and ($want.Contains($p) -or $p.Contains($want))) -or $t.EndsWith($want)
-        } | Sort-Object { [string]::IsNullOrEmpty([string]$_.MainWindowTitle) } | Select-Object -First 1
+      $folder = Pick-FolderWindow $explorerKey (Get-FolderWindows)
+      if ($folder) {
+        $hw = [IntPtr][int64]$folder.hwnd
+        $front = [DashHands]::Activate($hw)
+        if (-not $front) { Start-Sleep -Milliseconds 150; $front = [DashHands]::Activate($hw) }
+        return @{ ok=[bool]$front; found=$true; process='explorer'; hwnd=[int64]$hw; title=[string]$folder.name; restored=[bool][DashHands]::Restored }
       }
+      if ($req.folderOnly -or (Is-ExplorerName $explorerKey)) { return @{ ok=$false; found=$false } }
+      $hit = Pick-AppProcess $want (Get-Process)
       if (-not $hit -and $tc.Length -ge 3) {
         $hit = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -ne $PID -and $_.Id -ne $req.selfPid } | Where-Object {
           (([string]$_.MainWindowTitle).ToLowerInvariant() -replace '[^a-z0-9]', '').Contains($tc)

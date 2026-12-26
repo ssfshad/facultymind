@@ -25,6 +25,7 @@ const rules = require('../modules/ai/intent-rules');
 const fixups = require('../modules/ai/entity-fixups');
 const emailDraft = require('../modules/email/email-draft');   // EMAIL-REPLY
 const emailFocus = require('../modules/email/email-focus');   // EMAIL-FOCUS
+const heardNames = require('./dash2-heard-names');            // HEARD-NAMES
 
 // ── words ───────────────────────────────────────────────────────────────────
 
@@ -88,7 +89,7 @@ function typedOrder(text, kind) {
 // ── DASH2-5c: how offline speech-to-text writes FacultyMind's words (voice asks only) ──
 const DIGIT = { zero: '0', oh: '0', o: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
 const DTOK = '(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\\d)';
-const DEPT_SPOKEN = '(ice|cse|eee|swe|cis|ete|mct|i c e|c s e|e e e|s w e|c i s|e t e)';
+const DEPT_SPOKEN = '(ice|ic|i c|cse|eee|swe|cis|ete|mct|i c e|c s e|e e e|s w e|c i s|e t e)';
 const toDigits = (s) => s.trim().split(/\s+/).map(w => DIGIT[w.toLowerCase()] ?? w).join('');
 const BAETE_NEAR = '(?:reports?|exports?|pdfs?|criteria|accreditation)';
 
@@ -108,6 +109,22 @@ function fixSpoken(text) {
   s = s.replace(new RegExp('\\b(?:c\\s+l\\s+o|see\\s+low|sea\\s+low|c\\s+low|clo)\\s+(' + DTOK + ')\\b(?!\\s*(?:prices?|cost))', 'gi'),
     (_, n) => 'CLO' + toDigits(n));
   return s;
+}
+
+/** HEARD-NAMES: a spoken ask with FacultyMind's own names put right. isKnown: an app or a site of the PC by that name. */
+function fixVoice(text, { db = null, isKnown } = {}) {
+  let s = fixSpoken(heardNames.heardClos(heardNames.heardBaete(text)));
+  let codes = [];
+  if (db && /\d{3}/.test(s)) { try { codes = db.prepare('SELECT DISTINCT code FROM courses').all().map((r) => r.code); } catch (_) { codes = []; } }
+  s = heardNames.heardCourse(s, codes);
+  const d = decide(s, { db });
+  if (!(d.handled && (d.kind !== 'intent' || d.intent))) {
+    const whole = heardNames.clippedOpen(s);
+    if (whole && decide(whole, { db }).kind === 'nav') return whole;
+  }
+  if (d.handled && d.kind !== 'intent') return s;                 // understood as it is
+  if (d.handled && d.intent) return s;
+  return heardNames.heardScreen(s, { isKnown }) || s;
 }
 
 // ── the judgement ───────────────────────────────────────────────────────────
@@ -489,7 +506,7 @@ function createAppRouter(deps = {}) {
   async function route(text, meta = {}) {
     let d;
     const voiced = !(meta && meta.source === 'typed');
-    try { d = decide(voiced ? fixSpoken(text) : text, { db: getDb() }); } catch (e) { log('[dash2-router] decide: ' + e.message); return false; }
+    try { const said = voiced ? fixVoice(text, { db: getDb(), isKnown: meta && meta.isKnown }) : text; if (said !== text) log('[dash2-router] heard "' + String(text).slice(0, 60) + '" as "' + said.slice(0, 60) + '"'); d = decide(said, { db: getDb() }); } catch (e) { log('[dash2-router] decide: ' + e.message); return false; }
     if (!d.handled) return false;
     const source = meta && meta.source === 'typed' ? 'typed' : 'voice';
     if (isLocked()) {
@@ -537,9 +554,18 @@ function createAppRouter(deps = {}) {
   }
 
   /** Tests / live checks: wait for every turn in flight. */
+  // Calibration: do these two ways of saying it already mean the same FacultyMind order?
+  route.same = (a, b) => {
+    try {
+      const x = decide(fixVoice(a, { db: getDb() }), { db: getDb() }), y = decide(fixVoice(b, { db: getDb() }), { db: getDb() });
+      return Boolean(x.handled && y.handled && x.kind === y.kind && (x.view || '') === (y.view || '') && (x.mode || '') === (y.mode || '') && (x.intent || '') === (y.intent || '') && (x.course || '') === (y.course || '') && (x.kind !== 'intent' || x.intent));
+    } catch (_) { return false; }
+  };
   route.idle = () => Promise.all([...pending]);
   route.decide = (text) => decide(text, { db: getDb() });
+  // EARLY-FM: while the person is still talking, may these words be FacultyMind's? Then no app is opened early.
+  route.claims = (text, meta = {}) => { try { return decide(fixVoice(text, { db: getDb(), isKnown: meta.isKnown }), { db: getDb() }).handled === true; } catch (_) { return false; } };
   return { route, decide: route.decide, runTurn, heroTurn, idle: route.idle };
 }
 
-module.exports = { createAppRouter, decide, vaultHas, fixSpoken, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS, typedOrder };
+module.exports = { createAppRouter, decide, vaultHas, fixSpoken, fixVoice, cleanWords, summaryLine, applyTurn, rendererScript, SCREENS, typedOrder };

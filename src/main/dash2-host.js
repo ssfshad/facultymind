@@ -575,6 +575,8 @@ async function start(opts) {
     showApp: () => { const w = dash2View.getWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); },
     // Every voice or typed ask reaches FacultyMind's router first (step 5); see setAppRouter.
     routeToApp: (text, meta) => (appRouter ? appRouter(text, meta) : false),
+    appClaims: (text, meta) => Boolean(appRouter && typeof appRouter.claims === 'function' && appRouter.claims(text, meta)),
+    appSame: (a, b) => Boolean(appRouter && typeof appRouter.same === 'function' && appRouter.same(a, b)),
     showDesktop: () => showView('start'),
     showMyDash: () => showView('mydash'),
     showSettings: (section) => showView('settings', section ? { section: String(section) } : null),

@@ -52,6 +52,7 @@ function createReflex({ probe, hands, shell, log, vaultDir, notesFile, onFire, o
   const exec = createExecutor({ probe, hands, shell, log: say, vaultDir, notesFile, spawnFn, refuseSite, searchUrl, focusSelf,
     // "minimize breve" -> the app it sounds like (Brave), from the installed apps
     resolveApp: (name) => { const h = require('./soundslike').soundsLike('open ' + name, apps); return h ? h.app.name : null; },
+    defaultBrowser: () => { const b = apps.find((a) => /\bthe browser\b/i.test(a.describe || '')); return b ? b.name : ''; },
     findApp: (name) => { const h = require('./soundslike').soundsLike('open ' + name, apps); return h ? h.app : null; } });
   const session = { lastApp: '', lastSite: '', lastAction: '' };
   const cache = new Map();

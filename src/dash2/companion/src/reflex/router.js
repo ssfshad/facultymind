@@ -400,7 +400,19 @@ function decide(clause, answers, { final, apps, keyed }) {
   return Object.assign(out, { fire: true, label: name.replace(/_/g, ' ') });
 }
 
+// SITE-LONGEST (2026-12-25): "open google drive" opened google.com, as "google" is a site too. While the person is
+// still talking, a bare "google" or "drive" may be the first half of a longer name, so it waits for the end.
+const EARLY_WAITS = new Set(['google', 'drive']);
+
 async function route(clause, { final, apps, context, fastroute, log, keyed }) {
+  // PLACES: a drive or a folder of this PC, read by code. It waits for the whole sentence ("open documents ..." may go on).
+  const place = require('./places').placeAsk(clause);
+  if (place) {
+    const d = { clause, intent: 'open_app', confidence: 0.95, fire: false, brain: false, final: !!final, addressed: 1, ms: 0, model: 'code' };
+    if (!final) return d;
+    if (place.missing) return Object.assign(d, { intent: 'missing_place', fire: true, label: place.missing, line: 'I cannot find a ' + place.missing + ' on this PC.' });
+    return Object.assign(d, { fire: true, app: place.app, label: place.app.name, targetConfidence: 0.95 });
+  }
   const { ws, questions } = buildQuestions(clause, apps);
   if (!ws.length) return { clause, intent: 'none', confidence: 0, fire: false, brain: false, final: !!final, ms: 0 };
   // Plain dictation through the talk key needs no classifier at all: nothing it
@@ -412,6 +424,7 @@ async function route(clause, { final, apps, context, fastroute, log, keyed }) {
   }
   const res = await fastroute.systemOne({ state: { utterance: clause, context: context || {} }, questions, log });
   const d = decide(clause, res.answers, { final, apps, keyed });
+  if (!final && d.fire && d.intent === 'open_site' && EARLY_WAITS.has(d.label)) d.fire = false;
   d.ms = res.ms;
   d.model = res.model;
   return d;

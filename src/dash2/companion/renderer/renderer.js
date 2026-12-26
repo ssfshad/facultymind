@@ -741,6 +741,8 @@
   // ---- capture: mic (renderer side) --------------------------------------
   let audioCtx = null, micStream = null, micNode = null, micProc = null;
   let pttHeld = false;
+  let preRoll = [];                       // MIC-FIRST-WORD: the last moment before a press
+  const PRE_ROLL_BYTES = 0.35 * 16000 * 2;   // 16 kHz, 16 bit
   const captureOn = () => $('#stop-btn').classList.contains('active');
   // A mic that died underneath us (Chromium's audio service was killed, the
   // device was unplugged, the context closed) must not count as "already
@@ -804,7 +806,7 @@
         if (pttHeld) dash.pttPcm(e.data.buffer);
         else if (captureOn()) dash.micPcm(e.data.buffer);
         else if (tourMic) { tourLevel(e.data.level); return; }
-        else return;
+        else { preRoll.push(e.data.buffer); let n = 0; for (const b of preRoll) n += b.byteLength; while (preRoll.length > 1 && n - preRoll[0].byteLength >= PRE_ROLL_BYTES) n -= preRoll.shift().byteLength; return; }
         pushLevel(e.data.level);
         if (pttHeld && knot3d && knot3d.setLevel) knot3d.setLevel(Math.min(1, (e.data.level || 0) * 7));
       };
@@ -933,7 +935,10 @@
   // AudioContext, the worklet), which clipped the first syllables. It now
   // stays open for MIC_WARM_MS after a release, its audio dropped, so the
   // next press hears from the first frame; after that it closes.
-  const MIC_WARM_MS = 45000;
+  // MIC-FIRST-WORD (2026-12-25): with 45 s, most first commands met a closed mic and lost their first word ("in shot
+  // sync", "or the byte report"). Ten minutes, and the moment before the keys went down is kept too (preRoll): people
+  // start to talk as they press. It is a third of a second, in memory only, and dropped if no press follows.
+  const MIC_WARM_MS = 600000;
   let micIdleTimer = null;
   dash.on('ptt:state', ({ held }) => {
     pttHeld = !!held;
@@ -941,7 +946,7 @@
     tourPtt(pttHeld);
     if (islandOn) syncKnotUi(); else syncIsland(lastIslandState);
     clearTimeout(micIdleTimer); micIdleTimer = null;
-    if (pttHeld) { stopSpeaking(); startMic(); }
+    if (pttHeld) { const lead = speakingNow ? [] : preRoll; preRoll = []; stopSpeaking(); for (const b of lead) dash.pttPcm(b); startMic(); }
     else {
       if (knot3d && knot3d.setLevel) knot3d.setLevel(0);
       if (!captureOn()) micIdleTimer = setTimeout(() => { if (!pttHeld && !captureOn()) stopMic(); }, MIC_WARM_MS);

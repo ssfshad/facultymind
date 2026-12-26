@@ -88,7 +88,7 @@ const KEYS = [
   [['new folder', 'make a new folder', 'create a folder', 'create new folder'], [VK.CTRL, VK.SHIFT, L('n')], 'New folder'],
   [['refresh folder', 'refresh explorer'], [F(5)], 'Refresh'],
   // windows and the desktop
-  [['show desktop', 'desktop', 'minimize all', 'minimize everything', 'minimize all windows', 'hide all windows', 'go to desktop', 'show the desktop', 'clear the screen', 'clear screen'], [VK.WIN, L('d')], 'Show desktop'],
+  [['show desktop', 'desktop', 'minimize all', 'minimize everything', 'minimize all windows', 'hide all windows', 'go to desktop', 'go to the desktop', 'open desktop', 'open the desktop', 'show the desktop', 'clear the screen', 'clear screen'], [VK.WIN, L('d')], 'Show desktop'],
   [['switch window', 'switch windows', 'switch app', 'switch apps', 'next window', 'next app', 'other window', 'previous window', 'last window', 'alt tab', 'swap windows', 'change window', 'change app'], [VK.ALT, VK.TAB], 'Switch window'],
   [['task view', 'all windows', 'overview', 'show all windows', 'window overview', 'show windows', 'mission control'], [VK.WIN, VK.TAB], 'Task view'],
   [['task manager', 'open task manager', 'show task manager'], [VK.CTRL, VK.SHIFT, VK.ESC], 'Task manager'],
@@ -241,7 +241,13 @@ function focusTarget(text) {
 // ---------------------------------------------------------------------------------------- what a speech engine writes instead
 // Each is a way these particular commands come out wrong; none of them is a sentence a person would plausibly say.
 const HOMOPHONES = [
+  [/^(\s*(?:please\s+)?(?:open|go to|search|search in|on)\s+)(?:you too|you to|youtoo|u tube|you two|you tube)\b/i, '$1YouTube'],
   [/\b(new|close|next|previous|last|switch|reopen)\s+(?:tap|taps|tabbed)\b/gi, (m, v) => v + ' tab'],
+  // live 2026-12-26: "new tab" came out as "New Dab" / "New Deb" four times. The whole order only ("open the new Dub" may be a name).
+  [/^(\W*(?:please\s+)?(?:open\s+)?(?:a\s+)?(?:new|close(?:\s+(?:the|this))?|next|previous))\s+(?:dab|dabs|deb|debs|dub|tub|tad|depp|tabb)(?=\W*$)/i, '$1 tab'],
+  [/^\W*(?:please\s+)?(?:and|an|in|the|tech|tick|day|date|teak|took)\s+(?:a\s+|the\s+|and\s+)*screen\s?shots?(?=\W*$)/i, 'take a screenshot'],
+  // "open Word file" is Word, not whichever .docx the Documents folder lists.
+  [/^(\W*(?:please\s+)?(?:open|launch|start)\s+)(?:a\s+|the\s+|my\s+)?(?:ms\s+|microsoft\s+)?(word|excel|power\s?point)\s+(?:file|doc|document|sheet|app)(?=\W*$)/i, '$1$2'],
   [/^(\s*(?:please\s+)?)(?:snack|snab|snapped|snaps|snip)\s+(?=(?:this|that|it|the|window)?\s*(?:left|right)\b)/i, '$1snap '],
   [/^(\s*(?:please\s+)?)(?:opn|opne|opin|oh pen|oping)\s+/i, '$1open '],
   [/^(\s*(?:please\s+)?)(?:swish|switched|switching|swich)\s+(?=(?:tab|tabs|window|windows|app|apps|to)\b)/i, '$1switch '],
